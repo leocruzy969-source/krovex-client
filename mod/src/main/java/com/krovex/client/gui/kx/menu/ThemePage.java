@@ -146,7 +146,7 @@ final class ThemePage implements Page {
         float h = 196;
         Kx.glass(x, y, w, h, 22);
         Kx.text("HUD colours", x + 18, y + 16, 15, 800, 0xFFFFFFFF);
-        Kx.text("The colours of your HUD modules. The menu follows the theme above.", x + 18, y + 38, Kx.sz(13), 500, Kx.SUB);
+        Kx.text("Your HUD modules. Monochrome and Custom above recolour these too, outlines included.", x + 18, y + 38, Kx.sz(13), 500, Kx.SUB);
         float rw = Ui.pillW("Reset to default");
         if (Ui.smallPill("hud-theme-reset", "Reset to default", x + w - 18 - rw, y + 14, rw, 40))
             Kx.confirmReset("Your HUD colours go back to the default preset. Themes you made yourself are kept.", () -> {

@@ -431,6 +431,11 @@ public final class Kx {
         return Gradient.of(angle, cs);
     }
 
+    /** A gradient (e.g. a sky preset's colours) recoloured by the theme, for menu backdrops that follow Monochrome / Custom. */
+    public static Gradient themedGrad(Gradient g) {
+        return gradStops(g.angle(), g.colors(), g.stops());
+    }
+
     public static Gradient gradStops(double angle, int[] colors, double[] stops) {
         int[] cs = new int[colors.length];
         for (int i = 0; i < cs.length; i++) cs[i] = col(colors[i]);

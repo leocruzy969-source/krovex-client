@@ -65,9 +65,8 @@ public final class KrovexHudOverlay {
             themeReadAt = now;
         }
         KrovexTheme theme = cachedTheme;
-        if (com.krovex.client.gui.MenuStyle.rainbow()) {   // RGB wave: the whole HUD follows the travelling colour
-            theme = theme.toBuilder().accentColor(com.krovex.client.gui.MenuStyle.liveAccent(theme.accentColor())).build();
-        }
+        int synced = com.krovex.client.features.Features.themeAccent(theme.accentColor());   // menu theme / RGB wave
+        if (synced != theme.accentColor()) theme = theme.toBuilder().accentColor(synced).build();
 
 
         boolean dynamic = bounds == null && com.krovex.client.features.DynamicHud.active();   // never fade in the HUD editor

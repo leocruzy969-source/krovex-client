@@ -147,7 +147,7 @@ public final class PackMaker {
         builtKey = "";
     }
 
-    static final List<String> LINEUP = List.of("sword", "spear", "mace", "axe", "pickaxe", "bow", "trident", "helmet", "chestplate", "totem", "pearl", "apple");
+    static final List<String> LINEUP = List.of("sword", "spear", "mace", "axe", "pickaxe", "bow", "trident", "helmet", "chestplate", "totem", "pearl", "apple", "steak");
     public static final List<String> GLINT_ITEMS = List.of("sword", "spear", "mace", "axe", "helmet", "chestplate");
 
     private static Preview picturesOf(PackBuilder.Result res) {

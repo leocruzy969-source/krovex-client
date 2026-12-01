@@ -143,8 +143,8 @@ public final class KxSkin {
             List<Text> texts = KxHost.fieldsOf(s, Text.class);
             stage = texts.isEmpty() ? Text.translatable("connect.connecting").getString() : texts.get(0).getString();
         }
-        // Joining.dc.html: the sky picture (never tinted by the theme) under a dark veil
-        Kx.rectRaw(0, 0, Kx.W, Kx.H, 0, com.krovex.client.gui.kx.KxPaint.Gradient.stops(180,
+        // Joining.dc.html: the backdrop gradient (follows the theme) under a dark veil
+        Kx.rectRaw(0, 0, Kx.W, Kx.H, 0, Kx.gradStops(180,
                 new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1}));
         Kx.rect(0, 0, Kx.W, Kx.H, 0, 0x590A021E);
         column(age, "Joining world", name.isEmpty() ? stage : name + " · " + stage, progress, true);

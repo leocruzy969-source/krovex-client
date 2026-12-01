@@ -72,17 +72,17 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
     @Override
     protected void ui() {
         float W = Kx.W, H = Kx.H, t = since();
-        // ---------------- sky background (a picture of the sky: raw colours, never themed)
+        // ---------------- background: a chosen sky preset is shown as it is; the default backdrop follows the theme
         var skies = KrovexClientMod.skyPresetStore();
         var sky = skies != null && skies.enabled() ? skies.active() : null;
         // dark base first: while the sky fades up during the intro's hand-off, the screen behind is never black
         Kx.rect(0, 0, W, H, 0, Kx.BG);
         Kx.pushAlpha(Math.clamp((t + .15f) / .8f, 0f, 1f));      // the sky fades up from the start of the hand-off
         Gradient bg = sky == null || sky.isVanilla()
-                ? Gradient.stops(180, new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1})
-                : com.krovex.client.gui.kx.menu.SkyCardsBridge.gradient(sky);
+                ? Kx.gradStops(180, new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1})
+                : Kx.themedGrad(com.krovex.client.gui.kx.menu.SkyCardsBridge.gradient(sky));
         Kx.rectRaw(0, 0, W, H, 0, bg);
-        KxPaint.glow(Kx.c, Kx.px(-120), Kx.px(520 - 60), Kx.px(W + 260), Kx.px(420), 0x73F0ABFC);
+        KxPaint.glow(Kx.c, Kx.px(-120), Kx.px(520 - 60), Kx.px(W + 260), Kx.px(420), Kx.col(0x73F0ABFC));
         Kx.popAlpha();
 
         // ---------------- player card (top right)

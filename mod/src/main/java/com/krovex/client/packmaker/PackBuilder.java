@@ -38,9 +38,7 @@ public final class PackBuilder {
     public static final String[][] SOUNDS = {{"crit", "Critical hit", "entity.player.attack.crit"}, {"strong", "Strong hit", "entity.player.attack.strong"},
             {"knock", "Knockback hit", "entity.player.attack.knockback"}, {"sweep", "Sweep attack", "entity.player.attack.sweep"}, {"hurt", "Getting hurt", "entity.player.hurt"},
             {"totem", "Totem pop", "item.totem.use"}, {"mace", "Mace smash", "item.mace.smash_ground"}, {"ding", "Arrow hit ding", "entity.arrow.hit_player"}};
-    static final Map<String, String> REPNAME = Map.of("sword", "netherite_sword", "spear", "netherite_spear", "mace", "mace", "axe", "netherite_axe",
-            "pickaxe", "netherite_pickaxe", "helmet", "netherite_helmet", "chestplate", "netherite_chestplate", "totem", "totem_of_undying", "pearl", "ender_pearl",
-            "apple", "golden_apple");
+    static final Map<String, String> REPNAME = Map.ofEntries(Map.entry("sword", "netherite_sword"), Map.entry("spear", "netherite_spear"), Map.entry("mace", "mace"), Map.entry("axe", "netherite_axe"), Map.entry("pickaxe", "netherite_pickaxe"), Map.entry("helmet", "netherite_helmet"), Map.entry("chestplate", "netherite_chestplate"), Map.entry("totem", "totem_of_undying"), Map.entry("pearl", "ender_pearl"), Map.entry("apple", "golden_apple"), Map.entry("steak", "cooked_beef"));
 
     /** Extra items (EXTRA): flag, path pattern, preview key, the file shown in the preview. */
     record Extra(String flag, Pattern re, String key, String repPath) {}
@@ -129,8 +127,12 @@ public final class PackBuilder {
     private Tex itemTex(String name, Anim anim) {
         Img v = van.get("item/" + name + ".png");
         if (v == null) return null;
-        return PackArt.animate(PackArt.recolor(v, r, !name.startsWith("wooden")), r, anim);
+        // brown "handle" pixels are kept on tools; food is brown all over, so it is recoloured whole
+        boolean tool = !name.startsWith("wooden") && !FOOD.contains(name);
+        return PackArt.animate(PackArt.recolor(v, r, tool), r, anim);
     }
+
+    static final List<String> FOOD = List.of("cooked_beef");
 
     private List<String> matsFor(List<String> all) {
         return switch (r.s("mats")) { case "all" -> all; case "top" -> List.of("diamond", "netherite"); default -> List.of("netherite"); };
@@ -172,6 +174,7 @@ public final class PackBuilder {
             tex(TEX + "item/golden_apple.png", t);
             tex(TEX + "item/enchanted_golden_apple.png", itemTex("enchanted_golden_apple", mid));
         });
+        if (r.b("iSteak")) step(itemW, () -> { Tex t = itemTex("cooked_beef", mid); if (t != null) rep.put("steak", t); tex(TEX + "item/cooked_beef.png", t); });
         if (r.b("iWorn")) for (String m : armors) step(.3, () -> {
             String wm = m.equals("golden") ? "gold" : m;
             for (String layer : List.of("humanoid", "humanoid_leggings")) {
@@ -477,7 +480,7 @@ public final class PackBuilder {
         String[] order = {"netherite", "diamond", "iron", "golden", "copper", "stone", "wooden", "chainmail"};
         for (String k : List.of("sword", "spear", "axe", "pickaxe", "helmet", "chestplate", "leggings", "boots"))
             for (String m : order) { Img c = find("textures/item/" + m + "_" + k + ".png"); if (c != null) { out.rep.put(k, Tex.of(c)); break; } }
-        for (String[] kn : new String[][] {{"mace", "mace"}, {"totem", "totem_of_undying"}, {"pearl", "ender_pearl"}, {"apple", "golden_apple"}, {"bow", "bow"}, {"trident", "trident"}}) {
+        for (String[] kn : new String[][] {{"mace", "mace"}, {"totem", "totem_of_undying"}, {"pearl", "ender_pearl"}, {"apple", "golden_apple"}, {"steak", "cooked_beef"}, {"bow", "bow"}, {"trident", "trident"}}) {
             Img c = find("textures/item/" + kn[1] + ".png");
             if (c != null) out.rep.put(kn[0], Tex.of(c));
         }

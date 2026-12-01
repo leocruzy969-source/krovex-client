@@ -36,7 +36,7 @@ public final class Recipe {
                 "armorBar", false, "foodBar", false, "stations", true, "skyMove", 0,
                 "snd_crit", "vanilla", "snd_strong", "vanilla", "snd_knock", "vanilla", "snd_sweep", "vanilla", "snd_hurt", "vanilla",
                 "snd_totem", "vanilla", "snd_mace", "vanilla", "snd_ding", "vanilla", "iBow", true, "iCrossbow", true, "iTrident", true,
-                "iArrow", true, "iElytra", true, "iCrystal", true, "iShovel", false, "iHoe", false};
+                "iArrow", true, "iElytra", true, "iCrystal", true, "iShovel", false, "iHoe", false, "iSteak", true};
         for (int i = 0; i < d.length; i += 2) DEF.put((String) d[i], d[i + 1] instanceof Integer n ? (Object) n.doubleValue() : d[i + 1]);
     }
 
@@ -55,7 +55,7 @@ public final class Recipe {
             "axe", List.of("iSpear", "iMace"), "crystal", List.of("iSpear", "iMace", "iAxe"), "mace", List.of("iSpear"), "survival", List.of());
     public static final Map<String, List<String>> TYPE_COVER = Map.of("spearmace", List.of("mace", "spear"), "sword", List.of("sword", "sword"),
             "axe", List.of("axe", "sword"), "crystal", List.of("totem"), "mace", List.of("mace"), "survival", List.of("pickaxe", "sword"));
-    public static final List<String> ITEM_FLAGS = List.of("iSword", "iSpear", "iMace", "iAxe", "iPick", "iArmor", "iWorn", "iTotem", "iPearl", "iApple");
+    public static final List<String> ITEM_FLAGS = List.of("iSword", "iSpear", "iMace", "iAxe", "iPick", "iArmor", "iWorn", "iTotem", "iPearl", "iApple", "iSteak");
     public static final List<String> EXTRA_ON = List.of("iBow", "iCrossbow", "iTrident", "iArrow", "iElytra", "iCrystal", "iProj");
 
     public final Map<String, Object> v = new LinkedHashMap<>(DEF);

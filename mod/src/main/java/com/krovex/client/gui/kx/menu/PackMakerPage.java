@@ -33,12 +33,12 @@ final class PackMakerPage implements Page {
             {"Effects", "Glint, fire and outlines"}, {"Sounds", "Mute or swap sounds"}, {"Recipes", "Save and share these settings"},
             {"Line", "One pack per colour"}};
     private static final String[][] ITEMS = {{"Swords", "iSword"}, {"Spears", "iSpear"}, {"Mace", "iMace"}, {"Axes", "iAxe"}, {"Pickaxes", "iPick"},
-            {"Armor icons", "iArmor"}, {"Worn armor", "iWorn"}, {"Totem", "iTotem"}, {"Ender pearl", "iPearl"}, {"Golden apples", "iApple"},
+            {"Armor icons", "iArmor"}, {"Worn armor", "iWorn"}, {"Totem", "iTotem"}, {"Ender pearl", "iPearl"}, {"Golden apples", "iApple"}, {"Steak", "iSteak"},
             {"Bow", "iBow"}, {"Crossbow", "iCrossbow"}, {"Trident", "iTrident"}, {"Arrows", "iArrow"}, {"Elytra", "iElytra"},
             {"End crystal", "iCrystal"}, {"Projectiles", "iProj"}, {"Shovels", "iShovel"}, {"Hoes", "iHoe"}};
     private static final Map<String, String> LABELS = Map.ofEntries(Map.entry("sword", "Sword"), Map.entry("spear", "Spear"), Map.entry("mace", "Mace"),
             Map.entry("axe", "Axe"), Map.entry("pickaxe", "Pickaxe"), Map.entry("bow", "Bow"), Map.entry("trident", "Trident"), Map.entry("helmet", "Helmet"),
-            Map.entry("chestplate", "Chestplate"), Map.entry("totem", "Totem"), Map.entry("pearl", "Pearl"), Map.entry("apple", "Apple"));
+            Map.entry("chestplate", "Chestplate"), Map.entry("totem", "Totem"), Map.entry("pearl", "Pearl"), Map.entry("apple", "Apple"), Map.entry("steak", "Steak"));
     private static final int OFF_BG = 0x14FFFFFF;
 
     private float ctlH = 400, rightH = 400;

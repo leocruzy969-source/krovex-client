@@ -31,7 +31,20 @@ public final class Features {
     public static int accent() {
         var store = KrovexClientMod.themeStore();
         int colour = store == null ? 0xFFB04CFF : store.getActiveTheme().accentColor();
-        return com.krovex.client.gui.MenuStyle.liveAccent(colour) | 0xFF000000;
+        return themeAccent(colour) | 0xFF000000;
+    }
+
+    /**
+     * A HUD accent colour made to follow the menu theme, so the menu, HUD modules and outlines always match:
+     * RGB wave = the travelling colour; Monochrome = the grey of the Monochrome preset; Custom = rotated to your colour
+     * (the same rotation the menu uses); Purple Glass = the HUD colour as picked.
+     */
+    public static int themeAccent(int accent) {
+        if (com.krovex.client.gui.MenuStyle.rainbow()) return com.krovex.client.gui.MenuStyle.liveAccent(accent);
+        var p = com.krovex.client.gui.kx.KxPrefs.get();
+        if (p.theme.equals(com.krovex.client.gui.kx.KxPrefs.MONO)) return accent & 0xFF000000 | 0xBFBFBF;
+        if (p.theme.equals(com.krovex.client.gui.kx.KxPrefs.CUSTOM) && p.hue != 0) return com.krovex.client.gui.kx.Kx.rotate(accent, p.hue);
+        return accent;
     }
 
     // ---- Player Outline / Block Outline

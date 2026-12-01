@@ -19,7 +19,7 @@ import java.util.zip.ZipFile;
  */
 public final class Vanilla {
     /** The web version's NEED list, plus the two hit particles (recoloured instead of the web's built-in pixel art). */
-    public static final Pattern NEED = Pattern.compile("^(item/((\\w+_)?(sword|axe|pickaxe|shovel|hoe|spear|spear_in_hand|helmet|chestplate|leggings|boots)|mace|totem_of_undying|ender_pearl|golden_apple|enchanted_golden_apple|bow(_pulling_\\d)?|crossbow_\\w+|trident|arrow|spectral_arrow|elytra|end_crystal|wind_charge|snowball|egg|fire_charge)"
+    public static final Pattern NEED = Pattern.compile("^(item/((\\w+_)?(sword|axe|pickaxe|shovel|hoe|spear|spear_in_hand|helmet|chestplate|leggings|boots)|mace|totem_of_undying|ender_pearl|golden_apple|enchanted_golden_apple|cooked_beef|bow(_pulling_\\d)?|crossbow_\\w+|trident|arrow|spectral_arrow|elytra|end_crystal|wind_charge|snowball|egg|fire_charge)"
             + "|gui/sprites/hud/(hotbar|hotbar_selection|crosshair|experience_bar_background|experience_bar_progress|food_empty|food_half|food_full|armor_empty|armor_half|armor_full|heart/(container|full|half))"
             + "|entity/equipment/(humanoid|humanoid_leggings|wings)/\\w+|entity/player/wide/steve|entity/trident|entity/projectiles/(arrow|spectral_arrow|wind_charge)|entity/end_crystal/end_crystal"
             + "|block/(grass_block_top|dirt|stone|fire_0|fire_1)|misc/enchanted_glint_(item|armor)|particle/(critical_hit|enchanted_hit))\\.png$");
