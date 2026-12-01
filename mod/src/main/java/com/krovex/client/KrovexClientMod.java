@@ -89,6 +89,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         // the decision is written at once, so a brand-new instance closed mid-setup still shows the setup next time
         // (only Start playing / Skip setup set setupDone)
         if (ui.freshFile) { ui.setupDone = hadConfig; ui.save(); }
+        com.krovex.client.gui.kx.DefaultSetup.schedule(hadConfig);   // brand-new instance: the shipped default setup (PvP)
         themeStore = new ThemeStore(KrovexConfigPaths.configDir());
         themeStore.setDefaultTheme(com.krovex.theme.ThemePresets::krovexPurple);   // shipped default theme of the client (the launcher keeps its own)
         themeStore.initializeIfNeeded();
@@ -181,6 +182,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.gui.kx.KxPerfTest.tick(client);
         com.krovex.client.visuals.SmallHeldItems.tick(client);
         com.krovex.client.features.DiscordPresence.tick(client);
+        com.krovex.client.gui.kx.DefaultSetup.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();
         if (musicPreferences.enabled() && spotifyAuthFlow.isConnected()) {

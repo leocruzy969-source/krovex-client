@@ -1,0 +1,402 @@
+{
+ "v": 1,
+ "name": "Krovex default (PvP)",
+ "modules": [
+  {
+   "moduleId": "fps-counter",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 15
+  },
+  {
+   "moduleId": "frame-time-graph",
+   "enabled": false,
+   "favorite": false
+  },
+  {
+   "moduleId": "ping",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 14
+  },
+  {
+   "moduleId": "coordinates",
+   "enabled": false,
+   "favorite": false
+  },
+  {
+   "moduleId": "compass",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "keystrokes",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 29
+  },
+  {
+   "moduleId": "cps-counter",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 54
+  },
+  {
+   "moduleId": "armor-durability",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "potion-timers",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 20
+  },
+  {
+   "moduleId": "clock",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "session-timer",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "zoom",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "screenshot-tools",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "particle-controls",
+   "enabled": false,
+   "favorite": false
+  },
+  {
+   "moduleId": "crosshair-editor",
+   "enabled": false,
+   "favorite": true
+  },
+  {
+   "moduleId": "equipped-item-indicator",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 30
+  },
+  {
+   "moduleId": "player-ping",
+   "enabled": true,
+   "favorite": false,
+   "opacity": 45
+  },
+  {
+   "moduleId": "clear-inventory",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "motion-controls",
+   "enabled": false,
+   "favorite": false
+  },
+  {
+   "moduleId": "weather-audio",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "dynamic-hud",
+   "enabled": false,
+   "favorite": false
+  },
+  {
+   "moduleId": "keybind-conflicts",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "background-fps",
+   "enabled": true,
+   "favorite": false
+  },
+  {
+   "moduleId": "puddles",
+   "enabled": false,
+   "favorite": false,
+   "values": {
+    "reflect": 0.8100000023841858,
+    "rain": 0.0,
+    "always": 1.0,
+    "glow": 0.6609195402298851,
+    "grade": 1.0,
+    "saturation": 1.0459770114942528,
+    "brightness": 1.0114942528735633,
+    "contrast": 1.0459770114942528,
+    "tint": 0.3505747126436782,
+    "client": 1.0,
+    "sky": 0.3199999928474426,
+    "density": 0.7299999594688416,
+    "haze": 0.5699999928474426
+   }
+  },
+  {
+   "moduleId": "player-outline",
+   "enabled": false,
+   "favorite": false,
+   "values": {
+    "thickness": 5.800000190734863,
+    "softglow": 1.0
+   }
+  },
+  {
+   "moduleId": "block-outline",
+   "enabled": false,
+   "favorite": false,
+   "values": {
+    "thickness": 8.200000762939453
+   }
+  },
+  {
+   "moduleId": "small-held-items",
+   "enabled": false,
+   "favorite": false
+  },
+  {
+   "moduleId": "discord-rpc",
+   "enabled": true,
+   "favorite": false,
+   "values": {
+    "server": 0.0
+   }
+  },
+  {
+   "moduleId": "music-widget",
+   "enabled": true,
+   "favorite": false
+  }
+ ],
+ "sky": {
+  "enabled": false,
+  "active": "overcast"
+ },
+ "theme": {
+  "menu": "Purple Glass",
+  "hue": 55,
+  "rainbow": false,
+  "rainbowSpeed": 1.0,
+  "bubbly": false,
+  "hudTheme": "custom-builtin-krovex-purple"
+ },
+ "cg": {
+  "on": true,
+  "saturation": 1.350000023841858,
+  "contrast": 1.0,
+  "warmth": 0.0,
+  "shadows": 0.0,
+  "brightness": 1.090000033378601,
+  "tintHue": 30.0,
+  "tint": 0.0
+ },
+ "hud": {
+  "name": "PvP",
+  "elements": {
+   "fps-counter": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.0023437500931322575,
+    "offsetYFraction": 0.009915013797581196,
+    "scale": 1.2000000476837158,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "coordinates": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.0023437500931322575,
+    "offsetYFraction": 0.08356940746307373,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "keystrokes": {
+    "anchor": "BOTTOM_RIGHT",
+    "offsetXFraction": 0.009109311737120152,
+    "offsetYFraction": 0.0,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "cps-counter": {
+    "anchor": "BOTTOM_RIGHT",
+    "offsetXFraction": 0.07995951175689697,
+    "offsetYFraction": 0.0,
+    "scale": 1.2000000476837158,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "armor-durability": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "potion-timers": {
+    "anchor": "TOP_RIGHT",
+    "offsetXFraction": 0.007835455238819122,
+    "offsetYFraction": 0.025236593559384346,
+    "scale": 1.2000000476837158,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "screenshot-tools": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "particle-controls": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "crosshair-editor": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "equipped-item-indicator": {
+    "anchor": "BOTTOM_RIGHT",
+    "offsetXFraction": 0.4368266463279724,
+    "offsetYFraction": 0.10252366214990616,
+    "scale": 1.100000023841858,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "ping": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.0031250000465661287,
+    "offsetYFraction": 0.048158638179302216,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "player-ping": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.4504048526287079,
+    "offsetYFraction": 0.1246056780219078,
+    "scale": 1.2000000476837158,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "music-widget": {
+    "anchor": "TOP_CENTER",
+    "offsetXFraction": 0.0,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "hud-lyrics": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.39979755878448486,
+    "offsetYFraction": 0.0,
+    "scale": 1.100000023841858,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "clear-inventory": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "weather-audio": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "dynamic-hud": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "keybind-conflicts": {
+    "anchor": "TOP_CENTER",
+    "offsetXFraction": 0.0,
+    "offsetYFraction": 0.17000000178813934,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "puddles": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "background-fps": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "player-outline": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "block-outline": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "small-held-items": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   "discord-rpc": {
+    "anchor": "TOP_LEFT",
+    "offsetXFraction": 0.019999999552965164,
+    "offsetYFraction": 0.019999999552965164,
+    "scale": 1.0,
+    "opacity": 1.0,
+    "visible": true
+   }
+  }
+ }
+}

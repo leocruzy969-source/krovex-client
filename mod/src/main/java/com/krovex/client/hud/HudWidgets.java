@@ -157,7 +157,7 @@ final class HudWidgets {
             for (Row r : rows) {
                 name = Math.max(name, Glass.w(r.name(), 14, 600));
                 time = Math.max(time, Glass.w(r.time(), 14, 700));
-                if (!r.level().isEmpty()) badge = Math.max(badge, Glass.w(r.level(), 10, 700) + 12);
+                if (!r.level().isEmpty()) badge = Math.max(badge, badgeW(r.level()));
             }
             return new float[] {name, time, badge};
         });
@@ -184,9 +184,10 @@ final class HudWidgets {
                 Glass.mid(r.time(), tx, y + 20, 14, 700, r.urgent() ? 0xFFFF8A8A : Glass.text);
                 float nameRight = tx - 11;
                 if (!r.level().isEmpty()) {
-                    float bw = Glass.w(r.level(), 10, 700) + 12, bx = tx - 11 - bw;
-                    Glass.rect(bx, y + 12, bw, 16, 6, Glass.alpha(Glass.accent, .35f));
-                    Glass.centre(r.level(), bx + bw / 2, y + 20, 10, 700, Glass.text);
+                    // roomy badge (text + 18% + padding) so "II" / "256" never spill out, whatever the theme font
+                    float bw = badgeW(r.level()), bx = tx - 11 - bw;
+                    Glass.rect(bx, y + 10, bw, 20, 7, Glass.alpha(Glass.accent, .35f));
+                    Glass.centre(r.level(), bx + bw / 2, y + 20, 11, 700, Glass.text);
                     nameRight = bx - 11;
                 }
                 float nx = 8 + 6 + 32 + 11;
@@ -220,8 +221,10 @@ final class HudWidgets {
         String footer = damageable ? (shown.getMaxDamage() - shown.getDamage()) + " / " + shown.getMaxDamage()
                 : shown.getCount() > 1 ? "x" + shown.getCount() : "";
         float durability = damageable ? (shown.getMaxDamage() - shown.getDamage()) / (float) shown.getMaxDamage() : 1f;
-        float[] m = measure(c, layout, () -> new float[] {Glass.w(name, 16, 700), badge.isEmpty() ? 0 : Glass.spacedW(badge, 10, 800, .08f) + 14});
-        float w = Glass.quant(Math.clamp(10 + 54 + 13 + m[0] + 10 + m[1] + 16, 290, 380)), h = 74;
+        // the READY / percent pill is sized from the widest it can get ("READY" or "100%"), so it never jumps or spills
+        float[] m = measure(c, layout, () -> new float[] {Glass.w(name, 16, 700), badge.isEmpty() ? 0
+                : Math.max(Glass.spacedW("READY", 11, 800, .08f), Glass.spacedW("100%", 11, 800, .08f)) * 1.18f + 22});
+        float w = Glass.quant(Math.clamp(10 + 54 + 13 + m[0] + 12 + m[1] + 16, 310, 420)), h = 80;
         float k = Glass.strength("equipped-item-indicator");
         return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
@@ -235,22 +238,27 @@ final class HudWidgets {
                 c.drawItem(shown, 0, 0);
                 mx.popMatrix();
             }
-            float x = 77, right = w - 16, top = (h - 49) / 2f;
+            float x = 77, right = w - 16, top = (h - 56) / 2f;
             if (m[1] > 0) {
                 float bx = right - m[1];
-                Glass.rect(bx, top + 8 - 8, m[1], 16, 8, isReady ? Glass.alpha(Glass.accent, .45f) : 0x1FFFFFFF);
-                Glass.spaced(badge, bx + 7, top + 8, 10, 800, Glass.text, .08f);
+                Glass.rect(bx, top + 9 - 12, m[1], 24, 12, isReady ? Glass.alpha(Glass.accent, .45f) : 0x1FFFFFFF);
+                float tw = Glass.spacedW(badge, 11, 800, .08f);
+                Glass.spaced(badge, bx + (m[1] - tw) / 2f, top + 9, 11, 800, Glass.text, .08f);
             }
-            Glass.mid(Glass.fit(name, right - x - (m[1] > 0 ? m[1] + 8 : 0), 16, 700), x, top + 8, 16, 700, Glass.text);
-            float by = top + 16 + 10;
+            Glass.mid(Glass.fit(name, right - x - (m[1] > 0 ? m[1] + 10 : 0), 16, 700), x, top + 9, 16, 700, Glass.text);
+            float by = top + 18 + 10;
             if (damageable) {
                 Glass.rect(x, by, right - x, 5, 2.5f, 0x24FFFFFF);
                 float fw = (right - x) * Math.clamp(durability, 0f, 1f);
                 if (fw > 1) Glass.rect(x, by, Math.max(5, fw), 5, 2.5f, Glass.grad(90, Glass.accent, Glass.mix(Glass.accent, 0xFFFFFFFF, .5f)));
             }
-            Glass.mid(footer, x, by + 5 + 7 + 5.5f, 11, 600, Glass.dim);
+            // count / durability: readable size (was 11px dim)
+            Glass.mid(footer, x, damageable ? by + 5 + 8 + 7 : by + 7, 14, 700, Glass.alpha(Glass.text, .85f));
         });
     }
+
+    /** Width of a potion level badge: measured text + 18% (theme fonts draw a little wider than measured) + padding. */
+    private static float badgeW(String level) { return Glass.w(level, 11, 700) * 1.18f + 16; }
 
     static String clock(int seconds) {
         return (seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;

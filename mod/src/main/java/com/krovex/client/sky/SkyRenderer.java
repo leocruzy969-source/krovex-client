@@ -96,7 +96,7 @@ public final class SkyRenderer implements AutoCloseable {
             case SQUALL -> new Palette(0xFF0A0C11, 0xFF161922, 0xFF2A2E39);
             case INFERNO -> new Palette(0xFF0F0305, 0xFF45100C, 0xFFE0511C);
             case MATRIX -> new Palette(0xFF000805, 0xFF011309, 0xFF04301A);
-            case GOLDEN_HOUR -> new Palette(0xFF27456F, 0xFFD39A62, 0xFFFFD389);
+            case GOLDEN_HOUR -> new Palette(0xFFE2AE7C, 0xFFE0A468, 0xFFFFD389);   // warm all the way up (the old deep-blue zenith showed as a hole)
             case VORTEX -> new Palette(0xFF04010D, 0xFF120533, 0xFF2D0D5E);
             case FIREFLIES -> new Palette(0xFF02050C, 0xFF07161F, 0xFF10373A);
             default -> new Palette(0xFF000000, 0xFF000000, 0xFF000000);
@@ -1275,9 +1275,9 @@ public final class SkyRenderer implements AutoCloseable {
             m.ae(a + w * 3.2f + (a - sunAz) * .35f, 1.0f, alpha(0xFFFFD27A, 0)); m.ae(a - w * 3.2f + (a - sunAz) * .35f, 1.0f, alpha(0xFFFFD27A, 0));
         }
         emit(m, 0f, breathe(2f, .5f, .55f), null);
-        float[] rows = {.07f, .17f, .3f, .46f, .66f, .9f};
+        float[] rows = {.07f, .17f, .3f, .46f, .66f, .9f, 1.12f, 1.32f};
         for (int row = 0; row < rows.length; row++) {
-            int count = 17 - row * 2;
+            int count = Math.max(7, 17 - row * 2);
             for (int i = 0; i < count; i++) {
                 float az = (i + r.nextFloat() * .8f) * TAU / count, el = rows[row] + (r.nextFloat() - .5f) * .05f;
                 float length = (.26f + r.nextFloat() * .4f) * (1f + row * .12f), thick = .03f + r.nextFloat() * .04f;
@@ -1286,6 +1286,12 @@ public final class SkyRenderer implements AutoCloseable {
             }
             emit(m, .16f + row * .07f, breathe(row * 1.2f, .3f, .14f), null);
         }
+        // the top of the sky: a ring of soft golden puffs around the zenith so nothing shows through overhead
+        for (int i = 0; i < 9; i++) {
+            float az = i * TAU / 9 + r.nextFloat() * .3f, el = 1.42f + (r.nextFloat() - .5f) * .08f;
+            puff(m, az, el, 0, 0, .55f + r.nextFloat() * .25f, .16f, mix(0xFFFFD9A0, 0xFFF2C6B8, r.nextFloat()), 120, r);
+        }
+        emit(m, .7f, breathe(9f, .3f, .1f), null);
     }
 
     // -------------------------------------------------------------------- Vortex
