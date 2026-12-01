@@ -347,10 +347,23 @@ final class PackMakerPage implements Page {
         Kx.text(Kx.fit("Two-tone", tw - 80, 13, 700), tx + 14, y + 15, 13, 700, 0xFFFFFFFF);
         boolean nv = Kx.toggle("pm-two", tx + tw - 6 - 56, y, r.b("two"));
         if (nv != r.b("two")) r.set("two", nv);
-        return y + 44;
+        y += 44 + 10;
+        // drag to pick, Main and Second side by side (the hex fields above stay in sync); dragging Second turns two-tone on
+        float pw = (w - 10) / 2;
+        picker("c1", "Main", x, y, pw);
+        if (picker("c2", r.b("two") ? "Second" : "Second (turns on two-tone)", x + pw + 10, y, pw) && !r.b("two")) r.set("two", true);
+        return y + 18 + Kx.PICKER_H;
     }
 
     private final java.util.Map<String, String> hexText = new java.util.HashMap<>();
+
+    private boolean picker(String key, String label, float x, float y, float w) {
+        Kx.text(label, x, y, 12, 700, Kx.SUB);
+        int cur = Px.argb(rgb(r.s(key))) & 0xFFFFFF;
+        int nv = Kx.colourPicker("pm-pick-" + key, cur, x, y + 18, w);
+        if (nv != cur) { String h = String.format("#%06x", nv); r.set(key, h); hexText.put(key, h); return true; }
+        return false;
+    }
 
     private void hexField(String key, String label, float x, float y, float w) {
         Kx.glass(x, y, w, 44, 14);

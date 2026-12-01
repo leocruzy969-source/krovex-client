@@ -49,6 +49,12 @@ public final class KxPaint {
         while (!DOOMED.isEmpty() && frame - DOOMED.peekFirst().frame() > 4) textures.destroyTexture(DOOMED.pollFirst().id());
     }
 
+    /** Drops every cached picture (freed a few frames later, never mid-frame): used when the menu theme changes. */
+    public static void clearAll() {
+        for (Entry e : CACHE.values()) DOOMED.add(new Doomed(e.id(), frame));
+        CACHE.clear();
+    }
+
     /** Pixel function of a shape: ARGB at pixel centre (x+.5, y+.5) of a w x h canvas. */
     public interface Raster { int argb(double x, double y); }
 

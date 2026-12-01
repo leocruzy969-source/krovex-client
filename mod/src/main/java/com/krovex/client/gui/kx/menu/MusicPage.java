@@ -9,7 +9,7 @@ import com.krovex.client.music.SpotifyTrack;
 
 /**
  * Music (Main.dc.html isMusic): now-playing card on the left, the four switches on the right, and the old Music tab's
- * options under them (lyrics look, sky text, automatic lyrics, .lrc import, music keys, pill size and opacity).
+ * options under them (sky text, automatic lyrics, .lrc import, music keys, pill size and opacity).
  *
  * The design's "Connect Spotify" button: the audit found Spotify sign-in cannot be reached (no real app id) and that
  * Music reads the Windows media session instead, with no sign-in. The button therefore turns Music on and off.
@@ -49,10 +49,10 @@ final class MusicPage implements Page {
         // ---------------- switches + the old options
         float rx = x + cw + 18, rw = w - cw - 18;
         var layout = KrovexClientMod.hudProfileStore().active().layoutFor("music-widget");
-        String[][] rows = {{"HUD lyrics", "Live lyrics on your HUD"}, {"Sky lyrics", "Lyrics drawn across the sky"},
+        String[][] rows = {{"Music card", "Song, controls and the line being sung on your HUD"}, {"Sky lyrics", "Lyrics drawn across the sky"},
                 {"Music pill", "Compact now-playing pill on the HUD"}, {"Song time label", "Show elapsed and total time"}};
         float rh = 70;
-        float total = rows.length * (rh + 12) + 9 * (rh + 12);
+        float total = rows.length * (rh + 12) + 8 * (rh + 12);
         float off = Kx.beginScroll("music-list", rx - 4, y - 4, rw + 8, h + 8, total + 8);
         float ry = y - off;
         for (int i = 0; i < rows.length; i++) {
@@ -72,20 +72,10 @@ final class MusicPage implements Page {
         }
         Ui.label("LYRICS AND SKY TEXT", rx + 4, ry + 4);
         ry += 26;
-        // lyrics look
-        Kx.glass(rx, ry, rw, rh, 22);
-        Kx.text("HUD lyrics look", rx + 18, ry + rh / 2 - 8, 15, 800, 0xFFFFFFFF);
-        float bx = rx + rw - 18;
-        for (String[] o : new String[][] {{"Song cover", "SONG_COVER"}, {"Spotlight", "SPOTLIGHT"}}) {
-            float bw = Ui.pillW(o[0]);
-            bx -= bw;
-            if (Ui.tabPill("music-look-" + o[1], o[0], bx, ry + (rh - 36) / 2, 36, prefs.hudLyricsStyle().equals(o[1]))) { prefs.setHudLyricsStyle(o[1]); save(prefs); }
-            bx -= 8;
-        }
-        ry += rh + 12;
+        // the music card is the only HUD lyrics look now (Spotlight / Song cover were replaced by it)
         Kx.glass(rx, ry, rw, rh, 22);
         Kx.text("Sky text style", rx + 18, ry + rh / 2 - 8, 15, 800, 0xFFFFFFFF);
-        bx = rx + rw - 18;
+        float bx = rx + rw - 18;
         for (String[] o : new String[][] {{"Floating", "FLOATING"}, {"In the sky", "SKY"}}) {
             float bw = Ui.pillW(o[0]);
             bx -= bw;

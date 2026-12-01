@@ -30,7 +30,7 @@ final class ModuleSpecs {
     }
 
     /** One control on a module's settings page. */
-    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts {}
+    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice {}
 
     record Slider(String label, String key, double min, double max, double def, double step, DoubleFunction<String> fmt) implements Control {}
     record Flag(String label, String key, boolean def) implements Control {}
@@ -40,6 +40,8 @@ final class ModuleSpecs {
     record Opacity() implements Control {}
     record Buttons(String[] labels, Runnable[] actions) implements Control {}
     record Conflicts() implements Control {}
+    /** Pick one of a few named options; stored as the option's index in the module value {@code key}. */
+    record Choice(String label, String key, String[] options) implements Control {}
 
     private static String two(double v) { return String.format(Locale.ROOT, "%.2f", v); }
     private static String pct(double v) { return Math.round(v * 100) + "%"; }
@@ -49,6 +51,7 @@ final class ModuleSpecs {
         if (HUD.contains(id)) { l.add(new Scale()); l.add(new Opacity()); }
         switch (id) {
             case "equipped-item-indicator" -> l.add(new Setting("Show attack readiness", 0, 1, 1, 1, true));
+            case "keystrokes" -> l.add(new Choice("Layout", "layout", new String[] {"Compact", "Full"}));
             case "particle-controls" -> l.add(new Setting("Burst limit", 32, 256, 128, 32, false));
             case "motion-controls" -> {
                 l.add(new Flag("Turn off camera bob", "bob", true));

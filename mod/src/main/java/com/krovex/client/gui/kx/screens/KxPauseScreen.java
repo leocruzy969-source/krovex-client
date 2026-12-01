@@ -26,6 +26,14 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
     public KxPauseScreen() { super(true); }
 
+    /** True while the Krovex pause screen is the open screen (other mods that decorate the pause screen skip it). */
+    public static boolean showing() {
+        return net.minecraft.client.MinecraftClient.getInstance().currentScreen instanceof KxPauseScreen && KxPrefs.get().customMenu;
+    }
+
+    private float angle = 25f, lastMx;
+    private static final boolean OTHER_PAUSE_MOD = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("essential");
+
     @Override public Screen vanilla() { return new GameMenuScreen(true); }
 
     @Override
@@ -49,7 +57,12 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
         // ---- sort vanilla's buttons into the design's order
         List<ClickableWidget> all = new ArrayList<>();
-        for (ClickableWidget w : KxHost.widgets(this)) if (w instanceof PressableWidget && w.visible) all.add(w);
+        for (ClickableWidget w : KxHost.widgets(this)) {
+            if (!(w instanceof PressableWidget) || !w.visible) continue;
+            // other mods' placeholder proxies (Essential: "<essential_social>" ...) are not real buttons
+            if (w.getMessage().getString().matches("<[A-Za-z0-9_.:-]+>")) continue;
+            all.add(w);
+        }
         ClickableWidget back = KxHost.find(all, "menu.returnToGame");
         ClickableWidget exit = KxHost.find(all, "menu.returnToMenu");
         if (exit == null) exit = KxHost.find(all, "menu.disconnect");
@@ -61,20 +74,26 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         for (ClickableWidget w : all) if (w != back && w != exit && !top.contains(w)) rest.add(w);
         rest.sort((a, b) -> Integer.compare(order(a), order(b)));
 
-        float px = 490 + KxHost.ox(), pw = 460, pad = 22, gap = 10, bh = 50, cw = (pw - 2 * pad - gap) / 2;
+        // PauseWithSkin.dc.html: skin card (300) | menu card (460) | "Other mods" note (300, only when such a mod is loaded)
+        float pw = 460, pad = 22, gap = 10, bh = 50, cw = (pw - 2 * pad - gap) / 2;
+        float total = 300 + 40 + pw + (OTHER_PAUSE_MOD ? 40 + 300 : 0);
+        float sx = (W - total) / 2, px = sx + 300 + 40;
         int topRows = (top.size() + 1) / 2, restRows = (rest.size() + 1) / 2;
-        float ph = pad + 88 + 12 + (bh + gap) * (1 + topRows + 1 + restRows) - gap + 12 + bh + pad;
-        float py = Math.min(110, Math.max(80, (H - ph) / 2));
-        Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
+        float ph = pad + 66 + 12 + (bh + gap) * (1 + topRows + 1 + restRows) - gap + 12 + bh + pad;
+        float py = Math.min(130, Math.max(80, (H - ph) / 2));
+        skinCard(sx, py, 300, Math.max(ph, 520), t);
+        if (OTHER_PAUSE_MOD) otherMods(px + pw + 40, py, t);
+        Kx.enter(t - .07f, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
-        // player card
-        Kx.glass(x, y, w, 88, 20);
-        Kx.rect(x + 12 - 1, y + 12 - 1, 66, 66, 14, 0x66FFFFFF);
-        KxAccount.face(x + 12, y + 12, 64);
-        Kx.head(Kx.fit(KxAccount.name(), w - 110, 17, 500), x + 12 + 64 + 14, y + 22, 17, 500, 0xFFFFFFFF);
-        Kx.text(Kx.fit(place(), w - 110, 13, 500), x + 12 + 64 + 14, y + 50, 13, 500, 0xFFD6CCF7);
-        y += 88 + 12;
+        // player card: name, world and game mode, FPS chip
+        Kx.glass(x, y, w, 66, 20);
+        String fps = client.getCurrentFps() + " FPS";
+        float fw = Kx.chipW(fps, 11);
+        Kx.head(Kx.fit(KxAccount.name(), w - 32 - fw - 12, 17, 500), x + 16, y + 13, 17, 500, 0xFFFFFFFF);
+        Kx.text(Kx.fit(place(), w - 32 - fw - 12, 13, 500), x + 16, y + 40, 13, 500, 0xFFD6CCF7);
+        Kx.chip(fps, x + w - 16 - fw, y + 66 / 2f - 11);
+        y += 66 + 12;
         // grid
         if (back != null && KxHost.btn("pause-back", label(back), x, y, w, bh, true, KxHost.active(back))) KxHost.press(back);
         y += bh + gap;
@@ -122,11 +141,56 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         return y;
     }
 
-    /** World name in singleplayer, server name in multiplayer. */
+    /** World name (singleplayer) or server name, then the game mode: "New World · Survival". */
     private String place() {
-        if (client.getServer() != null) return client.getServer().getSaveProperties().getLevelName();
-        if (client.getCurrentServerEntry() != null) return client.getCurrentServerEntry().name;
-        return "";
+        String where = "";
+        if (client.getServer() != null) where = client.getServer().getSaveProperties().getLevelName();
+        else if (client.getCurrentServerEntry() != null) where = client.getCurrentServerEntry().name;
+        String mode = "";
+        if (client.interactionManager != null && client.interactionManager.getCurrentGameMode() != null) {
+            String n = client.interactionManager.getCurrentGameMode().getId();
+            mode = n.isEmpty() ? "" : Character.toUpperCase(n.charAt(0)) + n.substring(1);
+        }
+        return where.isEmpty() ? mode : mode.isEmpty() ? where : where + " \u00B7 " + mode;
+    }
+
+    /** The tall glass card with the player's own skin (drag to turn), name and Singleplayer / Multiplayer chip. */
+    private void skinCard(float x, float y, float w, float h, float t) {
+        Kx.enter(t, .5f, 12, .97f, x + w / 2, y + h / 2);
+        KxHost.panel(x, y, w, h);
+        String name = KxAccount.name();
+        String mode = client.isInSingleplayer() ? "Singleplayer" : "Multiplayer";
+        float nw = Kx.chipW(name, 13), mw = Kx.chipW(mode, 11);
+        float cx0 = x + (w - nw - 8 - mw) / 2;
+        Kx.chip(Kx.fit(name, w - 60 - mw, 13, 700), cx0, y + 22, Kx.CHIP, 13);
+        Kx.chip(mode, cx0 + nw + 8, y + 24, 0x3334D399, 11);
+        float ay = y + 22 + 30 + 8, ah = h - (ay - y) - 22 - 20 - 8;
+        Kx.blob(x + w / 2, ay + ah / 2, 240, 70, 0x66A78BFA);
+        // drag to turn
+        String id = "pause-skin";
+        Kx.hover(id, x, ay, w, ah);
+        Kx.clicked(id, x, ay, w, ah);
+        if (Kx.dragging(id)) angle += (Kx.mx - lastMx) * .9f;
+        lastMx = Kx.mx;
+        var skin = client.player != null ? client.player.getSkin() : KxAccount.skin();
+        float mh = Math.min(ah - 10, 420), mwid = mh * .5f;
+        KxAccount.drawModel(skin, x + (w - mwid) / 2, ay + (ah - mh) / 2, mwid, mh, angle);
+        Kx.textC("Drag to turn your skin", x + w / 2, y + h - 22 - 14, 12, 500, 0xFFD6CCF7, Kx.Font.BODY);
+        Kx.endEnter();
+    }
+
+    /** The design's note card: another mod's pause skin / side panel is not drawn on this screen. */
+    private void otherMods(float x, float y, float t) {
+        float w = 300, pad = 18;
+        String body = "With the custom menu on, a skin or side panel from another mod (like Essential) is not drawn here. "
+                + "Krovex shows your skin on the left instead. Turn the custom menu off and the other mod's own screen comes back.";
+        var lines = Kx.wrap(body, w - 2 * pad, 12, 500);
+        float h = pad + 18 + 10 + lines.size() * 18 + pad;
+        Kx.enter(t - .14f, .5f, 12, .97f, x + w / 2, y + h / 2);
+        Kx.glass(x, y, w, h, 26, Kx.grad(160, 0x477C3AED, 0x8028125A));
+        Kx.text("Other mods", x + pad, y + pad, 14, 800, 0xFFFFFFFF);
+        Kx.para(body, x + pad, y + pad + 18 + 10, w - 2 * pad, 12, 500, 0xFFD6CCF7, 1.5f);
+        Kx.endEnter();
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) { return KxHost.click(click); }

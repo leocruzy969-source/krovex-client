@@ -65,4 +65,44 @@ public final class KxAccount {
         int s = Math.round(Kx.px(size));
         PlayerSkinDrawer.draw(c, skin(), Math.round(Kx.px(x)), Math.round(Kx.px(y)), s);
     }
+
+    private static net.minecraft.client.render.entity.model.PlayerEntityModel wideModel, slimModel;
+
+    /**
+     * The real player model with {@code skin} (slim or wide), drawn by Minecraft's own player-skin GUI renderer, filling
+     * the design-unit box (x, y, w, h), turned {@code angle} degrees. In game the skin is the player's own (as the server
+     * sent it); in menus it is the account's.
+     */
+    public static void drawModel(SkinTextures skin, float x, float y, float w, float h, float angle) { drawModel(skin, x, y, w, h, angle, null); }
+
+    /** Same, showing only the skin parts switched on in {@code options} (Skin Customization), or all when null. */
+    public static void drawModel(SkinTextures skin, float x, float y, float w, float h, float angle, net.minecraft.client.option.GameOptions options) {
+        var mc = MinecraftClient.getInstance();
+        if (wideModel == null) {
+            var models = mc.getLoadedEntityModels();
+            wideModel = new net.minecraft.client.render.entity.model.PlayerEntityModel(
+                    models.getModelPart(net.minecraft.client.render.entity.model.EntityModelLayers.PLAYER), false);
+            slimModel = new net.minecraft.client.render.entity.model.PlayerEntityModel(models.getModelPart(
+                    new net.minecraft.client.render.entity.model.EntityModelLayer(net.minecraft.util.Identifier.ofVanilla("player_slim"), "main")), true);
+        }
+        var model = skin.model() == net.minecraft.entity.player.PlayerSkinType.SLIM ? slimModel : wideModel;
+        parts(model, options);
+        float g = Kx.guiScale();
+        int x1 = Math.round(Kx.px(x) / g), y1 = Math.round(Kx.px(y) / g), x2 = Math.round(Kx.px(x + w) / g), y2 = Math.round(Kx.px(y + h) / g);
+        float scale = .97f * (y2 - y1) / 2.125f;
+        Kx.c.getMatrices().pushMatrix();
+        Kx.c.getMatrices().scale(g, g);                       // back to GUI units for the entity element
+        Kx.c.addPlayerSkin(model, skin.body().texturePath(), scale, -8f, angle, -1.0625f, x1, y1, x2, y2);
+        Kx.c.getMatrices().popMatrix();
+    }
+
+    private static void parts(net.minecraft.client.render.entity.model.PlayerEntityModel m, net.minecraft.client.option.GameOptions o) {
+        java.util.function.Predicate<net.minecraft.entity.player.PlayerModelPart> on = p -> o == null || o.isPlayerModelPartEnabled(p);
+        m.hat.visible = on.test(net.minecraft.entity.player.PlayerModelPart.HAT);
+        m.jacket.visible = on.test(net.minecraft.entity.player.PlayerModelPart.JACKET);
+        m.leftSleeve.visible = on.test(net.minecraft.entity.player.PlayerModelPart.LEFT_SLEEVE);
+        m.rightSleeve.visible = on.test(net.minecraft.entity.player.PlayerModelPart.RIGHT_SLEEVE);
+        m.leftPants.visible = on.test(net.minecraft.entity.player.PlayerModelPart.LEFT_PANTS_LEG);
+        m.rightPants.visible = on.test(net.minecraft.entity.player.PlayerModelPart.RIGHT_PANTS_LEG);
+    }
 }

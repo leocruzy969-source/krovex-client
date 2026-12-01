@@ -37,6 +37,7 @@ public final class KrovexHudOverlay {
     public void register() {
         registered = this;
         HudRenderCallback.EVENT.register(this::onHudRender);
+        HudClicks.register();
     }
 
     private void onHudRender(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter) {
@@ -45,10 +46,8 @@ public final class KrovexHudOverlay {
             com.krovex.client.visuals.Puddles.grade(client);    // the Storm shader's colour grade (hand included), before any HUD
             com.krovex.client.visuals.ColorGrade.apply(client); // colour grading over the world, before any HUD is drawn
         }
-        if (client.player == null || client.options.hudHidden
-                || client.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen
-                || client.currentScreen instanceof HudEditScreen) return;
-        ShapeCache.nextFrame();
+        if (client.player == null || client.options.hudHidden || client.currentScreen instanceof HudEditScreen) return;
+        HudClicks.frame();
         renderWidgets(context, client, KrovexClientMod.hudProfileStore().active(), null);
     }
 
@@ -67,6 +66,7 @@ public final class KrovexHudOverlay {
         KrovexTheme theme = cachedTheme;
         int synced = com.krovex.client.features.Features.themeAccent(theme.accentColor());   // menu theme / RGB wave
         if (synced != theme.accentColor()) theme = theme.toBuilder().accentColor(synced).build();
+        Glass.theme(theme);
 
 
         boolean dynamic = bounds == null && com.krovex.client.features.DynamicHud.active();   // never fade in the HUD editor
@@ -131,53 +131,19 @@ public final class KrovexHudOverlay {
     private void renderModule(DrawContext context, HudProfile profile, ModuleDefinition def, KrovexTheme theme, MinecraftClient client, long now, java.util.Map<String, java.awt.Rectangle> bounds) {
         HudElementLayout layout = profile.layoutFor(def.id());
         if (!layout.visible()) return;
-        if (def.id().equals("player-ping")) {
-            var rectangle = HudWidgets.playerPing(context, client, layout, theme, bounds != null);
-            if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
-            return;
-        }
-        if (def.id().equals("ping")) {
-            var rectangle = HudWidgets.ping(context, client, layout, theme, bounds != null);
-            if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
-            return;
-        }
-        if (def.id().equals("equipped-item-indicator")) {
-            var rectangle = HudWidgets.heldItem(context, client, layout, theme, bounds != null, setting("equipped-item-indicator", 1) != 0);
-            if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
-            return;
-        }
-        if (def.id().equals("potion-timers")) {
-            var rectangle = HudWidgets.potions(context, client, layout, theme, bounds != null);
-            if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
-            return;
-        }
-        HudSample sample = samples.get(def.id());
-        if (sample == null || now - sample.timestamp() >= 100_000_000L) {
-            sample = new HudSample(now, Text.literal(moduleValueText(def.id(), client)));
-            samples.put(def.id(), sample);
-        }
-        String text = sample.value().getString();
-        if (text.isEmpty() && bounds != null) {
-            text = switch (def.id()) {
-                case "ping" -> "42 ms";
-                case "potion-timers" -> "Speed 1:30";
-                case "equipped-item-indicator" -> "Diamond Sword 1561/1561";
-                default -> "";
-            };
-        }
-        if (text.isEmpty()) return;
-        String preview = client.textRenderer.trimToWidth(text, Math.max(1, context.getScaledWindowWidth() / 3));
-        Text label = com.krovex.client.gui.KrovexFontRegistry.apply(Text.literal(preview), theme.fontFamily());
-        int textWidth = client.textRenderer.getWidth(label);
-        int width = Math.max(1, textWidth + 16);
-        int height = 18;
-        var rectangle = InputHud.drawAt(context, layout, width, height, () -> {
-            InputHud.panel(context, def.id(), 0, 0, width, height, 8, theme);
-            context.drawText(client.textRenderer, label, 8, (height - 8) / 2, theme.textColor(), false);
-        });
-        if (bounds != null) bounds.put(def.id(), rectangle);
+        boolean editor = bounds != null;
+        java.awt.Rectangle rectangle = switch (def.id()) {
+            case "player-ping" -> HudWidgets.playerPing(context, client, layout, editor);
+            case "ping" -> HudWidgets.ping(context, client, layout, editor);
+            case "equipped-item-indicator" -> HudWidgets.heldItem(context, client, layout, editor, setting("equipped-item-indicator", 1) != 0);
+            case "potion-timers" -> HudWidgets.potions(context, client, layout, editor);
+            case "fps-counter" -> HudWidgets.chip(context, layout, "fps-counter", HudWidgets.BOLT, Integer.toString(client.getCurrentFps()), "FPS");
+            case "coordinates" -> client.player == null ? null : HudWidgets.chip(context, layout, "coordinates", HudWidgets.PIN,
+                    Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ()), "XYZ");
+            default -> null;
+        };
+        if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
     }
-
     /** Each module's actual live value -- the rendering position above is shared, but the value each one shows is module-specific. */
     private String moduleValueText(String moduleId, MinecraftClient client) {
         return switch (moduleId) {
@@ -247,74 +213,26 @@ public final class KrovexHudOverlay {
         return (seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 
+    private final MusicHud music = new MusicHud();
+    private final SkyWords skyWords = new SkyWords();
+
     private void renderMusicWidget(DrawContext context, HudProfile profile, KrovexTheme theme, MinecraftClient client,
                                    java.util.Map<String, java.awt.Rectangle> bounds) {
         MusicPreferences prefs = KrovexClientMod.musicPreferences();
         boolean editor = bounds != null;
         if (!prefs.enabled()) return; // music widget stays fully inert when Music is off
-
-        Optional<SpotifyTrack> current = KrovexClientMod.spotifyNowPlayingClient().currentTrack();
+        Optional<SpotifyTrack> current = KrovexClientMod.spotifyNowPlayingClient().currentTrack().filter(SpotifyTrack::hasTrack);
         if (current.isEmpty() && prefs.hideWhenStopped() && !editor) return;
-
         HudElementLayout layout = profile.layoutFor("music-widget");
         if (!layout.visible()) return;            // "Music pill" switch / HUD Editor element list
-        int baseWidth = (int) (160 * prefs.widgetScale());
-        int baseHeight = Math.max(14, (int) (19 * prefs.widgetScale()));
-        if (!layout.visible()) return;
-        float opacity = Math.max(.35f, prefs.backgroundOpacity());
-        // shrinks to a small pause pill while paused / nothing playing, and grows back when it plays again
-        long nowNs = System.nanoTime();
-        float dt = musicShrinkAt == 0 ? 0f : Math.min(.1f, (nowNs - musicShrinkAt) / 1e9f);
-        musicShrinkAt = nowNs;
-        float target = !editor && (current.isEmpty() || !current.get().isPlaying()) ? 1f : 0f;
-        float step = dt / .38f;
-        musicShrink = musicShrink < target ? Math.min(target, musicShrink + step) : Math.max(target, musicShrink - step);
-        float eased = musicShrink * musicShrink * (3 - 2 * musicShrink);
-        final int compactWidth = baseHeight + 10;
-        final int widgetWidth = Math.round(baseWidth + (compactWidth - baseWidth) * eased);
-        String title = current.map(SpotifyTrack::title).orElse(editor ? "Your song \u00B7 Artist" : "Not playing");
-        final String clock = prefs.showProgressBar() && current.isPresent() ? current.get().timeLabel() : "";
-        final int clockWidth = clock.isEmpty() ? 0 : client.textRenderer.getWidth(clock) + 6;
-        String trimmed = client.textRenderer.trimToWidth(title, Math.max(1, baseWidth - 34 - clockWidth));
-        Text label = com.krovex.client.gui.KrovexFontRegistry.apply(Text.literal(trimmed), theme.fontFamily());
-        var rectangle = InputHud.drawAt(context, layout, widgetWidth, baseHeight, () -> {
-            InputHud.bubble(context, 0, 0, widgetWidth, baseHeight, baseHeight / 2, theme.accentColor(), opacity, theme, false);
-            float textAlpha = Math.clamp(1f - eased * 1.7f, 0f, 1f);
-            if (textAlpha > .03f) {
-                context.enableScissor(0, 0, widgetWidth - 4, baseHeight);
-                context.drawText(client.textRenderer, "\u266A", 7, (baseHeight - 8) / 2, InputHud.scaleAlpha(theme.accentColor(), textAlpha), false);
-                context.drawText(client.textRenderer, label, 19, (baseHeight - 8) / 2, InputHud.scaleAlpha(theme.textColor(), textAlpha), false);
-                context.disableScissor();
-            }
-            float iconAlpha = Math.clamp((eased - .4f) / .6f, 0f, 1f);
-            if (iconAlpha > .03f) {      // pause glyph: two little bars
-                int bx = widgetWidth / 2 - 3, by = baseHeight / 2 - 4;
-                int colour = InputHud.scaleAlpha(theme.accentColor(), iconAlpha);
-                context.fill(bx, by, bx + 2, by + 8, colour);
-                context.fill(bx + 4, by, bx + 6, by + 8, colour);
-            }
-            if (prefs.showProgressBar() && current.isPresent() && textAlpha > .03f) {
-                if (!clock.isEmpty()) {     // "1:00 - 2:14" at the right end
-                    context.drawText(client.textRenderer, clock, baseWidth - 8 - client.textRenderer.getWidth(clock) + 2, (baseHeight - 8) / 2,
-                            InputHud.scaleAlpha(theme.textColor(), textAlpha * .75f), false);
-                }
-                int lineW = baseWidth - 20;       // a thin progress line along the bottom edge
-                context.fill(10, baseHeight - 3, 10 + lineW, baseHeight - 2, InputHud.scaleAlpha(0xFF777180, textAlpha * .6f));
-                int done = Math.round(lineW * current.get().progressFraction());
-                if (done > 0) context.fill(10, baseHeight - 3, 10 + done, baseHeight - 2, InputHud.scaleAlpha(theme.accentColor(), textAlpha));
-            }
-        });        if (editor) bounds.put("music-widget", rectangle);
+        var rectangle = music.pill(context, client, layout, current, editor);
+        if (editor) bounds.put("music-widget", rectangle);
     }
 
-    private float musicShrink;
-    private long musicShrinkAt;
-    private final LyricsView hudLyricsView = new LyricsView();
-    private final SkyWords skyWords = new SkyWords();
-
     /**
-     * HUD lyrics in the chosen look (Spotlight or Song cover); both include the song info, so the plain music pill is
-     * hidden while one is showing. Shown in the HUD editor with sample lines so it can be placed and resized.
-     * Returns true when a lyrics look was drawn.
+     * The music card with lyrics (the only lyrics look now); it includes the song info, so the plain music pill is
+     * hidden while it is showing. Shown in the HUD editor with sample lines so it can be placed and resized.
+     * Returns true when the card was drawn.
      */
     private boolean renderHudLyrics(DrawContext context, HudProfile profile, KrovexTheme theme,
                                     java.util.Map<String, java.awt.Rectangle> bounds) {
@@ -323,23 +241,16 @@ public final class KrovexHudOverlay {
         if (!prefs.enabled() || !prefs.hudLyricsEnabled()) return false; // independent of Sky Lyrics
         HudElementLayout layout = profile.layoutFor("hud-lyrics");
         if (!layout.visible()) return false;
-        MinecraftClient client = MinecraftClient.getInstance();
         var track = KrovexClientMod.spotifyNowPlayingClient().currentTrack().filter(SpotifyTrack::hasTrack);
-        var lyrics = track.isPresent() ? KrovexClientMod.currentLyrics() : java.util.Optional.<com.krovex.client.music.LrcLyrics>empty();
-        boolean real = track.isPresent() && lyrics.isPresent() && !lyrics.get().isEmpty();
-        if (!real && !editor) return false;
-        boolean cover = "SONG_COVER".equals(prefs.hudLyricsStyle());
-        com.krovex.client.music.LrcLyrics lines = real ? lyrics.get() : LyricsView.SAMPLE;
-        long progress = real ? track.get().progressMs() : System.currentTimeMillis() % 16_000;
-        LyricsView.Song song = real ? new LyricsView.Song(track.get().title(), track.get().artist(), track.get().durationMs())
-                : new LyricsView.Song("Your song", "Artist", 16_000);
-        java.awt.Rectangle rectangle = cover
-                ? hudLyricsView.drawSongCover(context, client, layout, theme, lines, progress, song, prefs.backgroundOpacity())
-                : hudLyricsView.drawSpotlight(context, client, layout, theme, lines, progress, song);
+        if (track.isEmpty() && !editor) return false;
+        var lyrics = track.isPresent() ? KrovexClientMod.currentLyrics() : Optional.<com.krovex.client.music.LrcLyrics>empty();
+        boolean sample = track.isEmpty();
+        long progress = sample ? System.currentTimeMillis() % 16_000 : track.get().progressMs();
+        com.krovex.client.music.LrcLyrics lines = sample ? MusicHud.SAMPLE : lyrics.orElse(null);
+        java.awt.Rectangle rectangle = music.card(context, layout, sample ? null : track.get(), lines, progress, sample);
         if (editor && rectangle != null) bounds.put("hud-lyrics", rectangle);
         return true;
     }
-
     private void renderSkyLyrics(DrawContext context, KrovexTheme theme) {
         MusicPreferences prefs = KrovexClientMod.musicPreferences();
         if (!prefs.enabled() || !prefs.skyLyricsEnabled()) return; // independent toggle from HUD Lyrics

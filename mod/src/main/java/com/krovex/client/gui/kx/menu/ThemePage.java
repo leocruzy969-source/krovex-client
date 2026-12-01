@@ -28,7 +28,7 @@ final class ThemePage implements Page {
         KrovexTheme hud = store.getActiveTheme();
         List<String> fonts = KrovexFontRegistry.FAMILIES;
         float fontRows = fontRows(fonts, w - 36);
-        float contentH = 130 + 14 + 96 + 14 + (46 + fontRows * 44) + 14 + 76 + (style != null && style.rainbow() ? 64 : 0) + 14 + 76 + 14 + 196;
+        float contentH = 130 + 14 + 96 + 14 + (46 + fontRows * 44) + 14 + 76 + (style != null && style.rainbow() ? 64 : 0) + 14 + 76 + 14 + hudHeight(store, w);
         float off = Kx.beginScroll("theme-page", x - 4, y - 4, w + 8, h + 8, contentH + 8);
         float cy = y - off;
         // ---------------- three themes
@@ -142,8 +142,26 @@ final class ThemePage implements Page {
         return rows;
     }
 
+    /** Preset chips wrap onto as many rows as they need (no sideways scrolling). */
+    private static int chipRows(List<KrovexTheme> themes, float w) {
+        float fx = 0;
+        int rows = 1;
+        for (KrovexTheme th : themes) {
+            float bw = Ui.pillW("     " + th.name());
+            if (fx > 0 && fx + bw > w) { fx = 0; rows++; }
+            fx += bw + 8;
+        }
+        return rows;
+    }
+
+    private static float hudHeight(com.krovex.theme.ThemeStore store, float w) {
+        return 152 + 10 + Kx.PICKER_H + chipRows(store.listThemes(), w - 36) * 44;
+    }
+
     private void hudColours(com.krovex.theme.ThemeStore store, KrovexTheme hud, float x, float y, float w) {
-        float h = 196;
+        List<KrovexTheme> themes = store.listThemes();
+        int rows = chipRows(themes, w - 36);
+        float h = 152 + 10 + Kx.PICKER_H + rows * 44;
         Kx.glass(x, y, w, h, 22);
         Kx.text("HUD colours", x + 18, y + 16, 15, 800, 0xFFFFFFFF);
         Kx.text("Your HUD modules. Monochrome and Custom above recolour these too, outlines included.", x + 18, y + 38, Kx.sz(13), 500, Kx.SUB);
@@ -156,18 +174,11 @@ final class ThemePage implements Page {
                 hex.clear();
                 Kx.toast("Reset to default");
             });
-        // preset chips (scroll sideways with the wheel)
-        List<KrovexTheme> themes = store.listThemes();
-        float px = x + 18, py = y + 64;
-        Kx.clip(x + 12, py - 2, w - 24, 40);
-        float total = 0;
-        for (KrovexTheme th : themes) total += Ui.pillW(th.name()) + 8;
-        float scroll = Kx.approach("hud-theme-scroll", hudScroll, .12f);
-        float wv = Kx.wheel("hud-theme-row", x, py, w, 36);
-        if (wv != 0) hudScroll = Math.clamp(hudScroll - wv * 60, 0, Math.max(0, total - (w - 36)));
-        float cx = px - scroll;
+        // preset chips, wrapped onto rows
+        float cx = x + 18, py = y + 64;
         for (KrovexTheme th : themes) {
-            float bw = Ui.pillW(th.name());
+            float bw = Ui.pillW("     " + th.name());
+            if (cx > x + 18 && cx + bw > x + w - 18) { cx = x + 18; py += 44; }
             boolean act = th.id().equals(hud.id());
             if (Ui.tabPill("hud-theme-" + th.id(), "     " + th.name(), cx, py, 36, act)) {
                 String font = hud.fontFamily();
@@ -179,13 +190,12 @@ final class ThemePage implements Page {
                 Kx.toast("HUD colours set to " + th.name());
             }
             Kx.rectRaw(cx + 12, py + 13, 10, 10, 5, 0xFF000000 | th.accentColor());
-            cx += Ui.pillW("     " + th.name()) + 8;
+            cx += bw + 8;
         }
-        Kx.unclip();
         // accent / panel / text as hex
         String[] labels = {"Accent", "HUD panel", "HUD text"};
         int[] values = {hud.accentColor(), hud.panelColor(), hud.textColor()};
-        float fw = (w - 36 - 24) / 3, fy = y + 116;
+        float fw = (w - 36 - 24) / 3, fy = y + 64 + rows * 44 + 8;
         for (int i = 0; i < 3; i++) {
             float fx = x + 18 + i * (fw + 12);
             Kx.text(labels[i], fx, fy, Kx.sz(12), 700, Kx.SUB);
@@ -194,6 +204,9 @@ final class ThemePage implements Page {
             final int value = values[i];
             String cur = hex.computeIfAbsent(key, k -> String.format("#%06X", value & 0xFFFFFF));
             String nv = Kx.field("hud-hex-" + i, cur, "#RRGGBB", fx, fy + 22, fw, 40, 14, null, 7);
+            // drag to pick, under the hex field (both edit the same colour)
+            int picked = Kx.colourPicker("hud-pick-" + i, values[i] & 0xFFFFFF, fx, fy + 22 + 40 + 10, fw);
+            if (picked != (values[i] & 0xFFFFFF)) nv = String.format("#%06X", picked);
             hex.put(key, nv);
             if (nv.matches("#?[0-9a-fA-F]{6}") && !nv.equalsIgnoreCase(String.format("#%06X", values[i] & 0xFFFFFF))) {
                 int rgb = Integer.parseInt(nv.replace("#", ""), 16);
@@ -205,8 +218,6 @@ final class ThemePage implements Page {
             }
         }
     }
-
-    private float hudScroll;
 
     /** Never overwrite a built-in preset: the first edit makes "<name> (edited)" and edits that (as the old Theme tab). */
     static void save(com.krovex.theme.ThemeStore store, KrovexTheme updated) {

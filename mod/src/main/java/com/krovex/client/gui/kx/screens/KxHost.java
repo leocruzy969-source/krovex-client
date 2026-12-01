@@ -227,6 +227,29 @@ public final class KxHost {
         }
     }
 
+    /** A label-less Krovex text field drawn over a vanilla TextFieldWidget (focus and typing stay with vanilla). */
+    public static void boundField(Screen s, TextFieldWidget tf, String id, float x, float y, float w, float h) {
+        boolean focused = s.getFocused() == tf && tf.isFocused();
+        Kx.glass(x, y, w, h, h / 2);
+        if (focused) Kx.outline(x - 2, y - 2, w + 4, h + 4, h / 2 + 2, 2, 0xCCC4B5FD);
+        String text = tf.getText();
+        Kx.clip(x + 14, y, w - 28, h);
+        float ty = y + (h - 14) / 2;
+        if (text.isEmpty()) Kx.text("Type here", x + 16, ty, 14, 500, 0x99D6CCF7);
+        else Kx.text(text, x + 16, ty, 14, 600, 0xFFFFFFFF);
+        if (focused && (System.currentTimeMillis() / 500) % 2 == 0) {
+            float cx = x + 16 + Kx.textW(text.substring(0, Math.min(tf.getCursor(), text.length())), 14, 600);
+            Kx.rect(cx, ty - 2, 1.5f, 18, 0, 0xFFFFFFFF);
+        }
+        Kx.unclip();
+        if (Kx.area(id, x, y, w, h)) {
+            if (s.getFocused() instanceof TextFieldWidget old && old != tf) old.setFocused(false);
+            s.setFocused(tf);
+            tf.setFocused(true);
+            tf.setCursorToEnd(false);
+        }
+    }
+
     /** Drops vanilla text-field focus when the player clicks somewhere else. */
     public static void unfocusVanilla(Screen s) {
         if (s.getFocused() instanceof TextFieldWidget tf) tf.setFocused(false);

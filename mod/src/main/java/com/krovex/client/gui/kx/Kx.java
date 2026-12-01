@@ -54,6 +54,8 @@ public final class Kx {
     public static boolean rightClick;                // the press being handled is a right click
 
     /** Start a frame: {@code layoutHeight} is the design height the window maps to (720 for the 1280x720 designs). */
+    private static String lastThemeState;
+
     public static void begin(DrawContext ctx, int mouseX, int mouseY, float layoutHeight) {
         c = ctx;
         var mc = MinecraftClient.getInstance();
@@ -72,6 +74,14 @@ public final class Kx {
         dt = lastFrame == 0 ? 0f : Math.min(.1f, (now - lastFrame) / 1e9f);
         lastFrame = now;
         frameNanos = now;
+        // theme switched (not the RGB wave, which steps on its own): rebuild every cached shape so no picture of the old
+        // theme can survive anywhere (a screen must never show a mix of two themes)
+        KxPrefs tp = KxPrefs.get();
+        String themeNow = tp.theme + "/" + tp.hue + "/" + tp.highContrast + "/" + tp.reduceBlur + "/" + KxTheme.bubbly();
+        if (!themeNow.equals(lastThemeState)) {
+            if (lastThemeState != null) KxPaint.clearAll();
+            lastThemeState = themeNow;
+        }
         lastHot = hot;
         hot = null;
         tooltip = null;
@@ -124,6 +134,27 @@ public final class Kx {
         c.getMatrices().pushMatrix();
         c.getMatrices().scale(1f / guiScale, 1f / guiScale);
     }
+
+    /**
+     * Like {@link #beginOverlay}, but with an exact unit: {@code unit} screen pixels per design pixel (the HUD maps its
+     * design px to half a GUI px times the module scale). The current matrix may already be translated (module position).
+     */
+    public static void beginHud(DrawContext ctx, float unit) {
+        overlaySavedC = c;
+        overlaySaved = new float[] {u, W, H, guiScale, alpha};
+        c = ctx;
+        var mc = MinecraftClient.getInstance();
+        guiScale = (float) mc.getWindow().getScaleFactor();
+        u = Math.max(.05f, unit);
+        W = mc.getWindow().getFramebufferWidth() / u;
+        H = mc.getWindow().getFramebufferHeight() / u;
+        alpha = 1f;
+        c.getMatrices().pushMatrix();
+        c.getMatrices().scale(1f / guiScale, 1f / guiScale);
+    }
+
+    /** Screen pixels per GUI pixel of this frame. */
+    public static float guiScaleNow() { return guiScale; }
 
     public static void endOverlay() {
         c.getMatrices().popMatrix();
@@ -791,6 +822,62 @@ public final class Kx {
 
     public static float chipW(String text, float size) { return textW(text, sz(size), 700) + 18; }
 
+    // ------------------------------------------------------------------ colour picker (hue bar + shade bar)
+
+    public static final float PICKER_H = 52;
+    private static final java.util.Map<String, Float> PICKER_HUE = new java.util.HashMap<>();
+
+    /**
+     * Drag-to-pick colour: a rainbow hue bar and, under it, a shade bar (dark -> full colour -> white) for that hue.
+     * {@code rgb} is 0xRRGGBB; returns the (possibly new) 0xRRGGBB. Height {@link #PICKER_H}. Bars show true colours
+     * (never themed). The hue of a grey is remembered per id so dragging the shade bar keeps it.
+     */
+    public static int colourPicker(String id, int rgb, float x, float y, float w) {
+        float[] hsv = java.awt.Color.RGBtoHSB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, null);
+        float hue = hsv[1] > .02f && hsv[2] > .02f ? hsv[0] : PICKER_HUE.getOrDefault(id, hsv[0]);
+        float shade = hsv[2] < .999f ? hsv[2] / 2f : 1f - hsv[1] / 2f;
+        int out = rgb;
+        String hid = id + "-hue", sid = id + "-shade";
+        float bh = 22, sy = y + bh + 8;
+        hover(hid, x, y, w, bh);
+        hover(sid, x, sy, w, bh);
+        // hue bar
+        boolean hit = clicked(hid, x, y, w, bh);
+        if (dragging(hid) || hit) {
+            hue = Math.clamp(((hit ? releaseX : mx) - x) / Math.max(1, w), 0f, .999f);
+            PICKER_HUE.put(id, hue);
+            out = shadeRgb(hue, shade);
+        }
+        // shade bar
+        hit = clicked(sid, x, sy, w, bh);
+        if (dragging(sid) || hit) {
+            shade = Math.clamp(((hit ? releaseX : mx) - x) / Math.max(1, w), 0f, 1f);
+            PICKER_HUE.put(id, hue);
+            out = shadeRgb(hue, shade);
+        }
+        int[] hues = new int[7];
+        double[] stops = new double[7];
+        for (int i = 0; i < 7; i++) { hues[i] = 0xFF000000 | java.awt.Color.HSBtoRGB(i / 6f, 1f, 1f); stops[i] = i / 6.0; }
+        rectRaw(x, y, w, bh, bh / 2, Gradient.stops(90, hues, stops));
+        int pure = 0xFF000000 | java.awt.Color.HSBtoRGB(hue, 1f, 1f);
+        rectRaw(x, sy, w, bh, bh / 2, Gradient.stops(90, new int[] {0xFF000000, pure, 0xFFFFFFFF}, new double[] {0, .5, 1}));
+        outline(x, y, w, bh, bh / 2, 1, 0x40FFFFFF);
+        outline(x, sy, w, bh, bh / 2, 1, 0x40FFFFFF);
+        pickerThumb(x + hue * w, y + bh / 2, pure);
+        pickerThumb(x + shade * w, sy + bh / 2, 0xFF000000 | out);
+        return out & 0xFFFFFF;
+    }
+
+    private static int shadeRgb(float hue, float shade) {
+        float s = shade <= .5f ? 1f : (1f - shade) * 2f, v = shade <= .5f ? shade * 2f : 1f;
+        return java.awt.Color.HSBtoRGB(hue, s, v) & 0xFFFFFF;
+    }
+
+    private static void pickerThumb(float cx, float cy, int fill) {
+        shadow(cx - 9, cy - 9, 18, 18, 9, 1, 4, 0x660A021E);
+        rectRaw(cx - 9, cy - 9, 18, 18, 9, Gradient.solid(0xFFFFFFFF));
+        rectRaw(cx - 6, cy - 6, 12, 12, 6, Gradient.solid(fill));
+    }
     /**
      * A range slider like the design's input[type=range] (accent #c4b5fd): rounded track, filled part, white thumb.
      * Dragging follows the mouse, clamps, and snaps to {@code step}. Returns the (possibly new) value.

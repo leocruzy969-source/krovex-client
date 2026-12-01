@@ -23,7 +23,7 @@ public final class KrovexFontRegistry {
     /** What the font picker offers, in order. "Minecraft" is the vanilla pixel font. */
     public static final List<String> FAMILIES = List.of(
             "Inter", "Inter Display", "Manrope", "Roboto", "Roboto Condensed", "JetBrains Mono",
-            "Fredoka", "Baloo", "Nunito", "Quicksand", "Comfortaa", "Poppins", "Rubik", "Orbitron", "Righteous",
+            "Fredoka", "Baloo", "Nunito", "Quicksand", "Comfortaa", "Poppins", "Montserrat", "Rubik", "Orbitron", "Righteous",
             "Bangers", "Pacifico", "Press Start 2P", "Minecraft");
 
     private static final java.util.concurrent.ConcurrentHashMap<String, StyleSpriteSource.Font> FONTS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -43,6 +43,7 @@ public final class KrovexFontRegistry {
             case "Quicksand" -> "quicksand";
             case "Comfortaa" -> "comfortaa";
             case "Poppins" -> "poppins";
+            case "Montserrat" -> "montserrat";
             case "Rubik" -> "rubik";
             case "Orbitron" -> "orbitron";
             case "Righteous" -> "righteous";

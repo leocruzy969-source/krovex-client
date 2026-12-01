@@ -41,6 +41,8 @@ FAMILIES_VARIABLE = {
     "rubik":            ("rubik.ttf",          {"wght": 500}, {"wght": 700}),
     # added 2026-11-30 for the purple glass GUI headings (OFL, github.com/google/fonts/ofl/unbounded)
     "unbounded":        ("unbounded.ttf",      {"wght": 500}, {"wght": 700}),
+    # added 2026-12-01: the HUD redesign's second font (OFL, github.com/google/fonts/ofl/montserrat)
+    "montserrat":       ("montserrat.ttf",     {"wght": 500}, {"wght": 700}),
 }
 FAMILIES_STATIC = {
     "manrope": ("manrope_medium.ttf", "manrope_extrabold.ttf"),

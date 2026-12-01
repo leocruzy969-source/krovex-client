@@ -6,6 +6,8 @@
   "client": [
     "KrovexMouseMixin",
     "KrovexScreenSwapMixin",
+    "KrovexEssentialPauseMixin",
+    "KrovexEssentialPauseDrawMixin",
     "KrovexIntroMixin",
     "KrovexFrameCaptureMixin",
     "KrovexChatLineMixin",

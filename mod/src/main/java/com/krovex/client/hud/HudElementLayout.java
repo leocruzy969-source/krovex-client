@@ -93,19 +93,20 @@ public final class HudElementLayout {
         this.offsetYFraction = 0.02f;
         float defaultScale = 1.0f;
         switch (elementId) {
-            case "fps-counter" -> { offsetXFraction = .00234375f; offsetYFraction = .009915014f; defaultScale = 1.2f; }
-            case "ping" -> { offsetXFraction = .003125f; offsetYFraction = .04815864f; }
-            case "coordinates" -> { offsetXFraction = .00234375f; offsetYFraction = .08356941f; }
+            // RedesignInGame.dc.html (1280 x 720 design = the GUI at scale 2): 14px margins, chips stacked 44px apart
+            case "fps-counter" -> { offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
+            case "ping" -> { offsetXFraction = 14f / 1280; offsetYFraction = 58f / 720; }
+            case "coordinates" -> { offsetXFraction = 14f / 1280; offsetYFraction = 102f / 720; }
             case "compass" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.02f; }
             case "clock" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.09f; }
             case "session-timer" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.16f; }
-            case "player-ping" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = .45234376f; offsetYFraction = .13055556f; }
-            case "potion-timers" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = 0f; offsetYFraction = 0f; defaultScale = 1.1f; }
-            case "music-widget" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; }
-            case "keystrokes" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = .0046875f; offsetYFraction = .006944445f; }
-            case "cps-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = .14453125f; offsetYFraction = .008333334f; defaultScale = 1.2f; }
-            case "equipped-item-indicator" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = .453125f; offsetYFraction = .0875f; }
-            case "hud-lyrics" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = .35234374f; offsetYFraction = 0f; defaultScale = 1.1f; }
+            case "player-ping" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 210f / 720; }
+            case "potion-timers" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
+            case "music-widget" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 14f / 720; }
+            case "keystrokes" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
+            case "cps-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 196f / 1280; offsetYFraction = 14f / 720; }
+            case "equipped-item-indicator" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 78f / 720; }
+            case "hud-lyrics" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 14f / 720; }
             case "keybind-conflicts" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 0.17f; }
             default -> { }
         }

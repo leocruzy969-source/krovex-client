@@ -51,13 +51,17 @@ public final class KxSkin {
         SKINS.put(DisconnectedScreen.class, new Skin(KxSkin::disconnected, s -> true));
         SKINS.put(net.minecraft.client.gui.screen.DeathScreen.class, new Skin(KxSkin::death, s -> true));
         // vanilla's pack screen keeps its organizer, folder watcher and file drop; data packs (Create World) stay vanilla
-        SKINS.put(net.minecraft.client.gui.screen.pack.PackScreen.class, new Skin(KxSkin::resourcePacks, KxSkin::isResourcePackScreen));
+        SKINS.put(net.minecraft.client.gui.screen.pack.PackScreen.class, new Skin(KxSkin::resourcePacks, s -> true));     // resource AND data packs
         // CreateWorldScreen has a private constructor and keeps its creation callback: painted over, never swapped
         SKINS.put(net.minecraft.client.gui.screen.world.CreateWorldScreen.class, new Skin(KxSkin::createWorld, s -> true));
 
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
-            Skin skin = SKINS.get(screen.getClass());
-            if (skin == null) return;
+            Skin found = SKINS.get(screen.getClass());
+            if (found == null && KxFormSkin.handles(screen)) found = new Skin(KxFormSkin::draw, s -> true);
+            if (found == null && KxStatsSkin.handles(screen)) found = new Skin(KxStatsSkin::draw, s -> true);
+            if (found == null && KxAdvancementsSkin.handles(screen)) found = new Skin(KxAdvancementsSkin::draw, s -> true);
+            if (found == null) return;
+            final Skin skin = found;
             long opened = System.nanoTime();
             ScreenEvents.afterRender(screen).register((s, ctx, mx, my, delta) -> {
                 boolean on = active(s, skin);
@@ -79,6 +83,12 @@ public final class KxSkin {
                 if (!skin.when().test(s)) return true;
                 Kx.mouseReleased(click.x(), click.y(), click.button());
                 return !active(s, skin) && !overCorner(click.x(), click.y());
+            });
+            // the wheel scrolls Krovex lists (vanilla's lists underneath must not move)
+            ScreenMouseEvents.allowMouseScroll(screen).register((s, mx, my, sh, sv) -> {
+                if (!active(s, skin)) return true;
+                Kx.scrolled(sv);
+                return false;
             });
             ScreenKeyboardEvents.allowKeyPress(screen).register((s, input) -> {
                 if (!active(s, skin) || input.key() == 256) return true;   // Escape keeps vanilla's meaning
@@ -268,17 +278,22 @@ public final class KxSkin {
         var org = KxHost.field(s, net.minecraft.client.gui.screen.pack.ResourcePackOrganizer.class);
         if (org == null) return;
         boolean inWorld = MinecraftClient.getInstance().world != null;
-        if (inWorld) { Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xEE12072B); Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9); }
+        if (inWorld) { Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xFF12072B); Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9); }
         else KxHost.background(.45f);
         float px = 200 + KxHost.ox(), py = 64, pw = 1040, ph = 730, pad = 26;
         Kx.enter(age, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
-        KxHost.title("Resource Packs", "Move packs to Selected. The top pack wins.", x, y);
+        boolean resource = isResourcePackScreen(s);
+        KxHost.title(resource ? "Resource Packs" : s.getTitle().getString(), resource ? "Move packs to Selected. The top pack wins." : "Move packs to Selected. Changes apply when you press Done.", x, y);
+        // search: Krovex look over vanilla's own search box (typing goes to it, the lists below filter by its text)
+        var search = KxHost.field(s, net.minecraft.client.gui.widget.TextFieldWidget.class);
+        String query = search == null ? "" : search.getText().trim().toLowerCase(java.util.Locale.ROOT);
+        if (search != null) searchField(s, search, "rp-search", "Search packs", x + w - 340, y + 2, 340);
         y += 54 + 14;
         float colH = py + ph - pad - 52 - 14 - y, cw = (w - 14) / 2;
-        packColumn(s, "Available", "Not in use", org.getDisabledPacks().toList(), false, x, y, cw, colH);
-        packColumn(s, "Selected", "In use, top first", org.getEnabledPacks().toList(), true, x + cw + 14, y, cw, colH);
+        packColumn(s, "Available", "Not in use", shown(org.getDisabledPacks().toList(), query), false, x, y, cw, colH);
+        packColumn(s, "Selected", "In use, top first", shown(org.getEnabledPacks().toList(), query), true, x + cw + 14, y, cw, colH);
         List<ClickableWidget> ws = KxHost.widgets(s);
         ClickableWidget folder = KxHost.find(ws, "pack.openFolder"), done = KxHost.find(ws, "gui.done");
         float fy = py + ph - pad - 52;
@@ -287,13 +302,45 @@ public final class KxSkin {
         Kx.endEnter();
     }
 
+    /** Packs to list: never the ones other mods manage (Bauloo Styles), and only those matching the search text. */
+    private static List<net.minecraft.client.gui.screen.pack.ResourcePackOrganizer.Pack> shown(
+            List<net.minecraft.client.gui.screen.pack.ResourcePackOrganizer.Pack> packs, String query) {
+        return packs.stream().filter(p -> {
+            String name = p.getDisplayName().getString(), desc = p.getDecoratedDescription().getString();
+            if (com.krovex.client.gui.kx.KxPacks.modManaged(p.getName(), name, p.getDescription().getString(), desc)) return false;
+            return query.isEmpty() || name.toLowerCase(java.util.Locale.ROOT).contains(query) || desc.toLowerCase(java.util.Locale.ROOT).contains(query);
+        }).toList();
+    }
+
+    /** A label-less Krovex text field drawn over a vanilla TextFieldWidget (focus + typing stay with vanilla). */
+    private static void searchField(Screen s, net.minecraft.client.gui.widget.TextFieldWidget tf, String id, String placeholder, float x, float y, float w) {
+        boolean focused = s.getFocused() == tf && tf.isFocused();
+        Kx.glass(x, y, w, 44, 22);
+        if (focused) Kx.outline(x - 2, y - 2, w + 4, 48, 24, 2, 0xCCC4B5FD);
+        String text = tf.getText();
+        Kx.clip(x + 16, y, w - 32, 44);
+        if (text.isEmpty()) Kx.text(placeholder, x + 18, y + 14, 14, 500, 0x99D6CCF7);
+        else Kx.text(text, x + 18, y + 14, 14, 600, 0xFFFFFFFF);
+        if (focused && (System.currentTimeMillis() / 500) % 2 == 0) {
+            float cx = x + 18 + Kx.textW(text.substring(0, Math.min(tf.getCursor(), text.length())), 14, 600);
+            Kx.rect(cx, y + 12, 1.5f, 20, 0, 0xFFFFFFFF);
+        }
+        Kx.unclip();
+        if (Kx.area(id, x, y, w, 44)) {
+            if (s.getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget old && old != tf) old.setFocused(false);
+            s.setFocused(tf);
+            tf.setFocused(true);
+            tf.setCursorToEnd(false);
+        }
+    }
+
     private static void packColumn(Screen s, String title, String sub, List<net.minecraft.client.gui.screen.pack.ResourcePackOrganizer.Pack> packs,
                                    boolean selected, float x, float y, float w, float h) {
         Kx.glass(x, y, w, h, 24);
         Kx.head(title, x + 14, y + 14, 15, 500, 0xFFFFFFFF);
         Kx.textR(sub, x + w - 14, y + 16, 13, 500, 0xFFD6CCF7);
         float ly = y + 14 + 30, lh = h - 44 - 14, rowH = 72;
-        if (packs.isEmpty()) Kx.textC(selected ? "No packs in use" : "No other packs. Use Open Pack Folder to add some.", x + w / 2, ly + 20, 13, 500, 0xFFD6CCF7, Kx.Font.BODY);
+        if (packs.isEmpty()) Kx.textC(selected ? "No packs in use" : "No packs here. Use Open Pack Folder to add some.", x + w / 2, ly + 20, 13, 500, 0xFFD6CCF7, Kx.Font.BODY);
         float off = Kx.beginScroll("rp-" + title, x + 14, ly, w - 28, lh, packs.size() * (rowH + 8f));
         for (int i = 0; i < packs.size(); i++) {
             var p = packs.get(i);

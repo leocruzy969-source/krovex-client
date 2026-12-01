@@ -68,6 +68,11 @@ public final class KrovexClientMod implements ClientModInitializer {
      * write to the exact same underlying binding.
      */
     public static KeyBinding KROVEX_MENU_KEY;
+    /** A click on the music card's buttons (HUD): handled on the next client tick like the key binds. */
+    private static final java.util.Set<String> MUSIC_CLICKS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    public static void musicAction(String action) { MUSIC_CLICKS.add(action); }
+    private static boolean takeMusicClick(String action) { return MUSIC_CLICKS.remove(action); }
+
     public static KeyBinding MUSIC_PLAY_PAUSE_KEY;
     public static KeyBinding MUSIC_NEXT_TRACK_KEY;
     public static KeyBinding MUSIC_PREVIOUS_TRACK_KEY;
@@ -182,9 +187,9 @@ public final class KrovexClientMod implements ClientModInitializer {
         }
 
         boolean localSpotify = com.krovex.client.music.LocalMediaSession.get().available();
-        boolean playPausePressed = MUSIC_PLAY_PAUSE_KEY.wasPressed();   // wasPressed() consumes the press: read once
-        boolean nextPressed = MUSIC_NEXT_TRACK_KEY.wasPressed();
-        boolean previousPressed = MUSIC_PREVIOUS_TRACK_KEY.wasPressed();
+        boolean playPausePressed = MUSIC_PLAY_PAUSE_KEY.wasPressed() | takeMusicClick("toggle");   // wasPressed() consumes the press: read once
+        boolean nextPressed = MUSIC_NEXT_TRACK_KEY.wasPressed() | takeMusicClick("next");
+        boolean previousPressed = MUSIC_PREVIOUS_TRACK_KEY.wasPressed() | takeMusicClick("previous");
         applyMediaKeyDefaults(client);
         if (previousPressed && musicPreferences.enabled()) {
             if (localSpotify) {

@@ -92,11 +92,12 @@ final class SkyWords {
         boolean vanilla = KrovexFontRegistry.isVanilla();
         float extra = vanilla ? target / 9f : target / cut;
         float spacing = prefs.skyLetterSpacing() * (vanilla ? 1f : cut / 28f);   // spacing is in "pixels of a 28px letter", so it scales with the letters
-        int accent = theme.accentColor();
-        int fillColour = outline ? theme.textColor() | 0xFF000000 : accent | 0xFF000000;
-        int ringColour = outline ? accent | 0xFF000000 : 0xFF0A0A12;
-        int haloColour = 0xFF05050A;
-        float edge = Math.max(.7f, target / 22f) * (outline ? 1.2f : .8f);
+        // RedesignSky: white-to-accent fill, accent outline (accent 85% + black), soft accent glow, dark under-shadow
+        int accent = theme.accentColor() | 0xFF000000;
+        int fillColour = Glass.mix(accent, 0xFFFFFFFF, .18f);
+        int ringColour = outline ? Glass.mix(accent, 0xFF000000, .85f) : 0xFF0A0A12;
+        int haloColour = 0xFF080414;
+        float edge = Math.max(.7f, target / 46f) * (outline ? 1f : .7f);
 
         for (Word w : words) {
             long age = now - w.born;
@@ -130,6 +131,11 @@ final class SkyWords {
                 matrices.rotate((float) Math.toRadians(w.tilt + dy * .18f));
                 matrices.scale(scale, scale);
                 matrices.translate(-total / 2f, -cut / 2f);
+                float wordIn = Math.clamp(age / (float) FADE_IN_MS, 0f, 1f) * out;
+                if (wordIn > .02f) {       // soft accent glow behind the word (one cached blob, tinted)
+                    com.krovex.client.gui.kx.KxPaint.glow(c, -cut * .6f, -cut * .55f, total + cut * 1.2f, cut * 2.1f,
+                            withAlpha(accent, .42f * wordIn));
+                }
                 for (int i = 0; i < n; i++) {
                     // letters come in one after another, so the word is revealed instead of flashing on
                     float in = Math.clamp((age - i * LETTER_STAGGER_MS) / (float) FADE_IN_MS, 0f, 1f);
@@ -138,14 +144,18 @@ final class SkyWords {
                     matrices.pushMatrix();
                     try {
                         matrices.translate(gx[i], (1f - in) * 3f);             // each letter settles up from 3px below
-                        // soft drop shadow
+                        // dark under-shadow (0 4px rgba(8,4,20,.35) at 92px)
                         matrices.pushMatrix();
-                        matrices.translate(edge * .9f, edge * 1.4f);
-                        c.drawText(font, glyph[i], 0, 0, withAlpha(haloColour, alpha * .5f), false);
+                        matrices.translate(0, cut * .045f + edge);
+                        c.drawText(font, glyph[i], 0, 0, withAlpha(haloColour, alpha * .35f), false);
                         matrices.popMatrix();
-                        if (outline) ring(c, font, glyph[i], edge * 1.9f, withAlpha(haloColour, alpha * .6f), 2);     // dark halo: readable on a bright sky (4 draws is enough)
                         ring(c, font, glyph[i], edge, withAlpha(ringColour, alpha), 1);
-                        c.drawText(font, glyph[i], 0, 0, withAlpha(fillColour, alpha), false);
+                        c.drawText(font, glyph[i], 0, 0, withAlpha(0xFFFFFFFF, alpha), false);
+                        // lower half of the letter towards the accent (linear-gradient #fff 30% -> accent 35%)
+                        matrices.pushMatrix();
+                        matrices.translate(0, .5f);
+                        c.drawText(font, glyph[i], 0, 0, withAlpha(fillColour, alpha * .55f), false);
+                        matrices.popMatrix();
                     } finally {
                         matrices.popMatrix();
                     }

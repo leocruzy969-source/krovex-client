@@ -16,7 +16,7 @@ import net.minecraft.client.MinecraftClient;
 final class HudEditorPage implements Page {
     private static final String[][] ELEMENTS = {{"fps-counter", "FPS"}, {"ping", "Ping"}, {"coordinates", "Coordinates"},
             {"player-ping", "Player Ping"}, {"potion-timers", "Potion Timers"}, {"keystrokes", "Keystrokes"}, {"cps-counter", "CPS Counter"},
-            {"equipped-item-indicator", "Item Durability"}, {"music-widget", "Music pill"}, {"hud-lyrics", "Lyrics"}};
+            {"equipped-item-indicator", "Item Durability"}, {"music-widget", "Music pill"}, {"hud-lyrics", "Music card"}};
     private boolean grid = true, snap = true;
     private String dragging, selected;
     private float grabX, grabY;
@@ -78,7 +78,10 @@ final class HudEditorPage implements Page {
         for (String[] e : ELEMENTS) {
             HudElementLayout l = profile.layoutFor(e[0]);
             if (!l.visible()) continue;
-            float cw = (Kx.textW(e[1], 13, 700) + 24) * l.scale(), chh = 33 * l.scale();
+            float[] real = com.krovex.client.hud.HudPreview.size(e[0]);     // the real module, scaled to the stage
+            float ps = real == null ? 0 : com.krovex.client.hud.HudPreview.stageScale(sw, l.scale());
+            float cw = real == null ? (Kx.textW(e[1], 13, 700) + 24) * l.scale() : real[0] * ps;
+            float chh = real == null ? 33 * l.scale() : real[1] * ps;
             int[] pos = l.resolvePixelPosition(W, H, Math.round(cw), Math.round(chh));
             float px = sx + pos[0], py = cy + pos[1];
             String id = "hud-chip-" + e[0];
@@ -97,13 +100,18 @@ final class HudEditorPage implements Page {
                 if (wv != 0) { l.setScale(Math.clamp(l.scale() + Math.signum(wv) * .1f, .5f, 3f)); store.save(); selected = e[0]; }
             }
             boolean sel = e[0].equals(selected);
-            Kx.box(px, py, cw, chh, 10 * l.scale(), Kx.solid(Kx.CHIP), sel ? 2 : 1, sel ? 0xFFFFFFFF : 0x33FFFFFF);
-            var m = Kx.c.getMatrices();
-            m.pushMatrix();
-            m.translate(Kx.px(px), Kx.px(py));
-            m.scale(l.scale(), l.scale());
-            Kx.text(e[1], 12, 9, 13, 700, 0xFFFFFFFF);
-            m.popMatrix();
+            if (real != null) {
+                com.krovex.client.hud.HudPreview.draw(e[0], px, py, ps);
+                if (sel || over) Kx.outline(px - 3, py - 3, cw + 6, chh + 6, 8, sel ? 2 : 1, sel ? 0xFFFFFFFF : 0x80FFFFFF);
+            } else {
+                Kx.box(px, py, cw, chh, 10 * l.scale(), Kx.solid(Kx.CHIP), sel ? 2 : 1, sel ? 0xFFFFFFFF : 0x33FFFFFF);
+                var m = Kx.c.getMatrices();
+                m.pushMatrix();
+                m.translate(Kx.px(px), Kx.px(py));
+                m.scale(l.scale(), l.scale());
+                Kx.text(e[1], 12, 9, 13, 700, 0xFFFFFFFF);
+                m.popMatrix();
+            }
             if (over && dragging == null) Kx.tip(e[1] + " · " + Math.round(l.scale() * 100) + "%", px, py, false);
         }
         Kx.unclip();

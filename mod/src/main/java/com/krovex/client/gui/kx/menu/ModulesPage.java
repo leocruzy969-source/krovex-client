@@ -161,7 +161,9 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
         Kx.rectRaw(lx, pvY, lw, pvH, 20, SkyCards.gradient(skies == null || !skies.enabled() ? null : skies.active()));
         Kx.outline(lx, pvY, lw, pvH, 20, 1, 0x40FFFFFF);
         Kx.chip("Live preview", lx + 10, pvY + 10);
-        preview(d, s, lx + lw / 2, pvY + pvH / 2);
+        previewMaxW = lw - 40;
+        previewMaxH = pvH - 60;
+        preview(d, s, lx + lw / 2, pvY + pvH / 2 + 12);
         if (note > 0) Kx.text(ModuleSpecs.note(d.id()), lx, y + h - 20 - 18, Kx.sz(13), 500, Kx.SUB);
 
         // right column
@@ -226,6 +228,7 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
             case ModuleSpecs.Scale s -> 78;
             case ModuleSpecs.Opacity o -> 78;
             case ModuleSpecs.Flag f -> 60;
+            case ModuleSpecs.Choice ch -> 60;
             case ModuleSpecs.Buttons b -> 44;
             case ModuleSpecs.Conflicts cf -> 150;
         };
@@ -267,6 +270,18 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
                 float nv = sliderRow(id + "op", "Opacity", v + "%", x, y, w, 0, 100, 1, v);
                 if (Math.round(nv) != v) s.setBackgroundOpacity(Math.round(nv));
                 if (released(id + "op")) store.save();
+            }
+            case ModuleSpecs.Choice ch -> {
+                row(x, y, w, h);
+                Kx.text(ch.label(), x + 14, y + 22, 14, 800, 0xFFFFFFFF);
+                int cur = (int) Math.round(s.value(ch.key(), 0));
+                float bx = x + w - 14;
+                for (int i = ch.options().length - 1; i >= 0; i--) {
+                    float bw = Ui.pillW(ch.options()[i]);
+                    bx -= bw;
+                    if (Ui.tabPill(id + ch.key() + i, ch.options()[i], bx, y + 12, 36, cur == i)) { s.setValue(ch.key(), i); store.save(); }
+                    bx -= 8;
+                }
             }
             case ModuleSpecs.Flag f -> {
                 row(x, y, w, h);
@@ -319,7 +334,18 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
         return Kx.slider(id, x + 14, y + 36, w - 28, 36, min, max, step, v);
     }
 
+    private float previewMaxW = 400, previewMaxH = 200;
+
     private void preview(ModuleDefinition d, ModuleState s, float cx, float cy) {
+        if (ModuleSpecs.HUD.contains(d.id())) {          // the real redesigned module, at its HUD scale (fitted)
+            float[] sz = com.krovex.client.hud.HudPreview.size(d.id());
+            if (sz != null) {
+                float layoutScale = KrovexClientMod.hudProfileStore().active().layoutFor(d.id()).scale();
+                float k = Math.min(layoutScale * 1.15f, Math.min(previewMaxW / sz[0], previewMaxH / sz[1]));
+                com.krovex.client.hud.HudPreview.draw(d.id(), cx - sz[0] * k / 2, cy - sz[1] * k / 2, k);
+                return;
+            }
+        }
         String text;
         float scale = 1, alpha = 1, border = 1;
         int borderColor = 0x4DFFFFFF;

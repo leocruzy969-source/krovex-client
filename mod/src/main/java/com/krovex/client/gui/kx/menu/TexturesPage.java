@@ -42,7 +42,8 @@ final class TexturesPage implements Page {
             if (!id.startsWith("file/") || pack.isPinned() || pack.isRequired()) return false;
             String lower = id.toLowerCase(Locale.ROOT);
             for (String marker : MOD_MANAGED) if (lower.contains(marker)) return false;
-            if (pack.getDescription().getString().toLowerCase(Locale.ROOT).contains("built-in: bauloo styles")) return false;
+            if (com.krovex.client.gui.kx.KxPacks.modManaged(id, pack.getDisplayName().getString(), pack.getDescription().getString(),
+                    pack.getInformationText(true).getString())) return false;
             try {
                 Object hidden = pack.getClass().getMethod("fabric_isHidden").invoke(pack);
                 if (Boolean.TRUE.equals(hidden)) return false;
