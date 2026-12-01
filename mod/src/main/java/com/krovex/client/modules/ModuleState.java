@@ -1,0 +1,123 @@
+package com.krovex.client.modules;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** Per-module persisted state: enabled flag, favorite flag, and its rebindable keybind's saved code (if rebound). */
+public final class ModuleState {
+    /**
+     * The shipped defaults for a brand-new install (no modules.json yet): the author's own setup as of 2026-11-24.
+     * ONLY values live here, never a saved file. An existing player's modules.json is never changed by these
+     * (see {@link #fromMap}: a saved file starts from neutral values, not from these).
+     */
+    private record Preset(boolean enabled, int opacity, Map<String, Double> values) {}
+
+    private static final Preset NEUTRAL = new Preset(true, 100, Map.of());
+    private static final Map<String, Preset> DEFAULTS = Map.ofEntries(
+            Map.entry("fps-counter", new Preset(true, 15, Map.of())),
+            Map.entry("ping", new Preset(true, 14, Map.of())),
+            Map.entry("coordinates", new Preset(false, 100, Map.of())),
+            Map.entry("keystrokes", new Preset(false, 29, Map.of())),
+            Map.entry("cps-counter", new Preset(true, 54, Map.of())),
+            Map.entry("player-ping", new Preset(false, 45, Map.of())),
+            Map.entry("potion-timers", new Preset(true, 20, Map.of())),
+            Map.entry("equipped-item-indicator", new Preset(false, 30, Map.of())),
+            Map.entry("clear-inventory", new Preset(true, 100, Map.of())),
+            Map.entry("particle-controls", new Preset(false, 100, Map.of())),
+            Map.entry("motion-controls", new Preset(false, 100, Map.of())),
+            Map.entry("weather-audio", new Preset(false, 100, Map.of())),
+            Map.entry("dynamic-hud", new Preset(false, 100, Map.of())),
+            Map.entry("keybind-conflicts", new Preset(true, 100, Map.of())),
+            Map.entry("background-fps", new Preset(true, 100, Map.of())),
+            Map.entry("small-held-items", new Preset(false, 100, Map.of())),
+            Map.entry("puddles", new Preset(false, 100, Map.ofEntries(
+                    Map.entry("reflect", 1.0), Map.entry("rain", 0.0), Map.entry("always", 1.0),
+                    Map.entry("glow", 0.6609195402298851), Map.entry("grade", 1.0),
+                    Map.entry("saturation", 1.0459770114942528), Map.entry("brightness", 1.0114942528735633),
+                    Map.entry("contrast", 1.0459770114942528), Map.entry("tint", 0.3505747126436782),
+                    Map.entry("sky", 0.45977011494252873), Map.entry("density", 0.6781609195402298),
+                    Map.entry("haze", 0.8793103448275862)))),
+            Map.entry("player-outline", new Preset(false, 100, Map.of("thickness", 5.022988505747126, "softglow", 0.0))),
+            Map.entry("block-outline", new Preset(true, 100, Map.of("thickness", 7.982758620689655))));
+
+    private final String moduleId;
+    private boolean enabled;
+    private boolean favorite;
+    private Integer setting;
+    private Integer customKeyCode; // null = use the module's shipped default binding
+    private int backgroundOpacity = 100;   // HUD widgets: 0 = no background panel, 100 = fully solid
+
+    public ModuleState(String moduleId) {
+        this.moduleId = moduleId;
+        Preset preset = DEFAULTS.getOrDefault(moduleId, NEUTRAL);
+        this.enabled = preset.enabled();
+        this.backgroundOpacity = preset.opacity();
+        values.putAll(preset.values());
+    }
+
+    /**
+     * A module that is new to an install that already has a modules.json (an update added the module): it gets the
+     * old placeholder behaviour (on, except the modules that were always opt-in), never the shipped defaults above,
+     * so updating never switches something on for someone who set up their own client.
+     */
+    public static ModuleState forExistingInstall(String moduleId) {
+        ModuleState s = new ModuleState(moduleId);
+        s.enabled = !java.util.Set.of("coordinates", "motion-controls", "player-outline", "block-outline", "small-held-items").contains(moduleId);
+        s.backgroundOpacity = 100;
+        s.values.clear();
+        return s;
+    }
+
+    public String moduleId() { return moduleId; }
+    public boolean enabled() { return enabled; }
+    public void setEnabled(boolean v) { this.enabled = v; }
+    public boolean favorite() { return favorite; }
+    public void setFavorite(boolean v) { this.favorite = v; }
+    public Integer customKeyCode() { return customKeyCode; }
+    public void setCustomKeyCode(Integer v) { this.customKeyCode = v; }
+
+    public int backgroundOpacity() { return backgroundOpacity; }
+    public void setBackgroundOpacity(int percent) { this.backgroundOpacity = Math.max(0, Math.min(100, percent)); }
+    public boolean transparent() { return backgroundOpacity <= 0; }
+
+    private final Map<String, Double> values = new LinkedHashMap<>();
+
+    /** Extra named settings for modules with more than one (sliders, toggles stored as 0/1). */
+    public double value(String key, double fallback) { Double v = values.get(key); return v == null ? fallback : v; }
+    public boolean flag(String key, boolean fallback) { return value(key, fallback ? 1 : 0) >= .5; }
+    public void setValue(String key, double v) { values.put(key, v); }
+    public void setFlag(String key, boolean v) { values.put(key, v ? 1.0 : 0.0); }
+
+    public int setting(int fallback) { return setting == null ? fallback : setting; }
+    public void setSetting(int value) { setting = value; }
+
+    public Map<String, Object> toMap() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("moduleId", moduleId);
+        m.put("enabled", enabled);
+        m.put("favorite", favorite);
+        if (backgroundOpacity != 100) m.put("opacity", (long) backgroundOpacity);
+        if (setting != null) m.put("setting", setting.longValue());
+        if (customKeyCode != null) m.put("customKeyCode", (long) (int) customKeyCode);
+        if (!values.isEmpty()) m.put("values", new LinkedHashMap<String, Object>(values));
+        return m;
+    }
+
+    public static ModuleState fromMap(Map<String, Object> m) {
+        ModuleState s = new ModuleState((String) m.get("moduleId"));
+        // A saved file always wins completely: start from neutral values so the shipped defaults above never leak into
+        // an existing player's setup (toMap omits opacity 100 and empty values, so "absent" means "neutral" here)
+        s.backgroundOpacity = 100;
+        s.values.clear();
+        if (m.get("enabled") instanceof Boolean enabled) s.enabled = enabled;
+        if (m.get("setting") instanceof Number value) s.setting = value.intValue();
+        s.favorite = m.get("favorite") instanceof Boolean b && b;
+        if (m.get("opacity") instanceof Number o) s.backgroundOpacity = Math.max(0, Math.min(100, o.intValue()));
+        else if (m.get("transparent") instanceof Boolean t && t) s.backgroundOpacity = 0;   // saved by the old Solid/Transparent switch
+        s.customKeyCode = m.get("customKeyCode") instanceof Number n ? n.intValue() : null;
+        if (m.get("values") instanceof Map<?, ?> saved) {
+            for (var e : saved.entrySet()) if (e.getKey() instanceof String k && e.getValue() instanceof Number n) s.values.put(k, n.doubleValue());
+        }
+        return s;
+    }
+}

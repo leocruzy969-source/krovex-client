@@ -1,0 +1,117 @@
+package com.krovex.client.gui.kx.menu;
+
+import com.krovex.client.KrovexClientMod;
+import com.krovex.client.gui.kx.Kx;
+import com.krovex.client.hud.HudEditScreen;
+import com.krovex.client.hud.HudElementLayout;
+import net.minecraft.client.MinecraftClient;
+
+/**
+ * HUD Editor (Main.dc.html isHud): element list with checkboxes (show / hide), Grid and Snap guides, Reset layout,
+ * Save, and a scaled-down stage of the screen where each element is a chip you drag. Positions are the real HUD layout
+ * of the active profile (same anchor + fraction maths as the in-game editor), so what you place here is where it shows.
+ * Scroll over a chip, or select it and press - / +, to resize from 50% to 300%. "Open in game" opens the old full-screen
+ * editor with the real widgets (kept from before).
+ */
+final class HudEditorPage implements Page {
+    private static final String[][] ELEMENTS = {{"fps-counter", "FPS"}, {"ping", "Ping"}, {"coordinates", "Coordinates"},
+            {"player-ping", "Player Ping"}, {"potion-timers", "Potion Timers"}, {"keystrokes", "Keystrokes"}, {"cps-counter", "CPS Counter"},
+            {"equipped-item-indicator", "Item Durability"}, {"music-widget", "Music pill"}, {"hud-lyrics", "Lyrics"}};
+    private boolean grid = true, snap = true;
+    private String dragging, selected;
+    private float grabX, grabY;
+
+    @Override
+    public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
+        var store = KrovexClientMod.hudProfileStore();
+        var profile = store.active();
+        // ---------------- element list
+        float lw = 240;
+        Kx.enter(t, .5f, 12, .97f, x + lw / 2, y + h / 2);
+        Kx.glass(x, y, lw, h, 22);
+        Kx.head("Elements", x + 18, y + 16, 15, 500, 0xFFFFFFFF);
+        float ly = y + 16 + 28;
+        for (String[] e : ELEMENTS) {
+            HudElementLayout l = profile.layoutFor(e[0]);
+            String id = "hud-el-" + e[0];
+            boolean over = Kx.hover(id, x + 12, ly, lw - 24, 40);
+            if (Kx.fade(id + "#h", over, .15f) > 0) Kx.rect(x + 12, ly, lw - 24, 40, 10, 0x14FFFFFF);
+            Kx.box(x + 18, ly + 10, 20, 20, 5, l.visible() ? Kx.grad(145, Kx.L2, Kx.ACC) : Kx.solid(0x14FFFFFF), 1.5f, 0x80FFFFFF);
+            if (l.visible()) Kx.icon("M5 12l4 4 10-10", x + 20, ly + 12, 16, 3, 0xFFFFFFFF);
+            Kx.text(e[1], x + 18 + 20 + 10, ly + 12, 14, 700, 0xFFFFFFFF);
+            if (Kx.area(id, x + 12, ly, lw - 24, 40)) { l.setVisible(!l.visible()); store.save(); }
+            ly += 40;
+        }
+        Kx.endEnter();
+        // ---------------- toolbar
+        float sx = x + lw + 14, sw = w - lw - 14;
+        if (Ui.tabPill("hud-grid", "Grid", sx, y, 44, grid)) grid = !grid;
+        if (Ui.tabPill("hud-snap", "Snap guides", sx + Ui.pillW("Grid") + 8, y, 44, snap)) snap = !snap;
+        float bx = sx + sw;
+        float saveW = Ui.pillW("Save");
+        bx -= saveW;
+        if (Ui.whitePill("hud-save", "Save", bx, y, saveW, 44)) { store.save(); Kx.toast("HUD layout saved to " + profile.name()); }
+        float rw = Ui.pillW("Reset layout");
+        bx -= 8 + rw;
+        if (Ui.smallPill("hud-reset", "Reset layout", bx, y, rw, 44))
+            Kx.confirmReset("Your HUD layout goes back to default.", () -> { profile.resetAll(); store.save(); Kx.toast("Reset to default"); });
+        if (MinecraftClient.getInstance().world != null) {
+            float ow = Ui.pillW("Open in game");
+            bx -= 8 + ow;
+            if (Ui.smallPill("hud-ingame", "Open in game", bx, y, ow, 44)) MinecraftClient.getInstance().setScreen(new HudEditScreen(store, menu));
+        }
+        // ---------------- stage
+        float cy = y + 44 + 12, ch = y + h - cy - 26;
+        var skies = KrovexClientMod.skyPresetStore();
+        Kx.rectRaw(sx, cy, sw, ch, 24, SkyCards.gradient(skies == null || !skies.enabled() ? null : skies.active()));
+        Kx.outline(sx, cy, sw, ch, 24, 1.5f, 0x80FFFFFF);
+        Kx.clip(sx, cy, sw, ch);
+        if (grid) {
+            for (float gx = sx + 40; gx < sx + sw; gx += 40) Kx.rect(gx, cy, 1, ch, 0, 0x29FFFFFF);
+            for (float gy = cy + 40; gy < cy + ch; gy += 40) Kx.rect(sx, gy, sw, 1, 0, 0x29FFFFFF);
+        }
+        if (snap) {
+            for (float d = cy; d < cy + ch; d += 8) Kx.rect(sx + sw / 2, d, 1, 4, 0, 0xFFF0ABFC);
+            for (float d = sx; d < sx + sw; d += 8) Kx.rect(d, cy + ch / 2, 4, 1, 0, 0xFFF0ABFC);
+        }
+        int W = Math.round(sw), H = Math.round(ch);
+        for (String[] e : ELEMENTS) {
+            HudElementLayout l = profile.layoutFor(e[0]);
+            if (!l.visible()) continue;
+            float cw = (Kx.textW(e[1], 13, 700) + 24) * l.scale(), chh = 33 * l.scale();
+            int[] pos = l.resolvePixelPosition(W, H, Math.round(cw), Math.round(chh));
+            float px = sx + pos[0], py = cy + pos[1];
+            String id = "hud-chip-" + e[0];
+            boolean over = Kx.hover(id, px, py, cw, chh);
+            Kx.clicked(id, px, py, cw, chh);
+            if (Kx.dragging(id)) {
+                if (dragging == null) { dragging = e[0]; selected = e[0]; grabX = Kx.mx - px; grabY = Kx.my - py; }
+                float nx = Kx.mx - grabX - sx, ny = Kx.my - grabY - cy;
+                if (snap) { nx = Math.round(nx / (sw * .025f)) * (sw * .025f); ny = Math.round(ny / (ch * .025f)) * (ch * .025f); }
+                nx = Math.clamp(nx, 0, sw - cw);
+                ny = Math.clamp(ny, 0, ch - chh);
+                l.dragTo(Math.round(nx), Math.round(ny), W, H, Math.round(cw), Math.round(chh), snap ? 6 : 0);
+            } else if (e[0].equals(dragging)) { dragging = null; store.save(); }
+            if (over) {
+                float wv = Kx.wheel(id, px, py, cw, chh);
+                if (wv != 0) { l.setScale(Math.clamp(l.scale() + Math.signum(wv) * .1f, .5f, 3f)); store.save(); selected = e[0]; }
+            }
+            boolean sel = e[0].equals(selected);
+            Kx.box(px, py, cw, chh, 10 * l.scale(), Kx.solid(Kx.CHIP), sel ? 2 : 1, sel ? 0xFFFFFFFF : 0x33FFFFFF);
+            var m = Kx.c.getMatrices();
+            m.pushMatrix();
+            m.translate(Kx.px(px), Kx.px(py));
+            m.scale(l.scale(), l.scale());
+            Kx.text(e[1], 12, 9, 13, 700, 0xFFFFFFFF);
+            m.popMatrix();
+            if (over && dragging == null) Kx.tip(e[1] + " · " + Math.round(l.scale() * 100) + "%", px, py, false);
+        }
+        Kx.unclip();
+        if (selected != null) {
+            HudElementLayout l = profile.layoutFor(selected);
+            if (Kx.consumeKey(333) || Kx.consumeKey(45)) { l.setScale(Math.max(.5f, l.scale() - .1f)); store.save(); }
+            if (Kx.consumeKey(334) || Kx.consumeKey(61)) { l.setScale(Math.min(3f, l.scale() + .1f)); store.save(); }
+        }
+        Kx.text("Drag to move. Scroll or use − / + to resize from 50% to 300%. Layouts save per profile.", sx, y + h - 18, Kx.sz(13), 500, Kx.SUB);
+    }
+}

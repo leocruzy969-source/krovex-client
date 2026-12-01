@@ -1,0 +1,16 @@
+{
+  "version": "0.1.83",
+  "date": "Nov 30, 2026",
+  "new": [
+    "A new purple glass Krovex menu with a Profile page: your skin in 3D and your play stats, kept only on your PC",
+    "Settings profiles with share codes (KRX1-...), and a first-time setup for new installs",
+    "Krovex versions of the title, world list, server list, pause, options, controls, video settings and resource packs screens, with a Custom menu switch to go back to vanilla"
+  ],
+  "improved": [
+    "Every module has its own key bind, and shared keys are marked",
+    "Video Settings show Sodium's options in the same screen when Sodium is installed"
+  ],
+  "fixed": [
+    "Back and Done always return to the screen you came from"
+  ]
+}

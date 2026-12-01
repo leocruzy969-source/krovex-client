@@ -1,0 +1,32 @@
+Krovex Client - Source Code Licence
+
+Copyright (c) 2026 the Krovex project. All rights reserved.
+
+The source code in this repository (the Krovex mod, launcher, shared theme library, boot starter and tools) is
+published so that anyone can read it and check what Krovex does. It is NOT open source.
+
+You MAY:
+  - view and read the code on GitHub;
+  - build it on your own computer only to check that it matches the official releases.
+
+You MAY NOT, without prior written permission from the Krovex project:
+  - copy, modify, translate or adapt the code, in whole or in part;
+  - use any part of it in another mod, client, launcher or other project;
+  - publish, distribute, sublicense, rent or sell it or any work based on it;
+  - distribute builds made from it.
+
+Forking this repository on GitHub is allowed only to the extent GitHub's Terms of Service require. A fork gives no
+right to use, modify or distribute the code.
+
+Earlier versions: the commits up to and including f95c39b were published under the GNU GPL-3.0. Those exact earlier
+versions remain available under that licence. This licence applies to every later version.
+
+Third-party material in this repository (fonts, libraries, resource pack models, Minecraft shader code) is not
+covered by this licence and keeps its own terms. See NOTICE.md.
+
+The Krovex name and the K logo are not licensed for any use. See NOTICE.md.
+
+THE CODE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. IN NO EVENT SHALL THE KROVEX PROJECT BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE CODE OR ITS USE.
+
+For permission requests, contact: apexmoto.com1@gmail.com

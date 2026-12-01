@@ -1,0 +1,415 @@
+package com.krovex.client.gui.kx.screens;
+
+import com.krovex.client.gui.kx.Kx;
+import com.krovex.client.gui.kx.KxBigText;
+import com.krovex.client.gui.kx.KxPrefs;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.DisconnectedScreen;
+import net.minecraft.client.gui.screen.MessageScreen;
+import net.minecraft.client.gui.screen.ProgressScreen;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
+import net.minecraft.client.gui.screen.world.LevelLoadingScreen;
+import net.minecraft.client.gui.widget.ClickableWidget;
+import net.minecraft.network.DisconnectionInfo;
+import net.minecraft.text.Text;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/**
+ * Krovex look for vanilla screens that must stay the SAME screen object because the game keeps talking to it
+ * (ConnectScreen gets status updates from its connector thread, LevelLoadingScreen is re-used for every world entry,
+ * ProgressScreen is the save/convert listener). Instead of swapping them, Krovex paints its design on top of them after
+ * vanilla has drawn, and every click goes to Krovex, whose buttons press the vanilla buttons. Custom menu OFF = nothing
+ * is painted (vanilla shows through, only the corner switch stays) - the switch is instant because nothing is rebuilt.
+ */
+public final class KxSkin {
+    private KxSkin() {}
+
+    public interface Ui { void draw(Screen s, float age); }
+
+    private record Skin(Ui ui, Predicate<Screen> when) {}
+    private static final Map<Class<? extends Screen>, Skin> SKINS = new HashMap<>();
+
+    private static boolean registered;
+
+    public static void register() {
+        if (registered) return;
+        registered = true;
+        SKINS.put(MessageScreen.class, new Skin(KxSkin::loading, s -> true));
+        SKINS.put(ProgressScreen.class, new Skin(KxSkin::loading, s -> true));
+        SKINS.put(ConnectScreen.class, new Skin(KxSkin::joining, s -> true));
+        // portal travel keeps vanilla's portal picture; only joining a world gets the Krovex screen
+        SKINS.put(LevelLoadingScreen.class, new Skin(KxSkin::joining, s -> reason(s) == LevelLoadingScreen.WorldEntryReason.OTHER));
+        SKINS.put(DisconnectedScreen.class, new Skin(KxSkin::disconnected, s -> true));
+        SKINS.put(net.minecraft.client.gui.screen.DeathScreen.class, new Skin(KxSkin::death, s -> true));
+        // vanilla's pack screen keeps its organizer, folder watcher and file drop; data packs (Create World) stay vanilla
+        SKINS.put(net.minecraft.client.gui.screen.pack.PackScreen.class, new Skin(KxSkin::resourcePacks, KxSkin::isResourcePackScreen));
+        // CreateWorldScreen has a private constructor and keeps its creation callback: painted over, never swapped
+        SKINS.put(net.minecraft.client.gui.screen.world.CreateWorldScreen.class, new Skin(KxSkin::createWorld, s -> true));
+
+        ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            Skin skin = SKINS.get(screen.getClass());
+            if (skin == null) return;
+            long opened = System.nanoTime();
+            ScreenEvents.afterRender(screen).register((s, ctx, mx, my, delta) -> {
+                boolean on = active(s, skin);
+                ctx.createNewRootLayer();
+                Kx.begin(ctx, mx, my, 900f);
+                try {
+                    if (on) skin.ui().draw(s, (System.nanoTime() - opened) / 1e9f);
+                    if (skin.when().test(s)) KxCorner.draw(s);
+                } finally { Kx.end(); }
+            });
+            ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
+                if (!skin.when().test(s)) return true;
+                Kx.mousePressed(click.x(), click.y(), click.button());
+                boolean pass = !active(s, skin) && !overCorner(click.x(), click.y());
+                if (!pass) KxHost.unfocusVanilla(s);       // a Krovex field click focuses it again on release
+                return pass;
+            });
+            ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
+                if (!skin.when().test(s)) return true;
+                Kx.mouseReleased(click.x(), click.y(), click.button());
+                return !active(s, skin) && !overCorner(click.x(), click.y());
+            });
+            ScreenKeyboardEvents.allowKeyPress(screen).register((s, input) -> {
+                if (!active(s, skin) || input.key() == 256) return true;   // Escape keeps vanilla's meaning
+                if (s.getFocused() instanceof net.minecraft.client.gui.widget.TextFieldWidget) return true;   // typing
+                Kx.key(input.key(), input.modifiers());
+                return false;
+            });
+        });
+    }
+
+    private static boolean active(Screen s, Skin skin) { return KxPrefs.get().customMenu && skin.when().test(s); }
+
+    /** True when the gui point is over the corner switch (bottom-right, 360 x 56 design units). */
+    private static boolean overCorner(double gx, double gy) {
+        float x = (float) (gx * Kx.guiScale() / Kx.u), y = (float) (gy * Kx.guiScale() / Kx.u);
+        return x >= Kx.W - 40 - 360 && y >= Kx.H - 14 - 56 && x < Kx.W - 40 && y < Kx.H - 14;
+    }
+
+    private static LevelLoadingScreen.WorldEntryReason reason(Screen s) {
+        LevelLoadingScreen.WorldEntryReason r = KxHost.field(s, LevelLoadingScreen.WorldEntryReason.class);
+        return r == null ? LevelLoadingScreen.WorldEntryReason.OTHER : r;
+    }
+
+    // ------------------------------------------------------------------ Loading.dc.html
+
+    private static void loading(Screen s, float age) {
+        String stage = s.getTitle().getString();
+        int pct = -1;
+        if (s instanceof ProgressScreen) {
+            List<Text> texts = KxHost.fieldsOf(s, Text.class);         // title, task (ProgressScreen's own fields first)
+            Text title = texts.size() > 0 ? texts.get(0) : null, task = texts.size() > 1 ? texts.get(1) : null;
+            pct = progressInt(s);
+            stage = (title != null ? title.getString() : "") + (task != null && pct > 0 ? " · " + task.getString() : "");
+            if (stage.isBlank()) stage = Text.translatable("menu.working").getString();
+        }
+        KxHost.background(0);
+        column(age, "KROVEX", stage, pct < 0 ? -1 : pct / 100f, false);
+    }
+
+    private static int progressInt(Screen s) {
+        for (var f : s.getClass().getDeclaredFields()) {
+            if (f.getType() != int.class || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            try { f.setAccessible(true); return f.getInt(s); } catch (ReflectiveOperationException | RuntimeException e) { return -1; }
+        }
+        return -1;
+    }
+
+    // ------------------------------------------------------------------ Joining.dc.html
+
+    private static void joining(Screen s, float age) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        String name = "";
+        if (mc.getServer() != null) name = mc.getServer().getSaveProperties().getLevelName();
+        else if (mc.getCurrentServerEntry() != null) name = mc.getCurrentServerEntry().name;
+        String stage;
+        float progress = -1;
+        if (s instanceof LevelLoadingScreen) {
+            stage = Text.translatable("multiplayer.downloadingTerrain").getString();
+            Float p = floatField(s);
+            if (p != null) { progress = p; stage += " · " + Math.round(p * 100) + "%"; }
+        } else {
+            List<Text> texts = KxHost.fieldsOf(s, Text.class);
+            stage = texts.isEmpty() ? Text.translatable("connect.connecting").getString() : texts.get(0).getString();
+        }
+        // Joining.dc.html: the sky picture (never tinted by the theme) under a dark veil
+        Kx.rectRaw(0, 0, Kx.W, Kx.H, 0, com.krovex.client.gui.kx.KxPaint.Gradient.stops(180,
+                new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1}));
+        Kx.rect(0, 0, Kx.W, Kx.H, 0, 0x590A021E);
+        column(age, "Joining world", name.isEmpty() ? stage : name + " · " + stage, progress, true);
+        // ConnectScreen keeps vanilla's Cancel button
+        ClickableWidget cancel = KxHost.find(s, "gui.cancel");
+        if (cancel != null) {
+            Kx.enter(age - .1f, .5f, 12, .97f, Kx.W / 2, 610);
+            if (KxHost.btn("join-cancel", cancel.getMessage().getString(), Kx.W / 2 - 110, 590, 220, 48, false, KxHost.active(cancel))) KxHost.press(cancel);
+            Kx.endEnter();
+        }
+    }
+
+    private static Float floatField(Screen s) {
+        for (var f : s.getClass().getDeclaredFields()) {
+            if (f.getType() != float.class || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            try { f.setAccessible(true); return f.getFloat(s); } catch (ReflectiveOperationException | RuntimeException e) { return null; }
+        }
+        return null;
+    }
+
+    /** The centred column of Loading / Joining: K tile, heading, stage line, progress bar, tip chip. */
+    private static void column(float age, String heading, String stage, float progress, boolean joining) {
+        float W = Kx.W, cx = W / 2, y = 250;
+        Kx.enter(age, .5f, 12, .97f, cx, 450);
+        // K tile 110 x 110, radius 16, gloss, accent gradient, shadow
+        Kx.shadow(cx - 55, y, 110, 110, 16, 8, 20, 0x997C3AED);
+        Kx.rect(cx - 55, y, 110, 110, 16, Kx.gradStops(145, new int[] {0xFFC4B5FD, 0xFF7C3AED, 0xFF5B21B6}, new double[] {0, .6, 1}));
+        Kx.gloss(cx - 55, y, 110, 110, 16);
+        Kx.textC("K", cx, y + 55 - 26, 52, 700, 0xFFFFFFFF, Kx.Font.HEAD);
+        y += 110 + 22;
+        KxBigText.drawCentered(heading, cx, y, 44, .06f, true, 0xFFFFFFFF);
+        y += 54 + 22;
+        Kx.textC(Kx.fit(stage, 900, 15, 700), cx, y, 15, 700, 0xFFF3EEFF, Kx.Font.BODY);
+        y += 20 + 22;
+        Kx.glass(cx - 280, y, 560, 18, 9);
+        float f;
+        if (progress >= 0) f = Math.clamp(progress, .02f, 1f);
+        else {                                                       // @keyframes load: 8% -> 94%, 2.4 s ease-in-out, alternate
+            float t = (Kx.time() % 4.8f) / 2.4f;
+            float k = Kx.easeInOut(t <= 1 ? t : 2 - t);
+            f = Kx.reduced() ? .5f : .08f + .86f * k;
+        }
+        Kx.rect(cx - 277, y + 3, 554 * f, 12, 6, Kx.grad(90, 0xFFC4B5FD, 0xFFFFFFFF));
+        y += 18 + 22;
+        String tip = "Tip: Right Shift opens the Krovex menu";
+        Kx.chip(tip, cx - Kx.chipW(tip, 12) / 2, y, Kx.CHIP, 12);
+        Kx.endEnter();
+    }
+
+    // ------------------------------------------------------------------ CreateWorld.dc.html
+
+    private static void createWorld(Screen s, float age) {
+        KxHost.background(.45f);
+        List<ClickableWidget> ws = KxHost.widgets(s);
+        List<net.minecraft.client.gui.tab.Tab> tabs = KxHost.tabs(s);
+        var nameField = first(tabs.size() > 0 ? KxHost.fields(KxHost.tabWidgets(tabs.get(0))) : KxHost.fields(ws));
+        var seedField = first(tabs.size() > 1 ? KxHost.fields(KxHost.tabWidgets(tabs.get(1))) : List.of());
+        float px = 240 + KxHost.ox(), pw = 960, pad = 26, colH = 18 + 10 + 68 + 10 + 46 * 3 + 20;
+        float ph = pad + 54 + 14 + colH + 14 + 18 + 14 + 52 + 14 + 52 + pad;
+        float py = Math.min(120, (Kx.H - ph) / 2);
+        Kx.enter(age, .5f, 12, .97f, px + pw / 2, py + ph / 2);
+        KxHost.panel(px, py, pw, ph);
+        float x = px + pad, w = pw - 2 * pad, y = py + pad, cw = (w - 22) / 2;
+        KxHost.title(s.getTitle().getString(), "Set it up, then jump in", x, y);
+        y += 54 + 14;
+        // Game column
+        Kx.head("Game", x, y, 14, 500, 0xFFFFFFFF);
+        float cy = y + 28;
+        KxHost.vfield(s, nameField, "cw-name", "World Name", "New World", x, cy, cw);
+        cy += 68 + 10;
+        String[][] game = {{"selectWorld.gameMode", "Game Mode"}, {"options.difficulty", "Difficulty"}, {"selectWorld.allowCommands", "Allow Commands"}};
+        for (String[] g : game) { cycle(ws, g[0], g[1], x, cy, cw); cy += 56; }
+        // World column
+        float wx = x + cw + 22;
+        Kx.head("World", wx, y, 14, 500, 0xFFFFFFFF);
+        cy = y + 28;
+        KxHost.vfield(s, seedField, "cw-seed", "Seed for the world generator", "Leave blank for a random seed", wx, cy, cw);
+        cy += 68 + 10;
+        ClickableWidget customize = KxHost.find(ws, "selectWorld.customizeType");
+        boolean canCustomize = customize != null && customize.visible;
+        cycle(ws, "selectWorld.mapType", "World Type", wx, cy, canCustomize ? cw - 130 : cw);
+        if (canCustomize && KxHost.btn("cw-customize", customize.getMessage().getString(), wx + cw - 120, cy, 120, 46, false, customize.active)) KxHost.press(customize);
+        cy += 56;
+        cycle(ws, "selectWorld.mapFeatures", "Generate Structures", wx, cy, cw);
+        cy += 56;
+        cycle(ws, "selectWorld.bonusItems", "Bonus Chest", wx, cy, cw);
+        y += colH + 14;
+        // More
+        Kx.head("More", x, y, 14, 500, 0xFFFFFFFF);
+        y += 18 + 14;
+        String[][] more = {{"selectWorld.gameRules", "Game Rules"}, {"selectWorld.experiments", "Experiments"}, {"selectWorld.dataPacks", "Data Packs"}};
+        float bw3 = (w - 20) / 3;
+        for (int i = 0; i < 3; i++) {
+            ClickableWidget b = KxHost.find(ws, more[i][0]);
+            if (KxHost.btn("cw-more-" + i, more[i][1], x + i * (bw3 + 10), y, bw3, 52, false, KxHost.active(b))) KxHost.press(b);
+        }
+        y += 52 + 14;
+        float bw2 = (w - 10) / 2;
+        ClickableWidget create = KxHost.find(ws, "selectWorld.create"), cancel = KxHost.find(ws, "gui.cancel");
+        if (KxHost.btn("cw-create", "Create New World", x, y, bw2, 52, true, KxHost.active(create))) KxHost.press(create);
+        if (KxHost.btn("cw-cancel", "Cancel", x + bw2 + 10, y, bw2, 52, false, KxHost.active(cancel))) KxHost.press(cancel);
+        Kx.endEnter();
+    }
+
+    private static <T> T first(List<T> l) { return l.isEmpty() ? null : l.get(0); }
+
+    /** One option row bound to a vanilla cycling button: click = next value, right click = previous value. */
+    private static void cycle(List<ClickableWidget> ws, String key, String label, float x, float y, float w) {
+        ClickableWidget b = KxHost.find(ws, key);
+        if (b == null) return;
+        boolean on = KxHost.active(b);
+        if (KxHost.optionRow("cw-" + key, label, KxHost.valueOf(b), x, y, w, on)) KxHost.press(b);
+        if (on && Kx.rightClickOn("cw-" + key, x, y, w, 46)) KxHost.press(b, true);
+    }
+
+    // ------------------------------------------------------------------ ResourcePacks.dc.html
+
+    private static boolean isResourcePackScreen(Screen s) { return KxHost.keys(s.getTitle()).contains("resourcePack.title"); }
+
+    private static void resourcePacks(Screen s, float age) {
+        var org = KxHost.field(s, net.minecraft.client.gui.screen.pack.ResourcePackOrganizer.class);
+        if (org == null) return;
+        boolean inWorld = MinecraftClient.getInstance().world != null;
+        if (inWorld) { Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xEE12072B); Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9); }
+        else KxHost.background(.45f);
+        float px = 200 + KxHost.ox(), py = 64, pw = 1040, ph = 730, pad = 26;
+        Kx.enter(age, .5f, 12, .97f, px + pw / 2, py + ph / 2);
+        KxHost.panel(px, py, pw, ph);
+        float x = px + pad, y = py + pad, w = pw - 2 * pad;
+        KxHost.title("Resource Packs", "Move packs to Selected. The top pack wins.", x, y);
+        y += 54 + 14;
+        float colH = py + ph - pad - 52 - 14 - y, cw = (w - 14) / 2;
+        packColumn(s, "Available", "Not in use", org.getDisabledPacks().toList(), false, x, y, cw, colH);
+        packColumn(s, "Selected", "In use, top first", org.getEnabledPacks().toList(), true, x + cw + 14, y, cw, colH);
+        List<ClickableWidget> ws = KxHost.widgets(s);
+        ClickableWidget folder = KxHost.find(ws, "pack.openFolder"), done = KxHost.find(ws, "gui.done");
+        float fy = py + ph - pad - 52;
+        if (KxHost.btn("rp-folder", "Open Pack Folder", x, fy, cw, 52, false, KxHost.active(folder))) KxHost.press(folder);
+        if (KxHost.btn("rp-done", "Done", x + cw + 14, fy, cw, 52, true, KxHost.active(done))) KxHost.press(done);
+        Kx.endEnter();
+    }
+
+    private static void packColumn(Screen s, String title, String sub, List<net.minecraft.client.gui.screen.pack.ResourcePackOrganizer.Pack> packs,
+                                   boolean selected, float x, float y, float w, float h) {
+        Kx.glass(x, y, w, h, 24);
+        Kx.head(title, x + 14, y + 14, 15, 500, 0xFFFFFFFF);
+        Kx.textR(sub, x + w - 14, y + 16, 13, 500, 0xFFD6CCF7);
+        float ly = y + 14 + 30, lh = h - 44 - 14, rowH = 72;
+        if (packs.isEmpty()) Kx.textC(selected ? "No packs in use" : "No other packs. Use Open Pack Folder to add some.", x + w / 2, ly + 20, 13, 500, 0xFFD6CCF7, Kx.Font.BODY);
+        float off = Kx.beginScroll("rp-" + title, x + 14, ly, w - 28, lh, packs.size() * (rowH + 8f));
+        for (int i = 0; i < packs.size(); i++) {
+            var p = packs.get(i);
+            float ry = ly + i * (rowH + 8) - off, rx = x + 14, rw = w - 28;
+            if (ry + rowH < ly || ry > ly + lh) continue;
+            String id = "rp-" + p.getName();
+            boolean over = Kx.hover(id, rx, ry, rw, rowH);
+            Kx.glass(rx, ry, rw, rowH, 18);
+            if (Kx.fade(id + "#h", over, .15f) > 0) Kx.rect(rx, ry, rw, rowH, 18, 0x14FFFFFF);
+            boolean compatible = p.getCompatibility().isCompatible();
+            if (!compatible) Kx.outline(rx, ry, rw, rowH, 18, 2, 0xFFF59E0B);
+            // icon (a picture from the pack: never recoloured)
+            Kx.rect(rx + 10, ry + 10, 52, 52, 12, Kx.grad(145, Kx.L2, Kx.ACC3));
+            try {
+                var m = Kx.c.getMatrices();
+                m.pushMatrix();
+                m.translate(Kx.px(rx + 10), Kx.px(ry + 10));
+                m.scale(Kx.px(52) / 64f, Kx.px(52) / 64f);
+                Kx.c.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, p.getIconId(), 0, 0, 0f, 0f, 64, 64, 64, 64, Kx.raw(0xFFFFFFFF));
+                m.popMatrix();
+            } catch (RuntimeException ignored) { }
+            Kx.outline(rx + 10, ry + 10, 52, 52, 12, 1, 0x4DFFFFFF);
+            int buttons = selected ? 3 : 1;
+            float tx = rx + 10 + 52 + 14, tw = rw - (tx - rx) - buttons * 44 - 8;
+            Kx.text(Kx.fit(p.getDisplayName().getString(), tw, 15, 800), tx, ry + 16, 15, 800, 0xFFFFFFFF);
+            Kx.text(Kx.fit(p.getDecoratedDescription().getString().replace('\n', ' '), tw, 13, 500), tx, ry + 40, 13, 500, 0xFFD6CCF7);
+            if (!compatible && over) Kx.tip(p.getCompatibility().getNotification().getString(), tx, ry, false);
+            float bx = rx + rw - 10 - 36;
+            if (selected) {
+                if (chipButton(id + "-dn", "↓", bx, ry + 18, p.canMoveTowardEnd())) p.moveTowardEnd();
+                bx -= 44;
+                if (chipButton(id + "-up", "↑", bx, ry + 18, p.canMoveTowardStart())) p.moveTowardStart();
+                bx -= 44;
+                if (chipButton(id + "-off", "‹", bx, ry + 18, p.canBeDisabled())) p.disable();
+            } else if (chipButton(id + "-on", "›", bx, ry + 18, p.canBeEnabled())) {
+                if (compatible) p.enable();
+                else Kx.confirm(p.getCompatibility().getConfirmMessage().getString(), net.minecraft.text.Text.translatable("pack.incompatible.confirm.title").getString(),
+                        "Use it anyway", p::enable);
+            }
+        }
+        Kx.endScroll();
+    }
+
+    private static boolean chipButton(String id, String label, float x, float y, boolean enabled) {
+        boolean over = enabled && Kx.hover(id, x, y, 36, 36);
+        Kx.pushAlpha(enabled ? 1 : .35f);
+        Kx.box(x, y, 36, 36, 8, Kx.solid(over ? 0xE02A1560 : 0xB81A0B3D), 1, 0x33FFFFFF);
+        Kx.textC(label, x + 18, y + 9, 16, 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.popAlpha();
+        return enabled && Kx.area(id, x, y, 36, 36);
+    }
+
+    // ------------------------------------------------------------------ Death.dc.html
+
+    private static void death(Screen s, float age) {
+        float W = Kx.W, H = Kx.H;
+        Kx.rect(0, 0, W, H, 0, Kx.BG);
+        Kx.blob(W / 2, H / 2 - 40, 420, 90, 0x59E879F9);
+        Kx.rect(0, 0, W, H, 0, Kx.grad(180, 0x8C3C0528, 0xD1080218));
+        List<Text> texts = KxHost.fieldsOf(s, Text.class);            // message (may be null -> skipped), scoreText, title
+        String message = "", score = "";
+        for (Text t : texts) {
+            if (t == s.getTitle()) continue;
+            List<String> k = KxHost.keys(t);
+            if (k.contains("deathScreen.score.value")) score = t.getString();
+            else if (message.isEmpty()) message = t.getString();
+        }
+        Kx.enter(age, .5f, 12, .97f, W / 2, 260);
+        KxBigText.drawCentered(s.getTitle().getString(), W / 2, 190, 84, .04f, true, 0xFFFFFFFF);
+        if (!message.isEmpty()) Kx.textC(Kx.fit(message, 1100, 18, 700), W / 2, 190 + 100 + 18, 18, 700, 0xFFF3EEFF, Kx.Font.BODY);
+        if (!score.isEmpty()) Kx.textC(score, W / 2, 190 + 100 + 18 + 32, 15, 500, 0xFFE6DEFB, Kx.Font.BODY);
+        Kx.endEnter();
+        List<ClickableWidget> buttons = KxHost.widgets(s).stream().filter(w -> w instanceof net.minecraft.client.gui.widget.PressableWidget).toList();
+        float px = 490 + KxHost.ox(), pw = 460, pad = 26;
+        float ph = pad * 2 + buttons.size() * (52 + 14) - 14;
+        Kx.enter(age - .08f, .5f, 12, .97f, px + pw / 2, 470 + ph / 2);
+        KxHost.panel(px, 470, pw, ph);
+        float y = 470 + pad;
+        int i = 0;
+        for (ClickableWidget b : buttons) {
+            if (KxHost.btn("death-" + i, b.getMessage().getString(), px + pad, y, pw - 2 * pad, 52, i == 0, KxHost.active(b))) KxHost.press(b);
+            y += 52 + 14;
+            i++;
+        }
+        Kx.endEnter();
+    }
+
+    // ------------------------------------------------------------------ Disconnected.dc.html
+
+    private static void disconnected(Screen s, float age) {
+        KxHost.background(.45f);
+        DisconnectionInfo info = KxHost.field(s, DisconnectionInfo.class);
+        String title = s.getTitle().getString(), reason = info != null ? info.reason().getString() : "";
+        List<ClickableWidget> buttons = KxHost.widgets(s).stream().filter(w -> w instanceof net.minecraft.client.gui.widget.PressableWidget).toList();
+        boolean hasTitle = buttons.stream().anyMatch(b -> KxHost.keys(b.getMessage()).contains("gui.toTitle"));
+        float x = 440 + KxHost.ox(), w = 560, pad = 26;
+        List<String> lines = Kx.wrap(reason, w - 2 * pad, 15, 500);
+        float h = pad + 26 + 14 + 36 + 8 + lines.size() * 22 + 14 + (buttons.size() + (hasTitle ? 0 : 1)) * (52 + 14) - 14 + pad;
+        float y = Math.min(250, (Kx.H - h) / 2);
+        Kx.enter(age, .5f, 12, .97f, x + w / 2, y + h / 2);
+        KxHost.panel(x, y, w, h);
+        float cy = y + pad;
+        Kx.chip("Connection", x + w / 2 - Kx.chipW("Connection", 11) / 2, cy);
+        cy += 26 + 14;
+        Kx.textC(Kx.fit(title, w - 2 * pad, 28, 500), x + w / 2, cy, 28, 500, 0xFFFFFFFF, Kx.Font.HEAD);
+        cy += 36 + 8;
+        for (String l : lines) { Kx.textC(l, x + w / 2, cy, 15, 500, 0xFFD6CCF7, Kx.Font.BODY); cy += 22; }
+        cy += 14;
+        int i = 0;
+        for (ClickableWidget b : buttons) {
+            if (KxHost.btn("disc-" + i, b.getMessage().getString(), x + pad, cy, w - 2 * pad, 52, i == 0, KxHost.active(b))) KxHost.press(b);
+            cy += 52 + 14;
+            i++;
+        }
+        if (!hasTitle && KxHost.btn("disc-title", "Back to Title Screen", x + pad, cy, w - 2 * pad, 52, false, true))
+            KxHost.later(() -> MinecraftClient.getInstance().setScreen(new TitleScreen()));
+        Kx.endEnter();
+    }
+}

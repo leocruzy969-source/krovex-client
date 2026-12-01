@@ -1,0 +1,9 @@
+{
+  "pack": {
+    "pack_format": 34,
+    "supported_formats": [34, 100],
+    "min_format": 34,
+    "max_format": 100,
+    "description": "\u00a7bSmall Held Items \u00a77- reduces held item sizes (Krovex module). Original pack by Bluebird, icon by Zoovadude"
+  }
+}

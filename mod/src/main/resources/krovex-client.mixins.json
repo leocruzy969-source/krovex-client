@@ -1,0 +1,34 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.krovex.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "KrovexMouseMixin",
+    "KrovexScreenSwapMixin",
+    "KrovexIntroMixin",
+    "KrovexFrameCaptureMixin",
+    "KrovexChatLineMixin",
+    "KrovexParticleMixin",
+    "KrovexSkyMixin",
+    "KrovexCloudMixin",
+    "KrovexFogMixin",
+    "KrovexHeldItemMixin",
+    "KrovexClearTextureMixin",
+    "KrovexClearInventoryMixin",
+    "KrovexMotionMixin",
+    "KrovexPortalMixin",
+    "KrovexWeatherSoundMixin",
+    "KrovexBackgroundFpsMixin",
+    "KrovexHudAlphaMixin",
+    "KrovexPuddleMixin",
+    "KrovexPlayerOutlineMixin",
+    "KrovexEntityColorMixin",
+    "KrovexBlockOutlineMixin",
+    "KrovexOutlineBlurMixin",
+    "KrovexOutlineItemMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
