@@ -92,6 +92,10 @@ final class ModuleSpecs {
             }
             case "block-outline" -> l.add(new Slider("Outline thickness", "thickness", 1, 10, 4, .1, v -> String.format(Locale.ROOT, "%.1f px", v)));
             case "keybind-conflicts" -> l.add(new Conflicts());
+            case "discord-rpc" -> {
+                l.add(new Flag("Show time played", "time", true));
+                l.add(new Flag("Show the server address", "server", false));
+            }
             default -> { }
         }
         return l;
@@ -105,6 +109,7 @@ final class ModuleSpecs {
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
             case "particle-controls" -> "Not a HUD element, so it has no position to edit.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
+            case "discord-rpc" -> "Needs the Discord app open on this PC. Servers show as \"Multiplayer\" unless you turn on the address.";
             default -> HUD.contains(id) ? "Position is set in the HUD Editor." : "";
         };
     }

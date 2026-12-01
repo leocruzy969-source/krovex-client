@@ -19,23 +19,36 @@ final class LauncherControls {
                 if (Math.abs(target - position) < 0.02f) { position = target; ((Timer) event.getSource()).stop(); }
                 repaint();
             });
-            @Override public void setSelected(boolean selected) {
-                super.setSelected(selected);
-                if (isShowing()) slide.start(); else position = selected ? 1f : 0f;
+            {
+                // clicks change the MODEL (not setSelected), so follow the model's item events: animate when
+                // showing, otherwise jump straight to the new state
+                addItemListener(event -> {
+                    if (isShowing()) slide.start();
+                    else { position = isSelected() ? 1f : 0f; repaint(); }
+                });
             }
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int w = getWidth(), h = getHeight();
-                Color off = new Color(40, 42, 52);
-                Color track = blend(off, LauncherStyle.ACCENT, position);
-                g.setColor(track);
+                // the design's .tk switch: accent gradient track when on, dark glass when off, white knob, glow when on
+                if (position > .01f) Glass.shadow(g, 0, 0, w - 1, h - 1, h / 2f, 0, 10, Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(180 * position) << 24);
+                g.setColor(Glass.c(0x8C1A0B3D));
                 g.fillRoundRect(0, 0, w - 1, h - 1, h, h);
-                g.setColor(isSelected() ? track : LauncherStyle.EDGE);
+                if (position > .01f) {
+                    Composite old = g.getComposite();
+                    g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1f, position)));
+                    g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFC4B5FD), w, h, Glass.c(0xFF7C3AED)));
+                    g.fillRoundRect(0, 0, w - 1, h - 1, h, h);
+                    g.setComposite(old);
+                }
+                g.setColor(Glass.c(0x59FFFFFF));
                 g.drawRoundRect(0, 0, w - 1, h - 1, h, h);
                 int knob = h - 8;
                 int x = 4 + Math.round((w - knob - 8) * position);
-                g.setColor(isSelected() ? new Color(15, 20, 10) : new Color(104, 102, 122));
+                g.setColor(new Color(10, 2, 30, 110));
+                g.fillOval(x, 5, knob, knob);
+                g.setColor(Color.WHITE);
                 g.fillOval(x, 4, knob, knob);
                 g.dispose();
             }
@@ -71,15 +84,15 @@ final class LauncherControls {
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 if (checked) {
-                    g.setColor(LauncherStyle.ACCENT);
+                    g.setPaint(new GradientPaint(x, y, Glass.c(0xFFC4B5FD), x + 19, y + 19, Glass.c(0xFF7C3AED)));
                     g.fillRoundRect(x, y, 19, 19, 7, 7);
-                    g.setColor(new Color(15, 20, 10));
+                    g.setColor(Color.WHITE);
                     g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     Path2D.Float path = new Path2D.Float();
                     path.moveTo(x + 5, y + 10); path.lineTo(x + 8.5, y + 13.5); path.lineTo(x + 14.5, y + 6);
                     g.draw(path);
                 } else {
-                    g.setColor(new Color(30, 32, 40));
+                    g.setColor(Glass.c(0x8C1A0B3D));
                     g.fillRoundRect(x, y, 19, 19, 7, 7);
                     g.setColor(LauncherStyle.EDGE);
                     g.drawRoundRect(x, y, 19, 19, 7, 7);
@@ -118,12 +131,12 @@ final class LauncherControls {
             }
         });        spinner.setBorder(BorderFactory.createCompoundBorder(LauncherStyle.outline(10),
                 BorderFactory.createEmptyBorder(3, 4, 3, 4)));
-        spinner.setBackground(new Color(13, 14, 17));
+        spinner.setBackground(Glass.c(0xFF160832));
         if (spinner.getEditor() instanceof JSpinner.DefaultEditor editor) {
             JTextField field = editor.getTextField();
             field.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
             field.setHorizontalAlignment(SwingConstants.CENTER);
-            field.setBackground(new Color(13, 14, 17));
+            field.setBackground(Glass.c(0xFF160832));
             field.setForeground(LauncherStyle.INK);
             field.setColumns(5);
         }
@@ -133,9 +146,9 @@ final class LauncherControls {
     /** Text field with a soft recessed fill. */
     static JTextField field(String text, int columns) {
         JTextField field = new JTextField(text, columns);
-        field.setBackground(new Color(13, 14, 17));
+        field.setBackground(Glass.c(0xFF160832));
         field.setForeground(LauncherStyle.INK);
-        field.setCaretColor(LauncherStyle.ACCENT);
+        field.setCaretColor(LauncherStyle.INK);
         return field;
     }
 
@@ -152,7 +165,7 @@ final class LauncherControls {
             }
         };
         label.setForeground(ink);
-        label.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        label.setFont(Glass.body(true, 12));
         label.setBorder(BorderFactory.createEmptyBorder(3, 10, 3, 10));
         return label;
     }
@@ -164,9 +177,9 @@ final class LauncherControls {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(LauncherStyle.ACCENT);
+                g.setPaint(new GradientPaint(1, 1, Glass.c(0xFFC4B5FD), 25, 25, Glass.c(0xFF7C3AED)));
                 g.fillOval(1, 1, 24, 24);
-                g.setColor(new Color(15, 20, 10));
+                g.setColor(Color.WHITE);
                 g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.drawPolyline(new int[]{7, 11, 19}, new int[]{13, 17, 9}, 3);
                 g.dispose();
@@ -183,8 +196,8 @@ final class LauncherControls {
                 if (t > 0.01f) {
                     Graphics2D g = (Graphics2D) graphics.create();
                     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(new Color(34, 36, 44, Math.round(255 * t)));
-                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                    g.setColor(new Color(255, 255, 255, Math.round(18 * t)));
+                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 28, 28);
                     g.dispose();
                 }
                 super.paintComponent(graphics);
@@ -196,7 +209,7 @@ final class LauncherControls {
         button.setFocusPainted(false);
         button.setRolloverEnabled(true);
         button.setForeground(LauncherStyle.INK);
-        button.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        button.setFont(Glass.body(true, 14));
         button.setIconTextGap(10);
         button.setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 10));
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));

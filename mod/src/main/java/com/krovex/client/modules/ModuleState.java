@@ -30,6 +30,7 @@ public final class ModuleState {
             Map.entry("keybind-conflicts", new Preset(true, 100, Map.of())),
             Map.entry("background-fps", new Preset(true, 100, Map.of())),
             Map.entry("small-held-items", new Preset(false, 100, Map.of())),
+            Map.entry("discord-rpc", new Preset(true, 100, Map.of())),
             Map.entry("puddles", new Preset(false, 100, Map.ofEntries(
                     Map.entry("reflect", 1.0), Map.entry("rain", 0.0), Map.entry("always", 1.0),
                     Map.entry("glow", 0.6609195402298851), Map.entry("grade", 1.0),

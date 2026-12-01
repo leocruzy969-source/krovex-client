@@ -2,14 +2,14 @@ package com.krovex.launcher.ui.screens;
 
 import com.krovex.launcher.auth.AccountManager;
 import com.krovex.launcher.model.MicrosoftAccount;
-import com.krovex.launcher.ui.SwingThemeUtil;
+import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.theme.KrovexTheme;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.GridBagLayout;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -18,51 +18,57 @@ import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextArea;
 import javax.swing.SwingWorker;
 
 public final class SignInDialog
 extends JDialog {
     public SignInDialog(Frame owner, KrovexTheme theme, final AccountManager accountManager, final Consumer<MicrosoftAccount> onSignedIn) {
         super(owner, "Add Account", true);
-        this.getContentPane().setBackground(SwingThemeUtil.background(theme));
-        this.setLayout(new BorderLayout());
         this.setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setUndecorated(true);
-        getRootPane().setBorder(LauncherStyle.outline(14));
+        CreateInstanceDialog.glassRoot(this, 32);
+        this.setLayout(new BorderLayout());
         getRootPane().registerKeyboardAction(event -> dispose(),
                 javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
                 javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
         com.krovex.launcher.ui.MockupChrome.dimOwner(this);
-        this.setSize(545, 506);
+        this.setSize(520, 390);
         this.setLocationRelativeTo(owner);
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, 1));
         content.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
-        JPanel heading = new JPanel(new BorderLayout(8, 0));
+        JPanel heading = new JPanel(new BorderLayout(14, 0));
         heading.setOpaque(false);
         heading.setAlignmentX(LEFT_ALIGNMENT);
-        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         JLabel title = new JLabel("Add account");
-        title.setFont(title.getFont().deriveFont(java.awt.Font.BOLD, 30f));
-        heading.add(title, BorderLayout.WEST);
-        heading.add(LauncherStyle.button("Close", false, this::dispose), BorderLayout.EAST);
+        title.setFont(Glass.head(false, 24));
+        title.setForeground(LauncherStyle.INK);
+        title.setIcon(com.krovex.launcher.ui.MockupChrome.icon("brand", 34));
+        title.setIconTextGap(14);
+        heading.add(title, BorderLayout.CENTER);
+        JPanel closeHolder = new JPanel(new GridBagLayout());
+        closeHolder.setOpaque(false);
+        closeHolder.add(CreateInstanceDialog.closeButton(this::dispose, "Close"));
+        heading.add(closeHolder, BorderLayout.EAST);
         content.add(heading);
-        content.add(Box.createVerticalStrut(9));
-        JLabel intro = new JLabel("Sign in with the Microsoft account that owns Minecraft: Java Edition.");
-        intro.setForeground(LauncherStyle.MUTED);
-        intro.setAlignmentX(LEFT_ALIGNMENT);
+        content.add(Box.createVerticalStrut(12));
+        JTextArea intro = CreateInstanceDialog.wrapText("Sign in with the Microsoft account that owns Minecraft: Java Edition.",
+                13, false, Glass.c(Glass.SUB));
+        intro.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         content.add(intro);
-        content.add(Box.createVerticalStrut(22));
-        final JLabel statusLabel = new JLabel(" ");
-        statusLabel.setForeground(SwingThemeUtil.subtleText(theme));
-        statusLabel.setFont(SwingThemeUtil.baseFont(theme, 0));
+        content.add(Box.createVerticalStrut(18));
+        final JTextArea statusLabel = CreateInstanceDialog.wrapText(" ", 13, true, Glass.c(Glass.SUB));
         statusLabel.setAlignmentX(0.0f);
         final JButton microsoftButton = LauncherStyle.button("Sign in with Microsoft", true, () -> {});
         boolean microsoftAvailable = accountManager.canSignInWithMicrosoft();
         microsoftButton.setEnabled(microsoftAvailable);
         microsoftButton.setAlignmentX(LEFT_ALIGNMENT);
-        microsoftButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        microsoftButton.setFont(Glass.body(true, 15));
+        microsoftButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+        microsoftButton.setPreferredSize(new Dimension(200, 50));
         microsoftButton.addActionListener(e -> {
             microsoftButton.setEnabled(false);
             statusLabel.setText("Choose your Microsoft account in your browser…");
@@ -90,23 +96,29 @@ extends JDialog {
                 }
             }.execute();
         });
-        JLabel subtitle = new JLabel(microsoftAvailable
+        JTextArea subtitle = CreateInstanceDialog.wrapText(microsoftAvailable
                 ? "Choose your account on Microsoft’s sign-in page."
-                : "Microsoft sign-in is unavailable in this build.");
-        subtitle.setForeground(SwingThemeUtil.subtleText(theme));
-        subtitle.setFont(SwingThemeUtil.baseFont(theme, 0));
-        subtitle.setAlignmentX(0.0f);
+                : "Microsoft sign-in is unavailable in this build.", 13, false,
+                microsoftAvailable ? Glass.c(Glass.SUB) : Glass.c(Glass.DANGER));
         JLabel microsoftHeading = new JLabel("Microsoft account",
-                com.krovex.launcher.ui.MockupChrome.icon("microsoft", 30), JLabel.LEFT);
-        microsoftHeading.setFont(microsoftHeading.getFont().deriveFont(java.awt.Font.BOLD, 21f));
+                com.krovex.launcher.ui.MockupChrome.icon("microsoft", 26), JLabel.LEFT);
+        microsoftHeading.setFont(Glass.body(true, 16));
+        microsoftHeading.setForeground(LauncherStyle.INK);
+        microsoftHeading.setIconTextGap(12);
         microsoftHeading.setAlignmentX(LEFT_ALIGNMENT);
-        content.add(microsoftHeading);
-        content.add(Box.createVerticalStrut(5));
-        content.add(subtitle);
-        content.add(Box.createVerticalStrut(12));
-        content.add(microsoftButton);
-        content.add(Box.createVerticalStrut(20));
+        JPanel card = LauncherStyle.card(null, 18);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        card.add(microsoftHeading);
+        card.add(Box.createVerticalStrut(6));
+        card.add(subtitle);
+        card.add(Box.createVerticalStrut(14));
+        card.add(microsoftButton);
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 170));
+        content.add(card);
+        content.add(Box.createVerticalStrut(16));
         content.add(statusLabel);
+        content.add(Box.createVerticalGlue());
         this.add((Component)content, "Center");
     }
 
@@ -114,4 +126,3 @@ extends JDialog {
         return accountManager.signInNewAccount();
     }
 }
-

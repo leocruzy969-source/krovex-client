@@ -3,6 +3,7 @@ package com.krovex.launcher.ui;
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.geom.RoundRectangle2D;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +15,7 @@ import javax.swing.*;
  * It lives in the window's popup layer, so it stays put while the player navigates around.
  */
 public final class ExportToast extends JPanel {
-    private static final int WIDTH = 360, HEIGHT = 118, TOP = 80, RIGHT = 20, GAP = 10;
+    private static final int WIDTH = 370, HEIGHT = 136, TOP = 75, RIGHT = 15, GAP = 0;   // the card is drawn INSET px inside these bounds (room for its shadow)
     private static final List<ExportToast> ACTIVE = new ArrayList<>();
 
     private final JFrame frame;
@@ -31,15 +32,22 @@ public final class ExportToast extends JPanel {
         super(new BorderLayout(0, 6));
         this.frame = frame;
         setOpaque(false);
-        setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 14));
+        setBorder(BorderFactory.createEmptyBorder(14 + INSET, 18 + INSET, 16 + INSET, 12 + INSET));
 
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
-        title.setForeground(LauncherStyle.MUTED);
+        title.setFont(Glass.body(true, 13));
+        title.setForeground(Glass.sub());
         title.setIcon(MockupChrome.icon("download", 18));
         title.setIconTextGap(8);
-        JButton close = new JButton("\u00d7");
-        close.setFont(close.getFont().deriveFont(Font.BOLD, 17f));
-        close.setForeground(LauncherStyle.MUTED);
+        JButton close = new JButton("\u00d7") {
+            @Override protected void paintComponent(Graphics graphics) {
+                setForeground(getModel().isRollover() ? Glass.ink() : Glass.sub());
+                super.paintComponent(graphics);
+            }
+        };
+        close.setFont(Glass.body(true, 17));
+        close.setForeground(Glass.sub());
+        close.setRolloverEnabled(true);
+        close.setOpaque(false);
         close.setContentAreaFilled(false);
         close.setBorderPainted(false);
         close.setFocusPainted(false);
@@ -53,17 +61,19 @@ public final class ExportToast extends JPanel {
 
         JLabel name = new JLabel(fileName);
         name.putClientProperty("html.disable", true);
-        name.setFont(name.getFont().deriveFont(Font.BOLD, 15f));
-        name.setForeground(LauncherStyle.INK);
+        name.setFont(Glass.body(true, 15));
+        name.setForeground(Glass.ink());
+        name.setMinimumSize(new Dimension(0, name.getPreferredSize().height));
         name.setToolTipText(fileName);
 
-        status.setFont(status.getFont().deriveFont(Font.PLAIN, 12f));
-        status.setForeground(LauncherStyle.MUTED);
+        status.setFont(Glass.body(false, 12));
+        status.setForeground(Glass.sub());
+        status.setMinimumSize(new Dimension(0, 0));
         actions.setOpaque(false);
-        JPanel bottom = new JPanel(new BorderLayout(0, 5));
+        JPanel bottom = new JPanel(new BorderLayout(0, 7));
         bottom.setOpaque(false);
         bottom.add(bar, BorderLayout.NORTH);
-        JPanel line = new JPanel(new BorderLayout());
+        JPanel line = new JPanel(new BorderLayout(10, 0));
         line.setOpaque(false);
         line.add(status);
         line.add(actions, BorderLayout.EAST);
@@ -111,18 +121,13 @@ public final class ExportToast extends JPanel {
     public void finished(Path file) {
         SwingUtilities.invokeLater(() -> {
             title.setText("Export complete");
-            title.setForeground(LauncherStyle.ACCENT);
+            title.setForeground(Glass.c(Glass.ACCENT_PALE));
             bar.set(1.0);
             status.setText("Saved  \u00b7  " + size(file.toFile().length()));
-            JButton show = new JButton("Show in folder");
-            show.setForeground(LauncherStyle.ACCENT);
-            show.setFont(show.getFont().deriveFont(Font.BOLD, 12f));
-            show.setContentAreaFilled(false);
-            show.setBorderPainted(false);
-            show.setFocusPainted(false);
-            show.setMargin(new Insets(0, 6, 0, 0));
-            show.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            show.addActionListener(event -> reveal(file));
+            JButton show = LauncherStyle.button("Show in folder", true, () -> reveal(file));
+            show.setFont(Glass.body(true, 12));
+            show.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
+            show.setPreferredSize(new Dimension(show.getPreferredSize().width, 28));
             actions.add(show);
             actions.revalidate();
             autoDismiss(14_000);
@@ -132,9 +137,10 @@ public final class ExportToast extends JPanel {
     public void failed(String message) {
         SwingUtilities.invokeLater(() -> {
             title.setText("Export failed");
-            title.setForeground(new Color(255, 107, 107));
+            title.setForeground(Glass.c(Glass.DANGER));
             bar.fail();
             status.setText(message == null || message.isBlank() ? "Something went wrong." : message);
+            status.setToolTipText(status.getText());
             autoDismiss(25_000);
         });
     }
@@ -170,15 +176,26 @@ public final class ExportToast extends JPanel {
         return mb < 1024 ? String.format(java.util.Locale.ROOT, "%.1f MB", mb) : String.format(java.util.Locale.ROOT, "%.2f GB", mb / 1024);
     }
 
+    /** Room around the card for its soft shadow. */
+    private static final int INSET = 5;
+
+    /** A dark glass card (the design's account popup: rgba(40,18,90,.92) -> rgba(22,9,52,.95), light border, top light). */
     @Override protected void paintComponent(Graphics graphics) {
-        Graphics2D g = (Graphics2D) graphics.create();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setColor(new Color(0, 0, 0, 70));
-        g.fillRoundRect(2, 4, getWidth() - 4, getHeight() - 4, 18, 18);          // soft drop shadow
-        g.setPaint(new GradientPaint(0, 0, new Color(34, 36, 44), 0, getHeight(), new Color(22, 24, 29)));
-        g.fillRoundRect(0, 0, getWidth() - 3, getHeight() - 3, 18, 18);
-        g.setColor(LauncherStyle.EDGE);
-        g.drawRoundRect(0, 0, getWidth() - 4, getHeight() - 4, 18, 18);
+        Graphics2D g = Glass.aa(graphics);
+        float x = INSET, y = INSET - 2, w = getWidth() - INSET * 2, h = getHeight() - INSET * 2, r = 20;
+        Glass.shadow(g, x, y, w, h, r, 3, INSET * 1.6f, 0x990A021E);
+        RoundRectangle2D shape = new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2);
+        g.setPaint(new GradientPaint(x, y, Glass.c(0xEB28125A), x + w * .35f, y + h, Glass.c(0xF2160934)));
+        g.fill(shape);
+        g.setPaint(new GradientPaint(x, y, Glass.c(0x1FFFFFFF), x + w * .35f, y + h, Glass.c(0x08FFFFFF)));
+        g.fill(shape);
+        g.setColor(Glass.c(0x33FFFFFF));
+        g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
+        Shape old = g.getClip();
+        g.clip(shape);
+        g.setColor(Glass.c(0x59FFFFFF));
+        g.drawLine(Math.round(x + r), Math.round(y + 1), Math.round(x + w - r), Math.round(y + 1));
+        g.setClip(old);
         g.dispose();
     }
 
@@ -198,15 +215,20 @@ public final class ExportToast extends JPanel {
         void fail() { failed = true; repaint(); }
 
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Graphics2D g = Glass.aa(graphics);
             int w = getWidth(), h = getHeight();
-            g.setColor(new Color(44, 46, 56));
-            g.fillRoundRect(0, 0, w, h, h, h);
+            g.setColor(Glass.c(Glass.INPUT));                                     // dark glass track
+            g.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
+            g.setColor(Glass.c(0x26FFFFFF));
+            g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, h - 1, h - 1));
             int fill = (int) Math.round(w * shown);
             if (fill > 0) {
-                g.setColor(failed ? new Color(255, 107, 107) : LauncherStyle.ACCENT);
-                g.fillRoundRect(0, 0, Math.max(h, fill), h, h, h);
+                int fw = Math.max(h, fill);
+                if (failed) g.setColor(Glass.c(Glass.DANGER));
+                else g.setPaint(new GradientPaint(0, 0, Glass.c(Glass.ACCENT_PALE), Math.max(1, fw), 0, Glass.c(Glass.ACCENT)));
+                g.fill(new RoundRectangle2D.Float(0, 0, fw, h, h, h));
+                g.setColor(Glass.c(0x3CFFFFFF));                       // gloss on the top half
+                g.fill(new RoundRectangle2D.Float(1, 1, Math.max(0, fw - 2), h / 2f - 1, h / 2f, h / 2f));
             }
             g.dispose();
         }

@@ -1,7 +1,6 @@
 package com.krovex.launcher.ui;
 
 import com.krovex.launcher.model.Installation;
-import com.krovex.launcher.ui.components.InstanceLogo;
 import com.krovex.theme.KrovexTheme;
 
 import javax.swing.*;
@@ -16,10 +15,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
+/** Home (the design's Launchpad): heading, the launch banner, recently played and the instance library. */
 final class LauncherHome extends JScrollPane {
     private final JPanel library = new JPanel(new GridLayout(0, 2, 12, 12));
     private JPanel libraryHeader;
-    private final JTextField search = new JTextField(12);
+    private final JTextField search = new JTextField(12) {
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            Glass.input(g, 0, 0, getWidth(), getHeight(), 12, isFocusOwner());
+            MockupChrome.icon("search", 15).paintIcon(this, g, 12, (getHeight() - 15) / 2);
+            if (getText().isEmpty() && !isFocusOwner()) {
+                g.setFont(getFont());
+                g.setColor(Glass.muted());
+                FontMetrics m = g.getFontMetrics();
+                g.drawString("Search", 34, (getHeight() - m.getHeight()) / 2 + m.getAscent());
+            }
+            g.dispose();
+            super.paintComponent(graphics);
+        }
+    };
     private final JComboBox<String> loader = new JComboBox<>(
             new String[]{"All loaders", "Vanilla", "Fabric", "Quilt", "Forge", "NeoForge"});
     private final JComboBox<String> sort = new JComboBox<>(new String[]{"Name", "Last played"});
@@ -30,82 +44,138 @@ final class LauncherHome extends JScrollPane {
         library.setLayout(new GridLayout(0, columns, 12, 12));
         JPanel page = new JPanel();
         page.setLayout(new BoxLayout(page, BoxLayout.Y_AXIS));
-        page.setBackground(LauncherStyle.BASE);
-        page.setBorder(BorderFactory.createEmptyBorder(24, 26, 24, 26));
+        page.setOpaque(false);
+        page.setBorder(BorderFactory.createEmptyBorder(14, 6, 24, 10));
         setViewportView(page);
         setBorder(null);
+        setOpaque(false);
+        getViewport().setOpaque(false);
+        setHorizontalScrollBarPolicy(HORIZONTAL_SCROLLBAR_NEVER);
         getVerticalScrollBar().setUnitIncrement(20);
 
         Installation featured = primary != null ? primary : instances.stream()
                 .max(Comparator.comparingLong(Installation::lastPlayedEpochMs)).orElse(null);
-        JPanel welcome = new LaunchBanner(320, .88f);
+
+        // heading
+        JPanel heading = new JPanel();
+        heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
+        heading.setOpaque(false);
+        heading.setAlignmentX(LEFT_ALIGNMENT);
+        JLabel title = LauncherStyle.heading("Launchpad", 30);
+        title.setAlignmentX(LEFT_ALIGNMENT);
+        JLabel tagline = LauncherStyle.text("Your Minecraft hub on KROVEX", 14, false, Glass.sub());
+        tagline.setAlignmentX(LEFT_ALIGNMENT);
+        heading.add(title);
+        heading.add(Box.createVerticalStrut(4));
+        heading.add(tagline);
+        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, heading.getPreferredSize().height));
+        page.add(heading);
+        page.add(Box.createVerticalStrut(16));
+
+        // banner
+        JPanel welcome = new LaunchBanner(262, .88f);
+        welcome.setBorder(BorderFactory.createEmptyBorder(30, 34, 26, 34));
         JPanel heroText = new JPanel();
         heroText.setOpaque(false);
         heroText.setLayout(new BoxLayout(heroText, BoxLayout.Y_AXIS));
-
-        heroText.add(label("<html>Minecraft<br>on KROVEX</html>", 43, LauncherStyle.INK));
-        heroText.add(Box.createVerticalStrut(6));
-        heroText.add(label(featured == null ? "Create your first Minecraft instance"
-                : (primary == null ? "" : "Primary  ·  ") + featured.name() + "  ·  " + featured.loaderDisplayLabel() + " " + featured.minecraftVersion(),
-                15, LauncherStyle.MUTED));
-        heroText.add(Box.createVerticalStrut(17));
-        JButton heroButton = LauncherStyle.button(featured == null ? "+  New instance" : "Launch game",
+        JLabel hero = new JLabel("<html>Minecraft<br>on KROVEX</html>");
+        hero.setFont(Glass.head(false, 34));
+        hero.setForeground(Glass.ink());
+        hero.setAlignmentX(LEFT_ALIGNMENT);
+        heroText.add(hero);
+        heroText.add(Box.createVerticalStrut(14));
+        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        chips.setOpaque(false);
+        chips.setAlignmentX(LEFT_ALIGNMENT);
+        if (featured == null) {
+            chips.add(LauncherStyle.text("Create your first Minecraft instance", 14, false, Glass.sub()));
+        } else {
+            if (primary != null) chips.add(LauncherStyle.chip("Primary"));
+            JLabel name = LauncherStyle.chip(featured.name());
+            name.setToolTipText(featured.name());
+            name.setMaximumSize(new Dimension(220, 30));
+            chips.add(name);
+            chips.add(LauncherStyle.chip(featured.loaderDisplayLabel()));
+            chips.add(LauncherStyle.chip(featured.minecraftVersion()));
+        }
+        chips.setMaximumSize(new Dimension(Integer.MAX_VALUE, chips.getPreferredSize().height));
+        heroText.add(chips);
+        heroText.add(Box.createVerticalStrut(22));
+        JButton heroButton = LauncherStyle.button(featured == null ? "+   New instance" : "Launch game",
                 true, featured == null ? create : () -> play.accept(featured));
-        heroButton.setFont(heroButton.getFont().deriveFont(17f));
-        heroButton.setAlignmentX(LEFT_ALIGNMENT);
-        JPanel launchActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        if (featured != null) heroButton.setIcon(MockupChrome.icon("play", 16));
+        heroButton.setIconTextGap(10);
+        heroButton.setFont(Glass.body(true, 16));
+        heroButton.setPreferredSize(new Dimension(Math.max(190, heroButton.getPreferredSize().width), 54));
+        JPanel launchActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         launchActions.setOpaque(false);
         launchActions.setAlignmentX(LEFT_ALIGNMENT);
         launchActions.add(heroButton);
-        if (featured != null) launchActions.add(LauncherStyle.button("Instance details", false, () -> open.accept(featured)));
+        if (featured != null) {
+            JButton details = LauncherStyle.button("Instance details", false, () -> open.accept(featured));
+            details.setPreferredSize(new Dimension(Math.max(170, details.getPreferredSize().width), 54));
+            launchActions.add(Box.createHorizontalStrut(12));
+            launchActions.add(details);
+        }
         heroText.add(launchActions);
         welcome.add(heroText, BorderLayout.CENTER);
-        JPanel heading = new JPanel(new BorderLayout());
-        heading.setOpaque(false);
-        heading.setAlignmentX(LEFT_ALIGNMENT);
-        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, 59));
-        heading.add(label("Launchpad", 38, LauncherStyle.INK), BorderLayout.NORTH);
-        heading.add(label("Your Minecraft hub on KROVEX", 16, LauncherStyle.MUTED), BorderLayout.SOUTH);
-        page.add(heading);
-        page.add(Box.createVerticalStrut(8));
         page.add(welcome);
-        page.add(Box.createVerticalStrut(22));
+        page.add(Box.createVerticalStrut(18));
 
+        // recently played
         List<Installation> recent = instances.stream().filter(i -> i.lastPlayedEpochMs() > 0)
                 .sorted(Comparator.comparingLong(Installation::lastPlayedEpochMs).reversed())
                 .limit(2).toList();
         if (!recent.isEmpty()) {
-            page.add(label("Recently played", 19, LauncherStyle.INK));
-            page.add(Box.createVerticalStrut(8));
-            JPanel recentRow = new JPanel(new GridLayout(0, 2, 10, 8));
+            JLabel recentTitle = LauncherStyle.text("Recently played", 16, true, Glass.ink());
+            recentTitle.setAlignmentX(LEFT_ALIGNMENT);
+            page.add(recentTitle);
+            page.add(Box.createVerticalStrut(10));
+            JPanel recentRow = new JPanel(new GridLayout(0, compact ? 1 : 2, 12, 12));
             recentRow.setOpaque(false);
             recentRow.setAlignmentX(LEFT_ALIGNMENT);
-            recent.forEach(instance -> recentRow.add(card(instance, theme, open, play, true)));
-            recentRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, ((recent.size() + 1) / 2) * 70));
+            recent.forEach(instance -> recentRow.add(recentCard(instance, theme, open, play)));
+            int rows = compact ? recent.size() : (recent.size() + 1) / 2;
+            recentRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, rows * 66 + (rows - 1) * 12));
             page.add(recentRow);
-            page.add(Box.createVerticalStrut(14));
+            page.add(Box.createVerticalStrut(18));
         }
-        libraryHeader = new JPanel(new BorderLayout());
+
+        // library header: title left, search / filters / New instance right
+        libraryHeader = new JPanel(new BorderLayout(12, 0));
         libraryHeader.setOpaque(false);
         libraryHeader.setAlignmentX(LEFT_ALIGNMENT);
-        libraryHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        libraryHeader.add(label("Instance library", 23, LauncherStyle.INK), BorderLayout.WEST);
-        if (featured != null) {
-            libraryHeader.add(LauncherStyle.button("+  New instance", true, create), BorderLayout.EAST);
-        }
-        page.add(libraryHeader);
-        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        JLabel libraryTitle = LauncherStyle.text("Instance library", 16, true, Glass.ink());
+        libraryHeader.add(libraryTitle, BorderLayout.WEST);
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         tools.setOpaque(false);
-        tools.setAlignmentX(LEFT_ALIGNMENT);
-        tools.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
-        JLabel prompt = label("Search", 14, LauncherStyle.MUTED);
-        prompt.setLabelFor(search);
+        search.setOpaque(false);
+        search.setBorder(BorderFactory.createEmptyBorder(0, 34, 0, 12));
+        search.setFont(Glass.body(false, 13));
+        search.setForeground(Glass.ink());
+        search.setCaretColor(Glass.ink());
+        search.setPreferredSize(new Dimension(200, 38));
         search.getAccessibleContext().setAccessibleName("Search instances");
-        tools.add(prompt);
+        search.setToolTipText("Search instances");
+        for (JComboBox<String> box : List.of(loader, sort)) {
+            box.setFont(Glass.body(true, 13));
+            box.setPreferredSize(new Dimension(box == loader ? 136 : 124, 38));
+        }
+        loader.getAccessibleContext().setAccessibleName("Loader filter");
+        sort.getAccessibleContext().setAccessibleName("Sort instances");
         tools.add(search);
         tools.add(loader);
         tools.add(sort);
+        if (featured != null) {
+            JButton newInstance = LauncherStyle.button("+   New instance", true, create);
+            newInstance.setFont(Glass.body(true, 13));
+            newInstance.setPreferredSize(new Dimension(Math.max(166, newInstance.getPreferredSize().width), 38));
+            tools.add(newInstance);
+        }
         libraryHeader.add(tools, BorderLayout.CENTER);
+        libraryHeader.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        page.add(libraryHeader);
+        page.add(Box.createVerticalStrut(10));
         library.setOpaque(false);
         library.setAlignmentX(LEFT_ALIGNMENT);
         page.add(library);
@@ -120,13 +190,13 @@ final class LauncherHome extends JScrollPane {
                     : Comparator.comparingLong(Installation::lastPlayedEpochMs).reversed();
             instances.stream().filter(i -> i.name().toLowerCase(Locale.ROOT).contains(query))
                     .filter(i -> loader.getSelectedIndex() == 0 || i.loader().name().equalsIgnoreCase(selected))
-                    .sorted(order).forEach(i -> library.add(card(i, theme, open, play, false)));
+                    .sorted(order).forEach(i -> library.add(libraryCard(i, theme, open, play, compact)));
             if (library.getComponentCount() == 0) {
-                library.add(label(instances.isEmpty() ? "Create an instance to get started." : "No matching instances.",
-                        15, LauncherStyle.MUTED));
+                library.add(LauncherStyle.text(instances.isEmpty() ? "Create an instance to get started." : "No matching instances.",
+                        14, false, Glass.sub()));
             }
-            library.setMaximumSize(new Dimension(Integer.MAX_VALUE,
-                    ((library.getComponentCount() + columns - 1) / columns) * (compact ? 103 : 116)));
+            int rows = (library.getComponentCount() + columns - 1) / columns;
+            library.setMaximumSize(new Dimension(Integer.MAX_VALUE, rows * 120 + Math.max(0, rows - 1) * 12));
             library.revalidate();
             library.repaint();
         };
@@ -134,6 +204,10 @@ final class LauncherHome extends JScrollPane {
             public void insertUpdate(DocumentEvent event) { refresh.run(); }
             public void removeUpdate(DocumentEvent event) { refresh.run(); }
             public void changedUpdate(DocumentEvent event) { refresh.run(); }
+        });
+        search.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusGained(java.awt.event.FocusEvent e) { search.repaint(); }
+            @Override public void focusLost(java.awt.event.FocusEvent e) { search.repaint(); }
         });
         loader.addActionListener(event -> refresh.run());
         sort.addActionListener(event -> refresh.run());
@@ -149,52 +223,120 @@ final class LauncherHome extends JScrollPane {
         });
     }
 
-    private static JPanel card(Installation instance, KrovexTheme theme, Consumer<Installation> open,
-                               Consumer<Installation> play, boolean recent) {
-        JPanel card = LauncherStyle.card(new BorderLayout(10, 0), 10);
-        card.setAlignmentX(LEFT_ALIGNMENT);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
-        Icon art = LaunchBanner.thumbnail(recent ? 45 : 135, recent ? 42 : 88, instance.id().hashCode());
-        JLabel icon = new JLabel(art == null ? new InstanceLogo(instance, theme, 40) : art);
-        card.add(icon, BorderLayout.WEST);
-        JPanel text = new JPanel(new GridLayout(2, 1));
-        text.setOpaque(false);
-        JButton name = new JButton(instance.name());
-        name.setHorizontalAlignment(SwingConstants.LEFT);
-        name.setBorder(BorderFactory.createEmptyBorder());
-        name.setContentAreaFilled(false);
-        name.setFocusPainted(false);
-        name.setForeground(LauncherStyle.INK);
-        name.setFont(name.getFont().deriveFont(Font.BOLD, recent ? 14f : 16f));
-        name.addActionListener(event -> open.accept(instance));
-        text.add(name);
-        String detail = instance.loaderDisplayLabel() + "  /  " + instance.minecraftVersion();
-        if (recent) {
-            detail += "  /  " + DateTimeFormatter.ofPattern("MMM d").withZone(ZoneId.systemDefault())
-                    .format(Instant.ofEpochMilli(instance.lastPlayedEpochMs()));
-        }
-        text.add(label(detail, 12, LauncherStyle.MUTED));
-        var openCard = new java.awt.event.MouseAdapter() {
-            @Override public void mouseClicked(java.awt.event.MouseEvent event) {
-                if (SwingUtilities.isLeftMouseButton(event)) open.accept(instance);
+    /** A glass card with a hover lift that opens the instance on click. */
+    private static JPanel glassCard(int radius, Runnable open) {
+        float[] hover = {0};
+        JPanel card = new JPanel() {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                Glass.glass(g, 0, 0, getWidth(), getHeight(), radius, false, false);
+                Glass.hover(g, 0, 0, getWidth(), getHeight(), radius, hover[0]);
+                g.dispose();
             }
         };
-        for (Component part : new Component[]{card, icon, text, text.getComponent(1)}) {
-            part.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            part.addMouseListener(openCard);
-        }
-        name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        name.setToolTipText("Open " + instance.name());
-        card.add(text, BorderLayout.CENTER);
-        card.add(LauncherStyle.button(recent ? "▶" : "▶  Launch", !recent, () -> play.accept(instance)), BorderLayout.EAST);
+        card.setOpaque(false);
+        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        Timer fade = new Timer(16, null);
+        boolean[] inside = {false};
+        fade.addActionListener(e -> {
+            float target = inside[0] ? 1f : 0f;
+            hover[0] += (target - hover[0]) * .35f;
+            if (Math.abs(target - hover[0]) < .02f) { hover[0] = target; fade.stop(); }
+            card.repaint();
+        });
+        card.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseEntered(java.awt.event.MouseEvent e) { inside[0] = true; fade.start(); }
+            @Override public void mouseExited(java.awt.event.MouseEvent e) {
+                if (!card.contains(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), card))) { inside[0] = false; fade.start(); }
+            }
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) open.run();
+            }
+        });
         return card;
     }
 
-    private static JLabel label(String value, int size, Color color) {
-        JLabel label = new JLabel(value);
-        label.setFont(new Font("Segoe UI", size >= 19 ? Font.BOLD : Font.PLAIN, size));
-        label.setForeground(color);
-        label.setAlignmentX(LEFT_ALIGNMENT);
-        return label;
+    private static void forwardClicks(JComponent card, Component... parts) {
+        for (Component part : parts) {
+            part.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            for (var listener : card.getMouseListeners()) part.addMouseListener(listener);
+        }
+    }
+
+    private static JComponent art(Installation instance, KrovexTheme theme, int size, int radius) {
+        JLabel icon = new JLabel(new KrovexArt(instance, size, radius));   // the Krovex K logo (tinted with the instance colour)
+        icon.setPreferredSize(new Dimension(size, size));
+        return icon;
+    }
+
+    /** Recently played row: 46px art, name, "loader · version · date", round play button. */
+    private static JPanel recentCard(Installation instance, KrovexTheme theme, Consumer<Installation> open,
+                                     Consumer<Installation> play) {
+        JPanel card = glassCard(18, () -> open.accept(instance));
+        card.setLayout(new BorderLayout(12, 0));
+        card.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        JComponent icon = art(instance, theme, 46, 12);
+        card.add(icon, BorderLayout.WEST);
+        JPanel text = new JPanel(new GridLayout(2, 1));
+        text.setOpaque(false);
+        JLabel name = LauncherStyle.text(instance.name(), 14, true, Glass.ink());
+        name.setToolTipText("Open " + instance.name());
+        String date = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()).withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(instance.lastPlayedEpochMs()));
+        JLabel detail = LauncherStyle.text(instance.loaderDisplayLabel() + "  ·  " + instance.minecraftVersion()
+                + "  ·  " + date, 12, false, Glass.sub());
+        text.add(name);
+        text.add(detail);
+        card.add(text, BorderLayout.CENTER);
+        JButton playButton = LauncherStyle.button("", false, () -> play.accept(instance));
+        playButton.setIcon(MockupChrome.icon("play", 14));
+        playButton.setBorder(BorderFactory.createEmptyBorder());
+        playButton.setPreferredSize(new Dimension(36, 36));
+        playButton.setToolTipText("Launch " + instance.name());
+        playButton.getAccessibleContext().setAccessibleName("Launch " + instance.name());
+        JPanel east = new JPanel(new GridBagLayout());
+        east.setOpaque(false);
+        east.add(playButton);
+        card.add(east, BorderLayout.EAST);
+        forwardClicks(card, icon, text, name, detail);
+        return card;
+    }
+
+    /** Library card: 96px art, name, loader / version chips, Launch. */
+    private static JPanel libraryCard(Installation instance, KrovexTheme theme, Consumer<Installation> open,
+                                      Consumer<Installation> play, boolean compact) {
+        JPanel card = glassCard(22, () -> open.accept(instance));
+        card.setLayout(new BorderLayout(14, 0));
+        card.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 14));
+        JComponent icon = art(instance, theme, 96, 16);
+        card.add(icon, BorderLayout.WEST);
+        JPanel text = new JPanel(new GridBagLayout());
+        text.setOpaque(false);
+        JLabel name = LauncherStyle.text(instance.name(), 17, true, Glass.ink());
+        name.setToolTipText("Open " + instance.name());
+        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        chips.setOpaque(false);
+        chips.add(LauncherStyle.chip(instance.loaderDisplayLabel()));
+        chips.add(LauncherStyle.chip(instance.minecraftVersion()));
+        var c = new GridBagConstraints();
+        c.gridx = 0; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.anchor = GridBagConstraints.WEST;
+        c.insets = new Insets(0, 0, 8, 0);
+        text.add(name, c);
+        c.gridy = 1; c.insets = new Insets(0, -6, 0, 0);
+        text.add(chips, c);
+        card.add(text, BorderLayout.CENTER);
+        JButton launch = LauncherStyle.button(compact ? "" : "Launch", true, () -> play.accept(instance));
+        launch.setIcon(MockupChrome.icon("play", 14));
+        launch.setIconTextGap(8);
+        launch.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
+        launch.setPreferredSize(new Dimension(compact ? 52 : 112, 46));
+        launch.setToolTipText("Launch " + instance.name());
+        launch.getAccessibleContext().setAccessibleName("Launch " + instance.name());
+        JPanel east = new JPanel(new GridBagLayout());
+        east.setOpaque(false);
+        east.add(launch);
+        card.add(east, BorderLayout.EAST);
+        forwardClicks(card, icon, text, name, chips);
+        return card;
     }
 }

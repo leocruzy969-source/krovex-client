@@ -6,8 +6,6 @@ import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 
 public final class PillScrollBarUI extends BasicScrollBarUI {
-    private static final Color TRACK = new Color(32, 33, 37);
-    private static final Color THUMB = new Color(88, 92, 102);
     private double highlight;
     private final Timer fade = new Timer(16, event -> animate());
 
@@ -45,13 +43,14 @@ public final class PillScrollBarUI extends BasicScrollBarUI {
     }
 
     @Override protected void paintTrack(Graphics graphics, JComponent component, Rectangle bounds) {
-        paintPill(graphics, bounds, TRACK);
+        paintPill(graphics, bounds, Glass.c(0x26000000));
     }
 
     @Override protected void paintThumb(Graphics graphics, JComponent component, Rectangle bounds) {
         if (!component.isEnabled() || bounds.isEmpty()) return;
-        int lift = (int) Math.round(highlight * 16);
-        paintPill(graphics, bounds, new Color(THUMB.getRed() + lift, THUMB.getGreen() + lift, THUMB.getBlue() + lift));
+        // translucent light thumb on the glass, brighter on hover
+        int alpha = 0x40 + (int) Math.round(highlight * 0x40);
+        paintPill(graphics, bounds, Glass.c(alpha << 24 | 0xC4B5FD));
     }
 
     private void paintPill(Graphics graphics, Rectangle bounds, Color color) {

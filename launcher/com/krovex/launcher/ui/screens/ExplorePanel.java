@@ -3,6 +3,7 @@ package com.krovex.launcher.ui.screens;
 import com.krovex.launcher.download.DownloadManager;
 import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.network.HttpJson;
+import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.LaunchBanner;
 import com.krovex.theme.json.Json;
@@ -28,12 +29,18 @@ final class ExplorePanel extends JPanel {
     private static final int PAGE_SIZE = 20;
     private final Installation instance;
     private final Runnable refresh;
-    private final JTextField query = new JTextField();
+    private final SearchField query = new SearchField();
     private final JComboBox<ContentType> category = new JComboBox<>(ContentType.values());
     private final JComboBox<String> provider = new JComboBox<>(new String[]{"Modrinth"});      // CurseForge needs an API key we do not have: Modrinth only
     private final JPanel results = new ResultsList();
     private final JScrollPane scroll = new JScrollPane(results);
-    private final JLabel status = new JLabel(" ");
+    private final JLabel status = new JLabel(" ") {
+        @Override public void setText(String text) {
+            super.setText(text);
+            setToolTipText(text == null || text.isBlank() ? null : text);
+        }
+    };
+    private JPanel loadingCard;
     private final JPanel paging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
     private final JButton search = LauncherStyle.button("Search", true, () -> search(0, query.getText().strip()));
     private final Map<Project, JButton> resultButtons = new java.util.LinkedHashMap<>();
@@ -72,31 +79,38 @@ final class ExplorePanel extends JPanel {
 
     ExplorePanel(Installation instance, Runnable refresh, Runnable back) {
         setLayout(views);
-        JPanel catalog = new JPanel(new BorderLayout(10, 12));
+        JPanel catalog = new JPanel(new BorderLayout(0, 14));
         catalog.setOpaque(false);
         this.instance = instance;
         this.refresh = refresh;
+        setOpaque(false);
         setBackground(LauncherStyle.BASE);
         setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        JPanel controls = LauncherStyle.card(new BorderLayout(10, 12), 14);
+        JPanel controls = new JPanel(new BorderLayout());
+        controls.setOpaque(false);
         JPanel headline = new JPanel(new BorderLayout(10, 0));
         headline.setOpaque(false);
         JLabel heading = new JLabel("Explore content");
-        heading.setFont(new Font("Segoe UI", Font.BOLD, 34));
+        heading.setFont(Glass.head(false, 30));
+        heading.setForeground(Glass.c(Glass.INK));
         JPanel titleBlock = new JPanel();
         titleBlock.setOpaque(false);
         titleBlock.setLayout(new BoxLayout(titleBlock, BoxLayout.Y_AXIS));
         heading.setAlignmentX(LEFT_ALIGNMENT);
         titleBlock.add(heading);
+        titleBlock.add(Box.createVerticalStrut(6));
         JLabel subtitle = new JLabel("Find mods, resource packs, and shaders for your instance.");
         subtitle.setAlignmentX(LEFT_ALIGNMENT);
-        subtitle.setForeground(LauncherStyle.INK);
+        subtitle.setFont(Glass.body(false, 13));
+        subtitle.setForeground(Glass.c(Glass.SUB));
+        subtitle.setMaximumSize(new Dimension(Integer.MAX_VALUE, subtitle.getPreferredSize().height));
+        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, heading.getPreferredSize().height));
         titleBlock.add(subtitle);
-        headline.add(titleBlock, BorderLayout.WEST);
-        JPanel banner = new LaunchBanner(111, .99f);
-        banner.add(headline, BorderLayout.CENTER);
+        headline.add(titleBlock, BorderLayout.CENTER);
+        headline.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
+        JPanel banner = new Banner();
 
-        JPanel fields = new JPanel(new BorderLayout(8, 0));
+        JPanel fields = new JPanel(new BorderLayout(10, 0));
         fields.setOpaque(false);
         JPanel filters = new JPanel(new GridLayout(1, 2, 6, 0));
         filters.setOpaque(false);
@@ -109,18 +123,35 @@ final class ExplorePanel extends JPanel {
         fields.add(query, BorderLayout.CENTER);
 
         query.setToolTipText("Search projects by name");
+        query.hint(() -> "Search " + ((ContentType) category.getSelectedItem()).label.toLowerCase(Locale.ROOT));
+        search.setFont(Glass.body(true, 14));
+        search.setPreferredSize(new Dimension(Math.max(110, search.getPreferredSize().width), 44));
 
         JLabel context = new JLabel("Installing into " + instance.name() + "  ·  Minecraft "
                 + instance.minecraftVersion() + "  ·  " + instance.loaderDisplayLabel());
-        context.setForeground(LauncherStyle.MUTED);
+        context.setFont(Glass.body(false, 13));
+        context.setForeground(Glass.c(Glass.SUB));
+        context.setToolTipText(context.getText());
+        context.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 0));
         JPanel installContext = new JPanel(new BorderLayout(10, 0));
         installContext.setOpaque(false);
-        installContext.add(LauncherStyle.button("Back to instance", false, back), BorderLayout.WEST);
+        JButton backButton = LauncherStyle.button("Back to instance", false, back);
+        backButton.setFont(Glass.body(true, 13));
+        backButton.setBorder(BorderFactory.createEmptyBorder(0, 18, 0, 18));
+        backButton.setPreferredSize(new Dimension(Math.max(170, backButton.getPreferredSize().width), 38));
+        installContext.add(backButton, BorderLayout.WEST);
         installContext.add(context, BorderLayout.CENTER);
-        JPanel flatHeader = new JPanel(new BorderLayout(12, 0));
+        JPanel flatHeader = new JPanel(new BorderLayout(14, 0));
         flatHeader.setOpaque(false);
-        JPanel limeRule = new JPanel();
-        limeRule.setBackground(LauncherStyle.ACCENT);
+        JPanel limeRule = new JPanel() {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                g.setPaint(new GradientPaint(0, 0, Glass.c(Glass.ACCENT_LIGHT), 0, getHeight(), Glass.c(Glass.ACCENT)));
+                g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), getWidth(), getWidth()));
+                g.dispose();
+            }
+        };
+        limeRule.setOpaque(false);
         limeRule.setPreferredSize(new Dimension(5, 50));
         flatHeader.add(limeRule, BorderLayout.WEST);
         JPanel header = new JPanel();
@@ -128,35 +159,39 @@ final class ExplorePanel extends JPanel {
         header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
         controls.add(header, BorderLayout.CENTER);
 
-        JToggleButton layout = new JToggleButton("Landscape", true);
+        JToggleButton layout = new ChipToggle("Landscape", true);
         layout.setToolTipText("Switch between the landscape and compact Explore layouts");
-        layout.setBackground(LauncherStyle.SURFACE);
-        layout.setForeground(LauncherStyle.INK);
-        layout.setBorder(BorderFactory.createCompoundBorder(LauncherStyle.outline(10),
-                BorderFactory.createEmptyBorder(6, 9, 6, 9)));
-        installContext.add(layout, BorderLayout.EAST);
+        JPanel layoutHolder = new JPanel(new GridBagLayout());
+        layoutHolder.setOpaque(false);
+        layoutHolder.add(layout);
+        installContext.add(layoutHolder, BorderLayout.EAST);
         Runnable arrange = () -> {
             boolean landscape = layout.isSelected();
             layout.setText(landscape ? "Landscape" : "Compact");
             header.removeAll();
             fields.removeAll();
+            banner.removeAll();
             fields.add(query, BorderLayout.CENTER);
-            JPanel filterBar = new JPanel(new BorderLayout(6, 0));
+            JPanel filterBar = new JPanel(new BorderLayout(10, 0));
             filterBar.setOpaque(false);
             filterBar.add(filters, BorderLayout.CENTER);
             filterBar.add(search, BorderLayout.EAST);
             fields.add(filterBar, landscape ? BorderLayout.WEST : BorderLayout.EAST);
-            JPanel headingPanel = landscape ? banner : flatHeader;
-            headingPanel.add(headline, BorderLayout.CENTER);
-            for (JPanel row : new JPanel[]{headingPanel, fields, installContext}) {
+            if (landscape) {
+                banner.add(headline, BorderLayout.NORTH);
+                banner.add(fields, BorderLayout.SOUTH);
+            } else {
+                flatHeader.add(headline, BorderLayout.CENTER);
+            }
+            JPanel[] rows = landscape ? new JPanel[]{banner, installContext} : new JPanel[]{flatHeader, installContext, fields};
+            for (JPanel row : rows) {
                 row.setAlignmentX(LEFT_ALIGNMENT);
                 row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
             }
-            header.add(headingPanel);
-            header.add(Box.createVerticalStrut(10));
-            header.add(landscape ? fields : installContext);
-            header.add(Box.createVerticalStrut(8));
-            header.add(landscape ? installContext : fields);
+            for (int index = 0; index < rows.length; index++) {
+                if (index > 0) header.add(Box.createVerticalStrut(index == 1 ? 14 : 10));
+                header.add(rows[index]);
+            }
             header.revalidate();
             header.repaint();
         };
@@ -165,30 +200,36 @@ final class ExplorePanel extends JPanel {
         catalog.add(controls, BorderLayout.NORTH);
 
         results.setLayout(new BoxLayout(results, BoxLayout.Y_AXIS));
+        results.setOpaque(false);
         results.setBackground(LauncherStyle.BASE);
         scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(22);
+        scroll.getViewport().setOpaque(false);
         scroll.getViewport().setBackground(LauncherStyle.BASE);
         catalog.add(scroll, BorderLayout.CENTER);
-        JPanel footer = new JPanel(new BorderLayout(8, 0));
+        JPanel footer = new JPanel(new BorderLayout(12, 0));
         footer.setOpaque(false);
         paging.setOpaque(false);
-        paging.setLayout(new FlowLayout(FlowLayout.CENTER, 6, 0));
-        status.setForeground(LauncherStyle.MUTED);
-        footer.add(status, BorderLayout.WEST);
-        footer.add(paging, BorderLayout.CENTER);
+        paging.setLayout(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        status.setFont(Glass.body(false, 13));
+        status.setForeground(Glass.c(Glass.SUB));
+        footer.add(status, BorderLayout.CENTER);
+        footer.add(paging, BorderLayout.EAST);
         catalog.add(footer, BorderLayout.SOUTH);
         add(catalog, "catalog");
         query.addActionListener(event -> search.doClick());
         provider.addActionListener(event -> search.doClick());
-        category.addActionListener(event -> search.doClick());
+        category.addActionListener(event -> { query.repaint(); search.doClick(); });
         search.doClick();
     }
 
     private static <T> void styleFilter(JComboBox<T> filter) {
         filter.setBackground(LauncherStyle.SURFACE);
-
+        filter.setForeground(Glass.c(Glass.INK));
+        filter.setFont(Glass.body(true, 13));
+        filter.setPreferredSize(new Dimension(170, 44));
     }
 
     private void search(int next, String terms) {
@@ -198,6 +239,10 @@ final class ExplorePanel extends JPanel {
         results.removeAll();
         resultButtons.clear();
         total = 0;
+        loadingCard = stateCard("Searching " + source + "…", "Finding " + type.label.toLowerCase(Locale.ROOT)
+                + " for Minecraft " + instance.minecraftVersion() + ".", true);
+        results.add(loadingCard);
+        results.add(Box.createVerticalGlue());
         results.revalidate();
         results.repaint();
         run("Searching " + source + "…", () -> {
@@ -272,54 +317,138 @@ final class ExplorePanel extends JPanel {
     }
 
     private void renderResults(List<Project> projects) {
+        results.removeAll();
+        loadingCard = null;
         for (Project project : projects) {
-            JPanel row = LauncherStyle.card(new BorderLayout(12, 0), 10);
+            JPanel row = new ResultCard();
             row.setAlignmentX(LEFT_ALIGNMENT);
-            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 96));
-            row.setPreferredSize(new Dimension(600, 86));
-            JLabel image = new JLabel() {
-                @Override public Icon getIcon() { return ContentIcons.remote(project.icon(), this); }
-            };
-            image.setPreferredSize(new Dimension(ContentIcons.SIZE, ContentIcons.SIZE));
-            row.add(image, BorderLayout.WEST);
-            JPanel details = new JPanel(new GridLayout(3, 1));
+            IconTile image = new IconTile(project.icon(), 52);
+            JPanel imageHolder = new JPanel(new GridBagLayout());
+            imageHolder.setOpaque(false);
+            imageHolder.add(image);
+            row.add(imageHolder, BorderLayout.WEST);
+            JPanel details = new JPanel();
+            details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
             details.setOpaque(false);
-            details.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 1, 0, 0, LauncherStyle.EDGE),
-                    BorderFactory.createEmptyBorder(0, 11, 0, 0)));
             JLabel title = plain(project.title());
-            title.setFont(title.getFont().deriveFont(Font.BOLD, 21f));
-            details.add(title);
+            title.setFont(Glass.body(true, 16));
+            title.setForeground(Glass.c(Glass.INK));
+            title.setToolTipText(project.title());
+            line(details, title);
+            details.add(Box.createVerticalStrut(2));
             JLabel description = plain(project.description());
             description.setToolTipText(project.description().startsWith("<") ? null : project.description());
-            description.setForeground(LauncherStyle.MUTED);
-            details.add(description);
-            JLabel source = plain(project.provider() + "  ·  " + project.type().label + "  ·  "
-                    + instance.minecraftVersion() + (project.type() == ContentType.MOD
-                    ? "  ·  " + instance.loaderDisplayLabel() : ""));
-            source.setForeground(LauncherStyle.MUTED);
-            details.add(source);
-            row.add(details, BorderLayout.CENTER);
+            description.setFont(Glass.body(false, 12.5f));
+            description.setForeground(Glass.c(Glass.SUB));
+            line(details, description);
+            details.add(Box.createVerticalStrut(6));
+            JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            chips.setOpaque(false);
+            chips.add(LauncherStyle.chip(project.provider()));
+            chips.add(LauncherStyle.chip(project.type().label));
+            chips.add(LauncherStyle.chip(instance.minecraftVersion()));
+            if (project.type() == ContentType.MOD) chips.add(LauncherStyle.chip(instance.loaderDisplayLabel()));
+            chips.setBorder(BorderFactory.createEmptyBorder(0, -6, 0, 0));
+            line(details, chips);
+            JPanel centre = new JPanel(new GridBagLayout());
+            centre.setOpaque(false);
+            var fill = new GridBagConstraints();
+            fill.fill = GridBagConstraints.HORIZONTAL;
+            fill.weightx = 1;
+            centre.add(details, fill);
+            row.add(centre, BorderLayout.CENTER);
 
-            JButton plus = LauncherStyle.button(installed.containsKey(project) ? "✓ Installed" : "Install", true, () -> install(project));
+            boolean present = installed.containsKey(project);
+            JButton plus = new Pill(present ? "✓ Installed" : "Install", Pill.INSTALL, () -> install(project));
             plus.getAccessibleContext().setAccessibleName("Install " + project.title());
             plus.setToolTipText("Install " + project.title());
-            plus.setEnabled(!installed.containsKey(project));
+            plus.setEnabled(!present);
+            plus.setPreferredSize(new Dimension(116, 38));
             resultButtons.put(project, plus);
-            JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 3));
+            JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
             actions.setOpaque(false);
-            actions.setBorder(BorderFactory.createEmptyBorder(9, 0, 0, 0));
             JButton view = LauncherStyle.button("View", false, () -> view(project));
             view.getAccessibleContext().setAccessibleName("View " + project.title());
+            view.setFont(Glass.body(true, 13));
+            view.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
+            view.setPreferredSize(new Dimension(84, 38));
             actions.add(view);
             actions.add(plus);
-            row.add(actions, BorderLayout.EAST);
+            JPanel actionHolder = new JPanel(new GridBagLayout());
+            actionHolder.setOpaque(false);
+            actionHolder.add(actions);
+            row.add(actionHolder, BorderLayout.EAST);
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
             results.add(row);
-            results.add(Box.createVerticalStrut(6));
+            results.add(Box.createVerticalStrut(8));
+        }
+        if (projects.isEmpty()) {
+            results.add(stateCard("No matches for this instance.",
+                    "Try other search words or another content type.", false));
         }
         results.add(Box.createVerticalGlue());
         results.revalidate();
         results.repaint();
+    }
+
+    /** One full-width line in a vertical box: stretches so long text ends with an ellipsis instead of overflowing. */
+    private static void line(JPanel box, JComponent component) {
+        component.setAlignmentX(LEFT_ALIGNMENT);
+        component.setMaximumSize(new Dimension(Integer.MAX_VALUE, component.getPreferredSize().height));
+        component.setMinimumSize(new Dimension(0, component.getPreferredSize().height));
+        box.add(component);
+    }
+
+    /** A glass card for the loading, empty and error states of the results list. */
+    private JPanel stateCard(String title, String body, boolean loading) {
+        JPanel card = LauncherStyle.panel(new BorderLayout(14, 0), 0, 22);
+        card.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        JComponent mark = new JComponent() {
+            private final Timer spin = loading ? new Timer(40, event -> repaint()) : null;
+            @Override public void addNotify() { super.addNotify(); if (spin != null) spin.start(); }
+            @Override public void removeNotify() { if (spin != null) spin.stop(); super.removeNotify(); }
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                int s = 44;
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0x66A78BFA), s, s, Glass.c(0x407C3AED)));
+                g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, s, s, 28, 28));
+                g.setColor(Glass.c(0x4DFFFFFF));
+                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, s - 1, s - 1, 27, 27));
+                g.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.setColor(Glass.c(Glass.INK));
+                if (loading) {
+                    int start = (int) (System.currentTimeMillis() / 4 % 360);
+                    g.drawArc(13, 13, 18, 18, -start, 270);
+                } else {
+                    g.drawOval(13, 12, 14, 14);
+                    g.drawLine(25, 24, 31, 30);
+                }
+                g.dispose();
+            }
+        };
+        mark.setPreferredSize(new Dimension(44, 44));
+        JPanel markHolder = new JPanel(new GridBagLayout());
+        markHolder.setOpaque(false);
+        markHolder.add(mark);
+        card.add(markHolder, BorderLayout.WEST);
+        JPanel text = new JPanel();
+        text.setOpaque(false);
+        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        JLabel heading = plain(title);
+        heading.setFont(Glass.head(false, 15));
+        heading.setForeground(Glass.c(Glass.INK));
+        heading.setToolTipText(title);
+        line(text, heading);
+        text.add(Box.createVerticalStrut(6));
+        JLabel detail = plain(body);
+        detail.setFont(Glass.body(false, 13));
+        detail.setForeground(Glass.c(Glass.SUB));
+        detail.setToolTipText(body);
+        line(text, detail);
+        card.add(text, BorderLayout.CENTER);
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
+        return card;
     }
 
     private void view(Project project) {
@@ -682,26 +811,48 @@ final class ExplorePanel extends JPanel {
             button.setText(present ? "✓ Installed" : "Install");
             button.setEnabled(!busy && !present);
         });
+        if (!busy && loadingCard != null && loadingCard.getParent() == results) {
+            // The search failed: show the reason in the same card style instead of an endless "Searching".
+            results.removeAll();
+            results.add(stateCard("Could not load results", status.getText().isBlank()
+                    ? "Check your connection and try again." : status.getText(), false));
+            results.add(Box.createVerticalGlue());
+            results.revalidate();
+            results.repaint();
+            loadingCard = null;
+        }
         paging.removeAll();
         int pages = (total + PAGE_SIZE - 1) / PAGE_SIZE;
         if (pages > 1) {
-            if (page > 0) paging.add(LauncherStyle.button("Previous", false, () -> search(page - 1, appliedQuery)));
+            if (page > 0) paging.add(pageButton("Previous", false, () -> search(page - 1, appliedQuery)));
             int start = Math.max(0, Math.min(page - 2, pages - 5));
             for (int index = start; index < Math.min(start + 5, pages); index++) {
                 int destination = index;
-                JButton number = LauncherStyle.button(String.valueOf(index + 1), index == page,
+                JButton number = pageButton(String.valueOf(index + 1), index == page,
                         () -> search(destination, appliedQuery));
                 number.setEnabled(!busy && index != page);
                 paging.add(number);
             }
             if (start + 5 < pages) {
-                paging.add(new JLabel("…"));
-                paging.add(LauncherStyle.button(String.valueOf(pages), false, () -> search(pages - 1, appliedQuery)));
+                JLabel more = new JLabel("…");
+                more.setFont(Glass.body(true, 12));
+                more.setForeground(Glass.c(Glass.SUB));
+                more.setPreferredSize(new Dimension(18, 34));
+                more.setHorizontalAlignment(SwingConstants.CENTER);
+                paging.add(more);
+                paging.add(pageButton(String.valueOf(pages), false, () -> search(pages - 1, appliedQuery)));
             }
-            if (page + 1 < pages) paging.add(LauncherStyle.button("Next", false, () -> search(page + 1, appliedQuery)));
+            if (page + 1 < pages) paging.add(pageButton("Next", false, () -> search(page + 1, appliedQuery)));
         }
         paging.revalidate();
         paging.repaint();
+    }
+
+    private JButton pageButton(String text, boolean current, Runnable action) {
+        JButton button = new Pill(text, current ? Pill.PAGE_CURRENT : Pill.PAGE, action);
+        int width = button.getFontMetrics(button.getFont()).stringWidth(text) + 28;
+        button.setPreferredSize(new Dimension(Math.max(34, width), 34));
+        return button;
     }
 
     private static final class ResultsList extends JPanel implements Scrollable {
@@ -739,5 +890,279 @@ final class ExplorePanel extends JPanel {
                 }
             }
         }.execute();
+    }
+
+    // ------------------------------------------------------------------ purple glass pieces (look only)
+
+    /** The landscape header: the valley photo (true colours) in a 28px glass card with the design's dark fade. */
+    private static final class Banner extends JPanel {
+        private java.awt.image.BufferedImage photo;
+        private int photoW, photoH;
+
+        Banner() {
+            super(new BorderLayout(0, 0));
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(26, 24, 20, 24));
+            setPreferredSize(new Dimension(600, 190));
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            Graphics2D g = Glass.aa(graphics);
+            var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, 56, 56);
+            Shape old = g.getClip();
+            g.clip(shape);
+            if (photo == null || photoW != w || photoH != h) {
+                photoW = w;
+                photoH = h;
+                photo = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D p = photo.createGraphics();
+                p.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                Icon landscape = LaunchBanner.thumbnail(w + 28, h + 28, 1);
+                if (landscape != null) landscape.paintIcon(this, p, -14, -14);
+                else { p.setColor(Glass.raw(0xFF28125A)); p.fillRect(0, 0, w, h); }
+                p.dispose();
+            }
+            g.drawImage(photo, 0, 0, null);
+            g.setPaint(new LinearGradientPaint(0, 0, w, 0, new float[]{0f, .7f, 1f},
+                    new Color[]{Glass.c(0xE6160934), Glass.c(0x59160934), Glass.c(0x1A160934)}));
+            g.fillRect(0, 0, w, h);
+            g.setClip(old);
+            g.setColor(Glass.c(0x33FFFFFF));
+            g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 55, 55));
+            g.clip(shape);
+            g.setColor(Glass.c(0x59FFFFFF));
+            g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, 1.5f, w - 1, h - 2, 55, 55));
+            g.dispose();
+        }
+    }
+
+    /** The search input (.inp): dark glass field, magnifier, and a "Search mods" style hint while empty. */
+    private static final class SearchField extends JTextField {
+        private java.util.function.Supplier<String> hint = () -> "Search";
+
+        SearchField() {
+            setOpaque(false);
+            setFont(Glass.body(false, 13));
+            setForeground(Glass.c(Glass.INK));
+            setCaretColor(Glass.c(Glass.INK));
+            setSelectionColor(Glass.c(0xFF6D28D9));
+            setSelectedTextColor(Glass.c(Glass.INK));
+            setBorder(BorderFactory.createEmptyBorder(0, 40, 0, 14));
+            setPreferredSize(new Dimension(160, 44));
+            addFocusListener(new java.awt.event.FocusAdapter() {
+                @Override public void focusGained(java.awt.event.FocusEvent event) { repaint(); }
+                @Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
+            });
+        }
+
+        void hint(java.util.function.Supplier<String> hint) { this.hint = hint; }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            int w = getWidth(), h = getHeight();
+            Glass.input(g, 0, 0, w, h, 12, isFocusOwner());
+            g.setColor(Glass.c(Glass.MUTED));
+            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int cy = h / 2;
+            g.drawOval(15, cy - 7, 11, 11);
+            g.drawLine(24, cy + 2, 28, cy + 6);
+            if (getText().isEmpty()) {
+                g.setFont(getFont());
+                FontMetrics metrics = g.getFontMetrics();
+                String text = fit(hint.get(), metrics, w - 54);
+                g.drawString(text, 40, (h - metrics.getHeight()) / 2 + metrics.getAscent());
+            }
+            g.dispose();
+            super.paintComponent(graphics);
+        }
+    }
+
+    /** The Landscape / Compact switch drawn as the design's chip (glows a little when hovered). */
+    private static final class ChipToggle extends JToggleButton {
+        ChipToggle(String text, boolean selected) {
+            super(text, selected);
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setRolloverEnabled(true);
+            setFont(Glass.body(true, 11));
+            setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        @Override public Dimension getPreferredSize() {
+            FontMetrics metrics = getFontMetrics(getFont());
+            return new Dimension(metrics.stringWidth(getText()) + 20, metrics.getHeight() + 8);
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            int w = getWidth(), h = getHeight();
+            Glass.chip(g, 0, 0, w, h);
+            if (getModel().isRollover()) Glass.hover(g, 0, 0, w, h, 8, 1);
+            if (isFocusOwner()) {
+                g.setColor(Glass.c(0xCCC4B5FD));
+                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 15, 15));
+            }
+            centred(g, getText(), getFont(), Glass.c(Glass.INK), w, h);
+            g.dispose();
+        }
+    }
+
+    /** A result row (.glass, 18px corners) that brightens a little under the mouse. */
+    private static final class ResultCard extends JPanel {
+        private boolean hover;
+
+        ResultCard() {
+            super(new BorderLayout(14, 0));
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+            var watch = new java.awt.event.MouseAdapter() {
+                @Override public void mouseEntered(java.awt.event.MouseEvent event) { set(true); }
+                @Override public void mouseExited(java.awt.event.MouseEvent event) { set(getMousePosition(true) != null); }
+            };
+            addMouseListener(watch);
+            addContainerListener(new java.awt.event.ContainerAdapter() {
+                @Override public void componentAdded(java.awt.event.ContainerEvent event) { listen(event.getChild(), watch); }
+            });
+        }
+
+        private static void listen(Component component, java.awt.event.MouseListener watch) {
+            component.addMouseListener(watch);
+            if (component instanceof Container container) for (Component child : container.getComponents()) listen(child, watch);
+        }
+
+        private void set(boolean value) {
+            if (hover == value) return;
+            hover = value;
+            repaint();
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            Glass.glass(g, 0, 0, getWidth(), getHeight(), 18, false, false);
+            if (hover) Glass.hover(g, 0, 0, getWidth(), getHeight(), 18, .6f);
+            g.dispose();
+        }
+    }
+
+    /** A project icon in a rounded tile (the picture keeps its real colours). */
+    static final class IconTile extends JComponent {
+        private final String url;
+        private final int size;
+
+        IconTile(String url, int size) {
+            this.url = url;
+            this.size = size;
+            setPreferredSize(new Dimension(size, size));
+            setMinimumSize(getPreferredSize());
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            float r = size * 14f / 52f;
+            var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, size, size, r * 2, r * 2);
+            g.setColor(Glass.c(0x261A0B3D));
+            g.fill(shape);
+            Icon icon = ContentIcons.remote(url, this);
+            if (icon != null) {
+                Graphics2D p = (Graphics2D) g.create();
+                p.clip(shape);
+                double scale = (double) size / Math.max(1, icon.getIconWidth());
+                p.scale(scale, scale);
+                icon.paintIcon(this, p, 0, 0);
+                p.dispose();
+            }
+            g.setColor(Glass.c(0x4DFFFFFF));
+            g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, size - 1, size - 1, r * 2 - 1, r * 2 - 1));
+            g.dispose();
+        }
+    }
+
+    /**
+     * Install and page buttons. INSTALL: the primary gradient while it can be pressed, a faded glass button once the
+     * project is installed (or while busy). PAGE: the design's dark .fl chip; PAGE_CURRENT: the primary face.
+     */
+    static final class Pill extends JButton {
+        static final int INSTALL = 0, PAGE = 1, PAGE_CURRENT = 2;
+        private final int kind;
+        private float hover;
+        private final Timer fade = new Timer(16, event -> {
+            float target = getModel().isRollover() && isEnabled() ? 1f : 0f;
+            hover += (target - hover) * .35f;
+            if (Math.abs(target - hover) < .02f) { hover = target; ((Timer) event.getSource()).stop(); }
+            repaint();
+        });
+
+        Pill(String text, int kind, Runnable action) {
+            super(text);
+            this.kind = kind;
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setRolloverEnabled(true);
+            setFont(Glass.body(true, kind == INSTALL ? 13 : 12));
+            setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            getModel().addChangeListener(event -> { if (isShowing()) fade.start(); });
+            addActionListener(event -> action.run());
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            int w = getWidth(), h = getHeight();
+            float r = kind == INSTALL ? Math.min(14, h / 2f) : 12;
+            if (getModel().isPressed()) {
+                g.translate(w * .015, h * .015);
+                g.scale(.97, .97);
+            }
+            Color text = Glass.c(Glass.INK);
+            if (kind == PAGE_CURRENT || (kind == INSTALL && isEnabled())) {
+                Glass.primary(g, 0, 0, w, h, r, hover, true);
+            } else if (kind == INSTALL) {
+                Composite old = g.getComposite();
+                g.setComposite(AlphaComposite.SrcOver.derive(.6f));
+                Glass.glass(g, 0, 0, w, h, r, false, false);
+                g.setComposite(old);
+                text = Glass.c(getText().startsWith("✓") ? Glass.TEXT : Glass.SUB);
+            } else {
+                var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, r * 2, r * 2);
+                g.setColor(Glass.c(0x991A0B3D));
+                g.fill(shape);
+                g.setColor(Glass.c(0x33FFFFFF));
+                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
+                Glass.hover(g, 0, 0, w, h, r, hover);
+                if (!isEnabled()) text = Glass.c(Glass.MUTED);
+            }
+            if (isFocusOwner()) {
+                g.setColor(Glass.c(0xCCC4B5FD));
+                g.draw(new java.awt.geom.RoundRectangle2D.Float(1.5f, 1.5f, w - 3, h - 3, r * 2 - 3, r * 2 - 3));
+            }
+            centred(g, getText(), getFont(), text, w, h);
+            g.dispose();
+        }
+    }
+
+    /** Draws {@code text} centred, shortened with an ellipsis when it does not fit. */
+    static void centred(Graphics2D g, String text, Font font, Color colour, int w, int h) {
+        g.setFont(font);
+        g.setColor(colour);
+        FontMetrics metrics = g.getFontMetrics();
+        String shown = fit(text, metrics, w - 12);
+        g.drawString(shown, (w - metrics.stringWidth(shown)) / 2, (h - metrics.getHeight()) / 2 + metrics.getAscent());
+    }
+
+    static String fit(String text, FontMetrics metrics, int width) {
+        if (text == null) return "";
+        if (metrics.stringWidth(text) <= width) return text;
+        String dots = "…";
+        int end = text.length();
+        while (end > 0 && metrics.stringWidth(text.substring(0, end) + dots) > width) end--;
+        return end == 0 ? "" : text.substring(0, end).stripTrailing() + dots;
     }
 }

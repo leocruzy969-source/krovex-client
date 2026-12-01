@@ -1,7 +1,10 @@
 package com.krovex.launcher.ui.screens;
 
+import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import java.awt.*;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.RoundRectangle2D;
 import java.util.function.IntConsumer;
 import javax.swing.*;
 import javax.swing.table.TableCellEditor;
@@ -54,28 +57,45 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
 
     private JButton makeButton(JTable table, boolean enabled, double position) {
         JButton button = new JButton(new Icon() {
-            public int getIconWidth() { return 44; }
-            public int getIconHeight() { return 24; }
+            public int getIconWidth() { return trash ? 40 : 66; }
+            public int getIconHeight() { return 40; }
             public void paintIcon(Component component, Graphics graphics, int x, int y) {
-                Graphics2D g = (Graphics2D) graphics.create();
+                Graphics2D g = Glass.aa(graphics);
                 g.translate(x, y);
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 double thumb = ((Number) ((JButton) component).getClientProperty("switch.position")).doubleValue();
                 if (trash) {
-                    g.setColor(new Color(239, 150, 158));
-                    g.setStroke(new BasicStroke(1.7f));
-                    g.drawLine(13, 6, 31, 6);
-                    g.drawLine(19, 3, 25, 3);
-                    g.drawRoundRect(16, 8, 12, 12, 3, 3);
-                    g.drawLine(20, 11, 20, 17);
-                    g.drawLine(24, 11, 24, 17);
+                    // the design's red trash glyph
+                    g.setColor(Glass.c(0xFFFF9BB0));
+                    g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.drawLine(11, 13, 29, 13);
+                    g.drawLine(17, 10, 23, 10);
+                    g.draw(new RoundRectangle2D.Float(13.5f, 15, 13, 14, 4, 4));
+                    g.drawLine(18, 19, 18, 25);
+                    g.drawLine(22, 19, 22, 25);
                 } else {
-                    Color on = LauncherStyle.ACCENT;
-                    g.setColor(new Color(blend(94, on.getRed(), thumb), blend(101, on.getGreen(), thumb),
-                            blend(113, on.getBlue(), thumb)));
-                    g.fillRoundRect(3, 3, 38, 18, 18, 18);
-                    g.setColor(new Color(242, 247, 250));
-                    g.fillOval(6 + (int) Math.round(17 * thumb), 5, 14, 14);
+                    // the design's .tk switch: 56x30 track, accent gradient + glow when on, white knob
+                    float tx = 5, ty = 5, tw = 56, th = 30, p = (float) thumb;
+                    if (p > .01f) {
+                        Glass.shadow(g, tx, ty, tw, th, th / 2, 0, 12,
+                                Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(200 * p) << 24);
+                    }
+                    RoundRectangle2D track = new RoundRectangle2D.Float(tx, ty, tw, th, th, th);
+                    g.setColor(Glass.c(0x8C1A0B3D));
+                    g.fill(track);
+                    if (p > .01f) {
+                        Composite old = g.getComposite();
+                        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1f, p)));
+                        g.setPaint(new GradientPaint(tx, ty, Glass.c(0xFFC4B5FD), tx + tw, ty + th, Glass.c(0xFF7C3AED)));
+                        g.fill(track);
+                        g.setComposite(old);
+                    }
+                    g.setColor(Glass.c(0x59FFFFFF));
+                    g.draw(new RoundRectangle2D.Float(tx + .5f, ty + .5f, tw - 1, th - 1, th - 1, th - 1));
+                    float knob = 22, kx = tx + 4 + (tw - knob - 8) * p, ky = ty + 4;
+                    g.setColor(Glass.c(0x800A021E));
+                    g.fill(new Ellipse2D.Float(kx, ky + 1.5f, knob, knob));
+                    g.setColor(Color.WHITE);
+                    g.fill(new Ellipse2D.Float(kx, ky, knob, knob));
                 }
                 g.dispose();
             }
@@ -120,10 +140,6 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
             action.accept(modelRow);
         });
         return control;
-    }
-
-    private static int blend(int from, int to, double amount) {
-        return (int) Math.round(from + (to - from) * amount);
     }
 
     @Override public Object getCellEditorValue() { return null; }

@@ -171,27 +171,46 @@ public final class ExplorerDoneBar {
         bar.setAlwaysOnTop(true);
         bar.setFocusableWindowState(false);
         JPanel content = new JPanel(new BorderLayout(14, 0)) {
+            /** Dark glass (the launcher's popup look): purple gradient, light hairline on top, a thin accent line under it. */
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(new Color(32, 32, 32));
-                graphics.fillRect(0, 0, getWidth(), getHeight());
-                graphics.setColor(new Color(60, 60, 60));
-                graphics.fillRect(0, 0, getWidth(), 1);
+                Graphics2D g = Glass.aa(graphics);
+                int w = getWidth(), h = getHeight();
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0xFF28125A), w * .35f, h, Glass.c(0xFF160934)));
+                g.fillRect(0, 0, w, h);
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0x1FFFFFFF), 0, h, Glass.c(0x05FFFFFF)));
+                g.fillRect(0, 0, w, h);
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0x00C4B5FD), w / 2f, 0, Glass.c(0xCCC4B5FD), true));
+                g.fillRect(0, 0, w, 2);
+                g.setColor(Glass.c(0x33FFFFFF));
+                g.fillRect(0, 2, w, 1);
+                g.dispose();
             }
         };
-        content.setOpaque(false);
-        content.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 12));
+        content.setOpaque(true);
+        content.setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 10));
         pathLabel = new JLabel();
         pathLabel.putClientProperty("html.disable", true);
-        pathLabel.setForeground(new Color(235, 235, 235));
-        pathLabel.setFont(pathLabel.getFont().deriveFont(Font.BOLD, 14f));
+        pathLabel.setForeground(Glass.ink());
+        pathLabel.setFont(Glass.body(true, 14));
+        pathLabel.setIcon(MockupChrome.icon("brand", 20));
+        pathLabel.setIconTextGap(10);
+        pathLabel.setMinimumSize(new Dimension(0, 0));
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.setOpaque(false);
         JButton cancel = LauncherStyle.button("Cancel", false, () -> { finish(); listener.cancelled(); });
         JButton done = LauncherStyle.button("Done", true, this::done);
+        for (JButton button : new JButton[] {cancel, done}) {
+            button.setFont(Glass.body(true, 13));
+            button.setBorder(BorderFactory.createEmptyBorder(0, 18, 0, 18));
+            button.setPreferredSize(new Dimension(Math.max(button == done ? 96 : 86, button.getPreferredSize().width), BAR_HEIGHT - 14));
+        }
         buttons.add(cancel);
         buttons.add(done);
+        JPanel buttonsHolder = new JPanel(new GridBagLayout());      // centres the buttons vertically in the bar
+        buttonsHolder.setOpaque(false);
+        buttonsHolder.add(buttons);
         content.add(pathLabel);
-        content.add(buttons, BorderLayout.EAST);
+        content.add(buttonsHolder, BorderLayout.EAST);
         bar.setContentPane(content);
         bar.setSize(600, BAR_HEIGHT);
         bar.setVisible(false);

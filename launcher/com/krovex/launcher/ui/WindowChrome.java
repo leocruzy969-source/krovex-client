@@ -9,10 +9,13 @@ final class WindowChrome {
     private static final int EDGE = 6;
     private WindowChrome() {}
 
-    static JComponent install(JFrame frame) {
+    static JComponent install(JFrame frame) { return install(frame, null); }
+
+    /** Same, with {@code extra} (e.g. the Accounts button) shown left of the window buttons. */
+    static JComponent install(JFrame frame, JComponent extra) {
         frame.setUndecorated(true);
         frame.getRootPane().setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(38, 40, 48)),
+                BorderFactory.createLineBorder(Glass.c(0xFF2A1658)),
                 BorderFactory.createEmptyBorder(EDGE - 1, EDGE - 1, EDGE - 1, EDGE - 1)));
         frame.getRootPane().setBackground(LauncherStyle.BASE);
         frame.getRootPane().addPropertyChangeListener(event -> { });
@@ -20,20 +23,28 @@ final class WindowChrome {
         installResize(frame);
 
         JPanel bar = new JPanel(new BorderLayout());
-        bar.setBackground(new Color(13, 14, 17));
+        bar.setOpaque(false);                       // the window backdrop shows through, like the designs
         bar.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
         JLabel title = new JLabel("Krovex Client", MockupChrome.icon("brand", 16), SwingConstants.LEFT);
         title.setIconTextGap(8);
-        title.setForeground(LauncherStyle.MUTED);
-        title.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        title.setForeground(Glass.text());
+        title.setFont(Glass.body(true, 13));
         bar.add(title, BorderLayout.WEST);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         buttons.setOpaque(false);
+        if (extra != null) {
+            JPanel holder = new JPanel(new GridBagLayout());
+            holder.setOpaque(false);
+            holder.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 10));
+            holder.add(extra);
+            holder.setPreferredSize(new Dimension(extra.getPreferredSize().width + 10, 40));
+            buttons.add(holder);
+        }
         buttons.add(control("min", frame, () -> frame.setState(Frame.ICONIFIED)));
         buttons.add(control("max", frame, () -> toggle(frame)));
         buttons.add(control("close", frame, () -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING))));
         bar.add(buttons, BorderLayout.EAST);
-        bar.setPreferredSize(new Dimension(10, 34));
+        bar.setPreferredSize(new Dimension(10, 40));
 
         MouseAdapter drag = new MouseAdapter() {
             private Point origin;
@@ -100,11 +111,11 @@ final class WindowChrome {
                 boolean close = kind.equals("close");
                 float t = hover[0] == null ? 0 : hover[0].amount();
                 if (t > 0.01f) {
-                    Color fill = close ? new Color(196, 52, 66) : new Color(38, 40, 48);
+                    Color fill = close ? new Color(196, 52, 66) : Glass.c(0xFF2E1868);
                     g.setColor(new Color(fill.getRed(), fill.getGreen(), fill.getBlue(), Math.round(255 * t)));
                     g.fillRect(0, 0, getWidth(), getHeight());
                 }
-                g.setColor(close ? LauncherControls.blend(new Color(232, 96, 104), LauncherStyle.INK, t) : LauncherStyle.INK);
+                g.setColor(close ? LauncherControls.blend(Glass.c(Glass.DANGER), Color.WHITE, t) : Glass.text());
                 g.setStroke(new BasicStroke(1.3f));
                 int cx = getWidth() / 2, cy = getHeight() / 2;
                 switch (kind) {
@@ -121,7 +132,7 @@ final class WindowChrome {
             }
         };
         hover[0] = new Hover(button);
-        button.setPreferredSize(new Dimension(46, 34));
+        button.setPreferredSize(new Dimension(46, 40));
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
         button.setFocusPainted(false);

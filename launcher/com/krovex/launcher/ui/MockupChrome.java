@@ -41,6 +41,19 @@ public final class MockupChrome {
                         g.drawRect(13, 18, 6, 10);
                     }
                     case "plus" -> { g.drawLine(16, 5, 16, 27); g.drawLine(5, 16, 27, 16); }
+                    case "gear" -> {
+                        g.drawOval(11, 11, 10, 10);
+                        for (int i = 0; i < 8; i++) {
+                            double t = i * Math.PI / 4;
+                            g.drawLine((int) Math.round(16 + Math.cos(t) * 9), (int) Math.round(16 + Math.sin(t) * 9),
+                                    (int) Math.round(16 + Math.cos(t) * 13), (int) Math.round(16 + Math.sin(t) * 13));
+                        }
+                        g.drawOval(6, 6, 20, 20);
+                    }
+                    case "play" -> g.fillPolygon(new int[]{9, 9, 26}, new int[]{5, 27, 16}, 3);
+                    case "search" -> { g.drawOval(5, 5, 16, 16); g.drawLine(19, 19, 27, 27); }
+                    case "folder" -> g.drawPolygon(new int[]{4, 13, 16, 28, 28, 4}, new int[]{7, 7, 11, 11, 26, 26}, 6);
+                    case "chevron" -> g.drawPolyline(new int[]{9, 16, 23}, new int[]{12, 20, 12}, 3);
                     case "gamepad" -> {
                         g.drawRoundRect(3, 8, 26, 15, 12, 12);
                         g.drawLine(11, 12, 11, 19);
@@ -65,7 +78,8 @@ public final class MockupChrome {
         boolean visible = prior.isVisible();
         JPanel shade = new JPanel() {
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(new Color(3, 4, 6, 158));
+                Color bg = Glass.c(0xFF0A021E);
+                graphics.setColor(new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 170));
                 graphics.fillRect(0, 0, getWidth(), getHeight());
             }
         };

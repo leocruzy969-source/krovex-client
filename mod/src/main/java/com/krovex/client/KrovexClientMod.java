@@ -180,6 +180,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.stats.KxStats.tick(client);
         com.krovex.client.gui.kx.KxPerfTest.tick(client);
         com.krovex.client.visuals.SmallHeldItems.tick(client);
+        com.krovex.client.features.DiscordPresence.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();
         if (musicPreferences.enabled() && spotifyAuthFlow.isConnected()) {

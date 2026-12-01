@@ -2,6 +2,7 @@ package com.krovex.launcher.ui.components;
 
 import com.krovex.launcher.auth.AccountManager;
 import com.krovex.launcher.model.MicrosoftAccount;
+import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.screens.SignInDialog;
 import com.krovex.theme.KrovexTheme;
@@ -18,18 +19,19 @@ public final class AccountSidebarPanel extends JPanel {
         this.theme = theme;
         this.accounts = accounts;
         this.changed = changed;
-        setBackground(LauncherStyle.BASE);
-        setBorder(BorderFactory.createEmptyBorder(10, 8, 10, 14));
+        setOpaque(false);
+        setBorder(BorderFactory.createEmptyBorder(8, 8, 10, 16));
         setPreferredSize(new Dimension(294, 0));
         rebuild();
     }
 
     public void rebuild() {
         removeAll();
-        JPanel card = LauncherStyle.card(new BorderLayout(), 14);
+        // the design's accounts panel: dark glass, radius 24
+        JPanel card = LauncherStyle.panel(new BorderLayout(), 16, 24);
         JLabel heading = new JLabel("Playing as");
-        heading.setForeground(LauncherStyle.MUTED);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, 18f));
+        heading.setForeground(Glass.sub());
+        heading.setFont(Glass.body(true, 14));
         JPanel items = new JPanel();
         items.setOpaque(false);
         items.setLayout(new BoxLayout(items, BoxLayout.Y_AXIS));
@@ -42,18 +44,18 @@ public final class AccountSidebarPanel extends JPanel {
         var select = LauncherStyle.button("", false, () -> {});
         select.getAccessibleContext().setAccessibleName(username + ", " + state + ", choose account");
         select.setLayout(new BorderLayout(12, 0));
-        select.setBorder(BorderFactory.createCompoundBorder(LauncherStyle.outline(19),
-                BorderFactory.createEmptyBorder(9, 13, 9, 13)));
+        select.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         if (active != null && !active.isOffline()) AccountAvatar.load(active, select);
         JPanel text = new JPanel(new GridLayout(2, 1));
         text.setOpaque(false);
         JLabel name = new JLabel(username);
         name.putClientProperty("html.disable", true);
-        name.setFont(name.getFont().deriveFont(Font.BOLD, 19f));
-        name.setForeground(LauncherStyle.INK);
+        name.setFont(Glass.body(true, 15));
+        name.setForeground(Glass.ink());
         text.add(name);
         JLabel subtitle = new JLabel("●  " + state);
-        subtitle.setForeground(LauncherStyle.MUTED);
+        subtitle.setForeground(Glass.sub());
+        subtitle.setFont(Glass.body(false, 12));
         text.add(subtitle);
         select.add(text, BorderLayout.CENTER);
         if (active != null) {
@@ -91,7 +93,7 @@ public final class AccountSidebarPanel extends JPanel {
         items.add(Box.createVerticalStrut(12));
         var add = LauncherStyle.button("+  Add account", true, this::signIn);
         add.setAlignmentX(LEFT_ALIGNMENT);
-        add.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        add.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
         items.add(add);
         add(card, BorderLayout.NORTH);
         revalidate();
@@ -106,7 +108,7 @@ public final class AccountSidebarPanel extends JPanel {
         var focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         JPanel overlay = new JPanel(new GridBagLayout()) {
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(new Color(0, 0, 0, 155));
+                graphics.setColor(Glass.c(0x9C0A021E));
                 graphics.fillRect(0, 0, getWidth(), getHeight());
             }
         };
@@ -118,8 +120,8 @@ public final class AccountSidebarPanel extends JPanel {
             previous.setVisible(wasVisible);
             if (focus != null) focus.requestFocusInWindow();
         };
-        JPanel card = LauncherStyle.card(new BorderLayout(0, 16), 20);
-        card.add(new JLabel("Are you sure you would like to remove your account?"), BorderLayout.CENTER);
+        JPanel card = LauncherStyle.panel(new BorderLayout(0, 16), 22, 24);
+        card.add(LauncherStyle.text("Are you sure you would like to remove your account?", 14, true, Glass.ink()), BorderLayout.CENTER);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         controls.setOpaque(false);
         var cancel = LauncherStyle.button("Cancel", false, close);
@@ -146,5 +148,10 @@ public final class AccountSidebarPanel extends JPanel {
             rebuild();
             changed.run();
         }).setVisible(true);
+    }
+
+    /** Puts the account's real skin face on {@code target} (a BorderLayout component) when it can be loaded. */
+    public static void loadFace(com.krovex.launcher.model.MicrosoftAccount account, javax.swing.JButton target) {
+        AccountAvatar.load(account, target);
     }
 }

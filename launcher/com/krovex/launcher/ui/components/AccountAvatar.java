@@ -73,7 +73,7 @@ final class AccountAvatar {
             public int getIconHeight() { return 15; }
             public void paintIcon(Component component, Graphics graphics, int x, int y) {
                 var g = (Graphics2D) graphics.create();
-                g.setColor(new Color(248, 102, 111));
+                g.setColor(com.krovex.launcher.ui.Glass.c(com.krovex.launcher.ui.Glass.DANGER));
                 g.setStroke(new BasicStroke(2, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.drawLine(x + 3, y + 3, x + 11, y + 11);
                 g.drawLine(x + 11, y + 3, x + 3, y + 11);

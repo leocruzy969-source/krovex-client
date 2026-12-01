@@ -31,6 +31,11 @@ public final class LaunchBanner extends JPanel {
     }
 
     public static Icon thumbnail(int width, int height, int variant) {
+        return thumbnail(width, height, variant, 14);
+    }
+
+    /** The landscape cut as a rounded thumbnail with the design's soft drop shadow and light rim. */
+    public static Icon thumbnail(int width, int height, int variant, int radius) {
         if (LANDSCAPE == null) return null;
         return new Icon() {
             public int getIconWidth() { return width; }
@@ -38,8 +43,14 @@ public final class LaunchBanner extends JPanel {
             public void paintIcon(Component component, Graphics graphics, int x, int y) {
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.translate(x, y);
-                g.clip(new java.awt.geom.RoundRectangle2D.Float(0, 0, width, height, 14, 14));
-                paintLandscape(g, width, height, 0.4 + Math.floorMod(variant, 5) * 0.13);
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, width, height, radius, radius);
+                Graphics2D image = (Graphics2D) g.create();
+                image.clip(shape);
+                paintLandscape(image, width, height, 0.4 + Math.floorMod(variant, 5) * 0.13);
+                image.dispose();
+                g.setColor(new Color(255, 255, 255, 64));
+                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, width - 1, height - 1, radius, radius));
                 g.dispose();
             }
         };
@@ -47,7 +58,7 @@ public final class LaunchBanner extends JPanel {
 
     private static void paintLandscape(Graphics2D g, int w, int h, double position) {
         if (LANDSCAPE == null) {
-            g.setPaint(new GradientPaint(0, 0, new Color(28, 32, 23), w, h, LauncherStyle.EDGE));
+            g.setPaint(new GradientPaint(0, 0, Glass.c(0xFF2A1260), w, h, Glass.c(0xFF160934)));
             g.fillRect(0, 0, w, h);
             return;
         }
@@ -62,7 +73,8 @@ public final class LaunchBanner extends JPanel {
         Graphics2D g = (Graphics2D) graphics.create();
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) { g.dispose(); return; }
-        g.clip(new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, 20, 20));
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.clip(new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, 30, 30));
         double scaleX = g.getTransform().getScaleX();
         double scaleY = g.getTransform().getScaleY();
         if (backdrop == null || cachedWidth != w || cachedHeight != h
@@ -76,12 +88,19 @@ public final class LaunchBanner extends JPanel {
             Graphics2D image = backdrop.createGraphics();
             image.scale(scaleX, scaleY);
             paintLandscape(image, w, h, .62);
-            image.setPaint(new GradientPaint(0, 0, new Color(8, 10, 12, (int) (255 * shade)),
-                    w * .80f, 0, new Color(8, 10, 12, 25)));
+            // the design's left veil: rgba(22,9,52,.88) -> .55 at 38% -> 0 at 70% (UI colour, follows the theme;
+            // the photo itself is never recoloured)
+            int veil = Glass.themed(0xFF160934) & 0xFFFFFF;
+            image.setPaint(new LinearGradientPaint(0, 0, w, 0, new float[]{0f, .38f, .70f, 1f}, new Color[]{
+                    new Color(veil | ((int) (255 * shade) << 24), true), new Color(veil | (140 << 24), true),
+                    new Color(veil, true), new Color(veil, true)}));
             image.fillRect(0, 0, w, h);
             image.dispose();
         }
         g.drawImage(backdrop, 0, 0, w, h, null);
+        g.setClip(null);
+        g.setColor(Glass.c(0x33FFFFFF));
+        g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 30, 30));
         g.dispose();
     }
 }

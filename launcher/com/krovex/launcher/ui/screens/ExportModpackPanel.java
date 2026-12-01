@@ -6,11 +6,13 @@ import com.krovex.launcher.modpack.ContentCategory;
 import com.krovex.launcher.modpack.KrovexPackExporter;
 import com.krovex.launcher.ui.ExplorerDoneBar;
 import com.krovex.launcher.ui.FolderPicker;
+import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.MockupChrome;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.RoundRectangle2D;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -59,50 +61,58 @@ public final class ExportModpackPanel extends JPanel {
     private final Map<ContentCategory, Long> sizes = new EnumMap<>(ContentCategory.class);
     private final Map<ContentCategory, List<Item>> items = new EnumMap<>(ContentCategory.class);
     private final JLabel total = new JLabel(" ");
+    /** The estimated size, in the heading font next to "Estimated size" (empty while a message is shown). */
+    private final JLabel totalValue = new JLabel("");
     private final JButton export;
     private boolean measured;
     private boolean updating;
 
 
     public ExportModpackPanel(Installation installation, Runnable back, Starter starter) {
-        super(new BorderLayout(0, 14));
+        super(new BorderLayout(0, 16));
         this.installation = installation;
         this.starter = starter;
-        setBackground(LauncherStyle.BASE);
-        setBorder(BorderFactory.createEmptyBorder(16, 26, 22, 26));
+        setOpaque(false);                                   // the window's purple backdrop shows through
+        setBorder(BorderFactory.createEmptyBorder(12, 20, 16, 20));
         loadItems();
 
         // header: back button, title, what is being exported
         JPanel header = new JPanel(new BorderLayout(16, 0));
         header.setOpaque(false);
-        JButton backButton = LauncherStyle.button("←  Back", false, back);
+        JButton backButton = LauncherStyle.button("Back", false, back);
+        backButton.setIcon(BACK_ICON);
+        backButton.setIconTextGap(8);
+        backButton.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 16));
+        backButton.setPreferredSize(new Dimension(Math.max(96, backButton.getPreferredSize().width), 40));
         JPanel backHolder = new JPanel(new GridBagLayout());     // keeps the button its own size instead of stretching to the header
         backHolder.setOpaque(false);
         backHolder.add(backButton);
         JPanel titles = new JPanel(new GridLayout(2, 1, 0, 2));
         titles.setOpaque(false);
-        titles.add(text("Export modpack", 28, true));
+        JLabel heading = new JLabel("Export modpack");
+        heading.setFont(Glass.head(false, 26));
+        heading.setForeground(Glass.ink());
+        titles.add(heading);
         String loader = installation.loader().name().charAt(0) + installation.loader().name().substring(1).toLowerCase(java.util.Locale.ROOT);
-        titles.add(text(installation.name() + "  ·  Minecraft " + installation.minecraftVersion() + "  ·  " + loader, 15, false));
+        titles.add(text(installation.name() + "  \u00b7  Minecraft " + installation.minecraftVersion() + "  \u00b7  " + loader, 13, false));
         header.add(backHolder, BorderLayout.WEST);
         header.add(titles);
         add(header, BorderLayout.NORTH);
 
         // what to include
-        JPanel rows = new JPanel();
+        JPanel rows = new RowsPanel();
         rows.setOpaque(false);
         rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
-        rows.add(spacer(2));
-        rows.add(text("What should this pack include?", 18, true, LEFT_ALIGNMENT));
-        rows.add(spacer(3));
-        rows.add(text("Press Export: File Explorer opens, go to the folder for the .mrpack file and press Done at the bottom of it. The Krovex Launcher and the Modrinth App can import it.", 13, false, LEFT_ALIGNMENT));
-        rows.add(spacer(10));
+        rows.add(text("What should this pack include?", 17, true, LEFT_ALIGNMENT));
+        rows.add(spacer(4));
+        rows.add(wrapped("Press Export: File Explorer opens, go to the folder for the .mrpack file and press Done at the bottom of it. The Krovex Launcher and the Modrinth App can import it.", 12.5f));
+        rows.add(spacer(14));
         for (ContentCategory category : ContentCategory.values()) {
             rows.add(row(category));
             rows.add(spacer(8));
         }
-        rows.add(spacer(4));
         rows.add(privacyNote());
+        rows.add(spacer(4));
         JScrollPane scroll = new JScrollPane(rows);
         scroll.setBorder(null);
         scroll.setOpaque(false);
@@ -112,21 +122,38 @@ public final class ExportModpackPanel extends JPanel {
         add(scroll);
 
         // footer: total size, cancel, export
-        total.setForeground(LauncherStyle.INK);
-        total.setFont(total.getFont().deriveFont(Font.BOLD, 15f));
+        total.setForeground(Glass.ink());
+        total.setFont(Glass.body(true, 14));
+        totalValue.setForeground(Glass.ink());
+        totalValue.setFont(Glass.head(false, 14));
         export = LauncherStyle.button("Export", true, this::exportPressed);
-        export.setIcon(MockupChrome.icon("download", 20));
+        export.setIcon(MockupChrome.icon("download", 18));
+        export.setIconTextGap(10);
+        export.setBorder(BorderFactory.createEmptyBorder(0, 20, 0, 20));
+        export.setPreferredSize(new Dimension(Math.max(150, export.getPreferredSize().width), 46));
         JButton cancelButton = LauncherStyle.button("Cancel", false, back);
+        cancelButton.setBorder(BorderFactory.createEmptyBorder(0, 20, 0, 20));
+        cancelButton.setPreferredSize(new Dimension(Math.max(110, cancelButton.getPreferredSize().width), 46));
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         buttons.setOpaque(false);
         buttons.add(cancelButton);
         buttons.add(export);
-        JPanel footer = new JPanel(new BorderLayout());
+        JPanel totals = new JPanel(new BorderLayout(8, 0));
+        totals.setOpaque(false);
+        totals.add(total);
+        totals.add(totalValue, BorderLayout.EAST);
+        JPanel totalsHolder = new JPanel(new BorderLayout());    // the size stays right after the label, a long message gets an ellipsis
+        totalsHolder.setOpaque(false);
+        totalsHolder.add(totals, BorderLayout.WEST);
+        totalsHolder.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) { fitTotals(totals, totalsHolder); }
+        });
+        JPanel footer = new JPanel(new BorderLayout(12, 0));
         footer.setOpaque(false);
         footer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, LauncherStyle.EDGE),
-                BorderFactory.createEmptyBorder(14, 0, 0, 0)));
-        footer.add(total);
+                BorderFactory.createMatteBorder(1, 0, 0, 0, Glass.c(0x26FFFFFF)),
+                BorderFactory.createEmptyBorder(12, 0, 0, 0)));
+        footer.add(totalsHolder);
         footer.add(buttons, BorderLayout.EAST);
         add(footer, BorderLayout.SOUTH);
 
@@ -197,13 +224,19 @@ public final class ExportModpackPanel extends JPanel {
         JPanel card = new CardPanel();
         card.setAlignmentX(LEFT_ALIGNMENT);
 
-        JPanel header = new JPanel(new BorderLayout(14, 0));
+        JPanel header = new JPanel(new BorderLayout(14, 0)) {
+            @Override public Dimension getPreferredSize() { return new Dimension(super.getPreferredSize().width, 46); }
+            @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 46); }
+        };
         header.setOpaque(false);
-        header.add(tile(category), BorderLayout.WEST);
-        JPanel labels = new JPanel(new GridLayout(2, 1, 0, 2));
+        JPanel tileHolder = new JPanel(new GridBagLayout());
+        tileHolder.setOpaque(false);
+        tileHolder.add(tile(category));
+        header.add(tileHolder, BorderLayout.WEST);
+        JPanel labels = new JPanel(new GridLayout(2, 1, 0, 1));
         labels.setOpaque(false);
-        labels.add(text(title(category), 17, true));
-        labels.add(text(description(category), 13, false));
+        labels.add(text(title(category), 15, true));
+        labels.add(text(description(category), 12, false));
         header.add(labels);
 
         ContentSwitch toggle = new ContentSwitch(category.preselected);
@@ -212,7 +245,7 @@ public final class ExportModpackPanel extends JPanel {
             refreshTotal();
         });
         switches.put(category, toggle);
-        JLabel size = text("…", 13, false);
+        JLabel size = text("\u2026", 12.5f, false);
         sizeLabels.put(category, size);
         JPanel east = new JPanel(new GridBagLayout());
         east.setOpaque(false);
@@ -223,7 +256,11 @@ public final class ExportModpackPanel extends JPanel {
             JPanel list = fileList(category);
             list.setVisible(false);
             JButton open = LauncherStyle.button("Choose files", false, () -> { });
-            open.setFont(open.getFont().deriveFont(Font.BOLD, 12f));
+            open.setFont(Glass.body(true, 12.5f));
+            open.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
+            int openWidth = Math.max(130, Math.max(open.getFontMetrics(open.getFont()).stringWidth("Choose files"),
+                    open.getFontMetrics(open.getFont()).stringWidth("Hide files")) + 30);
+            open.setPreferredSize(new Dimension(openWidth, 36));
             open.addActionListener(event -> {
                 list.setVisible(!list.isVisible());
                 open.setText(list.isVisible() ? "Hide files" : "Choose files");
@@ -266,24 +303,29 @@ public final class ExportModpackPanel extends JPanel {
             if (!item.enabledInInstance && !divider) {
                 divider = true;
                 JLabel group = text("Disabled in this instance: exported as disabled, so they stay disabled after importing", 12, true);
+                group.setForeground(Glass.c(Glass.MUTED));
+                group.setToolTipText(group.getText());
                 group.setAlignmentX(LEFT_ALIGNMENT);
-                group.setBorder(BorderFactory.createEmptyBorder(10, 60, 4, 0));
+                group.setBorder(BorderFactory.createEmptyBorder(10, 58, 4, 0));
+                group.setMaximumSize(new Dimension(Integer.MAX_VALUE, group.getPreferredSize().height));
                 list.add(group);
             }
             JPanel line = new JPanel(new BorderLayout(12, 0));
             line.setOpaque(false);
             line.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(255, 255, 255, 14)),
-                    BorderFactory.createEmptyBorder(6, 60, 6, 0)));
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, Glass.c(0x14FFFFFF)),
+                    BorderFactory.createEmptyBorder(6, 58, 6, 0)));
             JPanel names = new JPanel(new GridLayout(2, 1, 0, 1));
             names.setOpaque(false);
-            names.add(text(displayName(item.fileName), 14, true));
-            names.add(text(item.fileName, 12, false));
+            names.add(text(displayName(item.fileName), 13.5f, true));
+            JLabel fileName = text(item.fileName, 12, false);
+            fileName.setToolTipText(item.fileName);
+            names.add(fileName);
             line.add(names);
 
             item.toggle = new ContentSwitch(category.preselected);     // a category that starts off starts with all its files off; disabled files are exported too, as disabled
             item.toggle.addActionListener(event -> { syncCategory(category); refreshTotal(); });
-            item.sizeLabel = text("…", 12, false);
+            item.sizeLabel = text("\u2026", 12, false);
             JPanel right = new JPanel(new GridBagLayout());
             right.setOpaque(false);
             GridBagConstraints at = new GridBagConstraints();
@@ -324,29 +366,42 @@ public final class ExportModpackPanel extends JPanel {
     }
 
     private JComponent privacyNote() {
-        JPanel card = LauncherStyle.card(new BorderLayout(12, 0), 12);
-        card.setAlignmentX(LEFT_ALIGNMENT);
-        JComponent badge = new JComponent() {
+        JPanel card = new JPanel(new BorderLayout(14, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(LauncherStyle.ACCENT);
-                g.fillOval(0, 0, getWidth() - 1, getHeight() - 1);
-                g.setColor(new Color(15, 20, 10));
-                g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.drawPolyline(new int[] {7, 11, 18}, new int[] {13, 17, 8}, 3);
+                Graphics2D g = Glass.aa(graphics);
+                int w = getWidth(), h = getHeight();
+                Glass.glass(g, 0, 0, w, h, 18, false, false);
+                // the design's accent-tinted note: linear-gradient(160deg, rgba(124,58,237,.28), rgba(40,18,90,.5))
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0x477C3AED), w * .35f, h, Glass.c(0x8028125A)));
+                g.fill(new RoundRectangle2D.Float(1, 1, w - 2, h - 2, 34, 34));
                 g.dispose();
             }
         };
-        badge.setPreferredSize(new Dimension(25, 25));
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        JComponent badge = new JComponent() {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                int d = Math.min(getWidth(), getHeight()) - 1;
+                g.setPaint(new GradientPaint(0, 0, Glass.c(Glass.ACCENT_PALE), d * .55f, d, Glass.c(Glass.ACCENT)));
+                g.fillOval(0, 0, d, d);
+                g.setColor(Glass.ink());
+                g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                float k = d / 34f;
+                g.draw(new java.awt.geom.Path2D.Float() {{ moveTo(10.5f * k, 17.5f * k); lineTo(15f * k, 22f * k); lineTo(24f * k, 12.5f * k); }});
+                g.dispose();
+            }
+        };
+        badge.setPreferredSize(new Dimension(34, 34));
         JPanel badgeHolder = new JPanel(new GridBagLayout());
         badgeHolder.setOpaque(false);
         badgeHolder.add(badge);
         card.add(badgeHolder, BorderLayout.WEST);
         JPanel labels = new JPanel(new GridLayout(2, 1, 0, 2));
         labels.setOpaque(false);
-        labels.add(text("Your sign-ins stay with you", 15, true));
-        labels.add(text("Microsoft and Spotify logins and launcher accounts are never put in a pack.", 13, false));
+        labels.add(text("Your sign-ins stay with you", 14, true));
+        labels.add(text("Microsoft and Spotify logins and launcher accounts are never put in a pack.", 12, false));
         card.add(labels);
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
         return card;
@@ -365,25 +420,28 @@ public final class ExportModpackPanel extends JPanel {
         final boolean logo = category == ContentCategory.KROVEX_SETTINGS;
         JComponent tile = new JComponent() {
             @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                g.setColor(blend(LauncherStyle.SURFACE, LauncherStyle.ACCENT, 0.16f));
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                Graphics2D g = Glass.aa(graphics);
+                int w = getWidth(), h = getHeight();
+                // linear-gradient(145deg, rgba(167,139,250,.55), rgba(124,58,237,.35)), 1px rgba(255,255,255,.3) border, radius 13
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0x8CA78BFA), w * .55f, h, Glass.c(0x597C3AED)));
+                g.fill(new RoundRectangle2D.Float(0, 0, w, h, 26, 26));
+                g.setColor(Glass.c(0x4DFFFFFF));
+                g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 25, 25));
                 if (logo) {
-                    Icon brand = MockupChrome.icon("brand", 28);
-                    brand.paintIcon(this, g, (getWidth() - 28) / 2, (getHeight() - 28) / 2);
+                    Icon brand = MockupChrome.icon("brand", 26);
+                    brand.paintIcon(this, g, (w - 26) / 2, (h - 26) / 2);
                     g.dispose();
                     return;
                 }
-                g.setColor(LauncherStyle.ACCENT);
-                g.setFont(getFont().deriveFont(Font.BOLD, 20f));
+                g.setColor(Glass.ink());
+                g.setFont(Glass.body(true, 18));
                 FontMetrics metrics = g.getFontMetrics();
-                g.drawString(letter, (getWidth() - metrics.stringWidth(letter)) / 2, (getHeight() + metrics.getAscent() - metrics.getDescent()) / 2);
+                g.drawString(letter, (w - metrics.stringWidth(letter)) / 2f, (h + metrics.getAscent() - metrics.getDescent()) / 2f);
                 g.dispose();
             }
         };
-        tile.setPreferredSize(new Dimension(46, 46));
+        tile.setPreferredSize(new Dimension(44, 44));
+        tile.setMinimumSize(new Dimension(44, 44));
         return tile;
     }
 
@@ -487,7 +545,7 @@ public final class ExportModpackPanel extends JPanel {
                     boolean on = item.toggle == null ? category.preselected : item.toggle.isSelected();
                     if (on) { categoryBytes += item.size; count++; }
                 }
-                if (label != null && measured) label.setText(count + " of " + items.get(category).size() + " files  ·  " + size(categoryBytes));
+                if (label != null && measured) label.setText(count + " of " + items.get(category).size() + " files  \u00b7  " + size(categoryBytes));
                 if (selected.contains(category)) { bytes += categoryBytes; files += count; }
             } else {
                 long categoryBytes = sizes.getOrDefault(category, 0L);
@@ -495,7 +553,8 @@ public final class ExportModpackPanel extends JPanel {
                 if (selected.contains(category)) bytes += categoryBytes;
             }
         }
-        total.setText(!measured ? "Measuring…" : selected.isEmpty() ? "Nothing selected" : "Estimated size  " + size(bytes));
+        if (!measured || selected.isEmpty()) status(!measured ? "Measuring\u2026" : "Nothing selected");
+        else { total.setText("Estimated size"); totalValue.setText(size(bytes)); refitTotals(); }
         if (export != null) export.setEnabled(!selected.isEmpty());
     }
 
@@ -517,7 +576,7 @@ public final class ExportModpackPanel extends JPanel {
         Set<ContentCategory> selected = selected();
         if (selected.isEmpty()) return;
         export.setEnabled(false);
-        total.setText("File Explorer opened: go to where you want to save your modpack, then press Done!");
+        status("File Explorer opened: go to where you want to save your modpack, then press Done!");
         Path downloads = Path.of(System.getProperty("user.home"), "Downloads");
         Path begin = Files.isDirectory(downloads) ? downloads : Path.of(System.getProperty("user.home"));
         ExplorerDoneBar.start(begin, new ExplorerDoneBar.Listener() {
@@ -528,7 +587,7 @@ public final class ExportModpackPanel extends JPanel {
     }
 
     private void folderWindow(Set<ContentCategory> selected, Path begin) {
-        total.setText("Choose the folder in File Explorer and press Done…");
+        status("Choose the folder in File Explorer and press Done\u2026");
         new SwingWorker<Path, Void>() {
             @Override protected Path doInBackground() throws Exception {
                 return FolderPicker.pick("Choose where to save the modpack", begin, "Done");
@@ -556,27 +615,64 @@ public final class ExportModpackPanel extends JPanel {
     }
     // ------------------------------------------------------------------ small helpers
 
-    /** A card whose height follows its content (the file list opens inside it). */
+    /** A footer message instead of the size (long ones end in an ellipsis). */
+    private void status(String message) {
+        total.setText(message);
+        total.setToolTipText(message);
+        totalValue.setText("");
+        refitTotals();
+    }
+
+    private void refitTotals() {
+        Container totals = total.getParent();
+        if (totals != null && totals.getParent() != null) fitTotals((JPanel) totals, (JPanel) totals.getParent());
+    }
+
+    /** Keeps "Estimated size  X" together on the left, but never wider than the room the footer has. */
+    private static void fitTotals(JPanel totals, JPanel holder) {
+        int room = holder.getWidth();
+        if (room <= 0) return;
+        totals.setPreferredSize(null);
+        Dimension wanted = totals.getPreferredSize();
+        if (wanted.width > room) totals.setPreferredSize(new Dimension(room, wanted.height));
+        holder.revalidate();
+        holder.repaint();
+    }
+
+    /** The scrolling list: always as wide as the page, so long text gets an ellipsis instead of running off the side. */
+    private static final class RowsPanel extends JPanel implements Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 16; }
+        @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(16, visible.height - 40);
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    /** A glass card (the design's 18px-radius .glass row) whose height follows its content (the file list opens inside it). */
     private static final class CardPanel extends JPanel {
         CardPanel() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
             setOpaque(false);
-            setBorder(BorderFactory.createCompoundBorder(LauncherStyle.outline(16), BorderFactory.createEmptyBorder(12, 12, 12, 12)));
+            setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
         }
 
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setPaint(new GradientPaint(0, 0, new Color(30, 32, 40), 0, Math.max(1, getHeight()), LauncherStyle.SURFACE));
-            g.fillRoundRect(0, 0, getWidth(), getHeight(), 16, 16);
+            Graphics2D g = Glass.aa(graphics);
+            Glass.glass(g, 0, 0, getWidth(), getHeight(), 18, false, false);
             g.dispose();
         }
 
         @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
     }
 
-    /** The Content tab's switch: grey track when off, accent when on, white knob that slides over 160 ms. */
+    /**
+     * The Content tab's switch, in the design's look: dark glass track when off, the accent gradient (with a soft glow) when
+     * on, white knob that slides over 160 ms.
+     */
     private static final class ContentSwitch extends JToggleButton {
+        private static final int TRACK_W = 56, TRACK_H = 30, PAD = 4;
         private double position;
         private final Timer slide = new Timer(16, null);
         private long started;
@@ -585,11 +681,13 @@ public final class ExportModpackPanel extends JPanel {
         ContentSwitch(boolean on) {
             setSelected(on);
             position = on ? 1 : 0;
-            setPreferredSize(new Dimension(44, 24));
-            setMinimumSize(new Dimension(44, 24));
+            Dimension size = new Dimension(TRACK_W + PAD * 2, TRACK_H + PAD * 2);
+            setPreferredSize(size);
+            setMinimumSize(size);
             setContentAreaFilled(false);
             setBorderPainted(false);
             setFocusPainted(false);
+            setOpaque(false);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             getAccessibleContext().setAccessibleName("Include in the pack");
             slide.addActionListener(event -> {
@@ -613,37 +711,91 @@ public final class ExportModpackPanel extends JPanel {
         void setSelectedAnimated(boolean on) { setSelected(on); }
 
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            Color on = LauncherStyle.ACCENT;
-            g.setColor(new Color(mix(94, on.getRed()), mix(101, on.getGreen()), mix(113, on.getBlue())));
-            g.fillRoundRect(3, 3, 38, 18, 18, 18);
-            g.setColor(new Color(242, 247, 250));
-            g.fillOval(6 + (int) Math.round(17 * position), 5, 14, 14);
+            Graphics2D g = Glass.aa(graphics);
+            float x = (getWidth() - TRACK_W) / 2f, y = (getHeight() - TRACK_H) / 2f, r = TRACK_H / 2f;
+            float on = (float) Math.max(0, Math.min(1, position));
+            // glow when on (box-shadow 0 0 14px rgba(196,181,253,.95))
+            if (on > 0) {
+                Color glow = Glass.c(Glass.ACCENT_PALE);
+                for (int i = PAD; i >= 1; i--) {
+                    g.setColor(new Color(glow.getRed(), glow.getGreen(), glow.getBlue(), Math.round(on * 46f / i)));
+                    g.fill(new RoundRectangle2D.Float(x - i, y - i, TRACK_W + 2 * i, TRACK_H + 2 * i, TRACK_H + 2 * i, TRACK_H + 2 * i));
+                }
+            }
+            RoundRectangle2D track = new RoundRectangle2D.Float(x, y, TRACK_W, TRACK_H, TRACK_H, TRACK_H);
+            g.setColor(Glass.c(0x8C1A0B3D));                                    // off: rgba(26,11,61,.55)
+            g.fill(track);
+            if (on > 0) {
+                Composite old = g.getComposite();
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, on));
+                g.setPaint(new GradientPaint(x, y, Glass.c(Glass.ACCENT_PALE), x + TRACK_W * .55f, y + TRACK_H, Glass.c(Glass.ACCENT)));
+                g.fill(track);
+                g.setComposite(old);
+            }
+            g.setColor(Glass.c(0x59FFFFFF));                                    // 1px rgba(255,255,255,.35) border
+            g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, TRACK_W - 1, TRACK_H - 1, TRACK_H - 1, TRACK_H - 1));
+            Shape clip = g.getClip();
+            g.clip(track);
+            g.setColor(Glass.c(0x66FFFFFF));                                    // inset top light
+            g.drawLine(Math.round(x + r), Math.round(y + 1), Math.round(x + TRACK_W - r), Math.round(y + 1));
+            g.setClip(clip);
+            float knob = 22, kx = x + 4 + 26 * on, ky = y + (TRACK_H - knob) / 2f;
+            g.setColor(Glass.c(0x660A021E));                                    // knob shadow
+            g.fill(new java.awt.geom.Ellipse2D.Float(kx, ky + 1.5f, knob, knob));
+            g.setColor(Glass.raw(0xFFFFFFFF));
+            g.fill(new java.awt.geom.Ellipse2D.Float(kx, ky, knob, knob));
             g.dispose();
         }
-
-        private int mix(int off, int onValue) { return (int) Math.round(off + (onValue - off) * position); }
     }
 
-    private static Color blend(Color a, Color b, float t) {
-        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
-    }
+    /** The design's small "back" arrow, drawn in the theme's ink colour. */
+    private static final Icon BACK_ICON = new Icon() {
+        @Override public int getIconWidth() { return 16; }
+        @Override public int getIconHeight() { return 16; }
+        @Override public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            Graphics2D g = Glass.aa(graphics);
+            g.translate(x, y);
+            g.setColor(Glass.ink());
+            g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawLine(3, 8, 13, 8);
+            g.drawPolyline(new int[] {8, 3, 8}, new int[] {3, 8, 13}, 3);
+            g.dispose();
+        }
+    };
 
     private static Component spacer(int height) { return Box.createVerticalStrut(height); }
 
-    private static JLabel text(String value, int size, boolean bold) {
+    /** Body text in the theme font: bold = white, regular = the design's soft lavender (.sub). Long text ends in an ellipsis. */
+    private static JLabel text(String value, float size, boolean bold) {
         JLabel label = new JLabel(value);
         label.putClientProperty("html.disable", true);
-        label.setFont(label.getFont().deriveFont(bold ? Font.BOLD : Font.PLAIN, (float) size));
-        label.setForeground(bold ? LauncherStyle.INK : LauncherStyle.MUTED);
+        label.setFont(Glass.body(bold, size));
+        label.setForeground(bold ? Glass.ink() : Glass.sub());
+        label.setMinimumSize(new Dimension(0, label.getPreferredSize().height));
         return label;
     }
 
-    private static JLabel text(String value, int size, boolean bold, float alignment) {
+    private static JLabel text(String value, float size, boolean bold, float alignment) {
         JLabel label = text(value, size, bold);
         label.setAlignmentX(alignment);
+        label.setMaximumSize(new Dimension(Integer.MAX_VALUE, label.getPreferredSize().height));
         return label;
+    }
+
+    /** A paragraph that wraps to the page width (the explanation under the heading). */
+    private static JComponent wrapped(String value, float size) {
+        JTextArea area = new JTextArea(value) {
+            @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+        };
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setOpaque(false);
+        area.setBorder(null);
+        area.setFont(Glass.body(false, size));
+        area.setForeground(Glass.sub());
+        area.setAlignmentX(LEFT_ALIGNMENT);
+        return area;
     }
 }

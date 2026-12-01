@@ -6,17 +6,37 @@ import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.model.InstallationStore;
 import com.krovex.launcher.model.InstalledContentScanner;
 import com.krovex.launcher.model.MicrosoftAccount;
-import com.krovex.launcher.ui.SwingThemeUtil;
+import com.krovex.launcher.ui.Glass;
+import com.krovex.launcher.ui.LauncherVariant;
 import com.krovex.launcher.ui.components.InstanceLogo;
 import com.krovex.launcher.ui.screens.ExportInstanceDialog;
 import com.krovex.theme.KrovexTheme;
 import com.krovex.theme.ThemeStore;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Frame;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.awt.LayoutManager;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.LauncherPreferences;
 import java.awt.Desktop;
@@ -38,7 +58,9 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
+import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
@@ -48,11 +70,21 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
+import javax.swing.RowSorter;
+import javax.swing.SortOrder;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableCellRenderer;
 
+/**
+ * One instance: header (art, name, chips, Play / Settings / More), tabs Content / Files / Worlds / Logs / Share, the
+ * instance settings page and the delete prompt, in the Krovex purple glass look
+ * (design/launcher-redesign/LauncherInstanceNew.dc.html). The same source serves the public build (Microsoft account
+ * required to play) and the offline test build ("Play offline"), told apart by {@link LauncherVariant}.
+ */
 public final class InstancePage
 extends JPanel {
     private final KrovexTheme theme;
@@ -107,55 +139,101 @@ extends JPanel {
         this.onInstanceChanged = onInstanceChanged;
         this.onDeleted = onDeleted;
         this.setLayout(new BorderLayout());
-        this.setBackground(SwingThemeUtil.background(theme));
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(header(), BorderLayout.NORTH);
-        top.add(deletePrompt, BorderLayout.CENTER);
+        this.setOpaque(false);
+        this.setBorder(BorderFactory.createEmptyBorder(4, 16, 16, 16));
+        JPanel top = clear(new JPanel());
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        for (JComponent part : header()) {
+            part.setAlignmentX(LEFT_ALIGNMENT);
+            top.add(part);
+        }
+        deletePrompt.setOpaque(false);
+        deletePrompt.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+        deletePrompt.setAlignmentX(LEFT_ALIGNMENT);
+        top.add(deletePrompt);
+        top.add(Box.createVerticalStrut(14));
         deletePrompt.setVisible(false);
         add(top, BorderLayout.NORTH);
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setBackground(LauncherStyle.BASE);
         tabs.setUI(new javax.swing.plaf.basic.BasicTabbedPaneUI() {
+            private static final int GAP = 6;
             @Override protected void installDefaults() {
                 super.installDefaults();
-                tabInsets = new java.awt.Insets(8, 18, 8, 18);
-                selectedTabPadInsets = new java.awt.Insets(0, 0, 0, 0);
-                contentBorderInsets = new java.awt.Insets(1, 0, 0, 0);
+                tabInsets = new Insets(0, 18, 0, 18);
+                selectedTabPadInsets = new Insets(0, 0, 0, 0);
+                tabAreaInsets = new Insets(0, 0, 0, 0);
+                contentBorderInsets = new Insets(14, 0, 0, 0);
             }
-            @Override protected void paintTabBackground(java.awt.Graphics g, int placement, int index,
+            @Override protected int calculateTabHeight(int placement, int index, int fontHeight) { return 40; }
+            @Override protected int calculateTabWidth(int placement, int index, FontMetrics metrics) {
+                return super.calculateTabWidth(placement, index, metrics) + GAP;
+            }
+            @Override protected void paintTabBackground(Graphics graphics, int placement, int index,
                                                         int x, int y, int w, int h, boolean selected) {
-                g.setColor(LauncherStyle.BASE);
-                g.fillRect(x, y, w, h);
-                if (selected) {
-                    g.setColor(LauncherStyle.ACCENT);
-                    g.fillRect(x + 4, y + h - 3, w - 8, 3);
-                }
+                Graphics2D g = Glass.aa(graphics);
+                // the design's .tab / .tab.on: transparent, the selected one gets the glass "on" face
+                if (selected) Glass.selected(g, x, y, w - GAP, h, 12);
+                else if (index == getRolloverTab()) Glass.hover(g, x, y, w - GAP, h, 12, 1f);
+                g.dispose();
             }
-            @Override protected void paintTabBorder(java.awt.Graphics g, int placement, int index,
+            @Override protected void paintTabBorder(Graphics g, int placement, int index,
                                                     int x, int y, int w, int h, boolean selected) {}
-            @Override protected void paintContentBorder(java.awt.Graphics g, int placement, int selected) {
-                g.setColor(LauncherStyle.EDGE);
-                java.awt.Rectangle tab = getTabBounds(tabPane, Math.max(0, selected));
-                g.drawLine(0, tab.y + tab.height, tabPane.getWidth(), tab.y + tab.height);
+            @Override protected void paintContentBorder(Graphics g, int placement, int selected) {}
+            @Override protected void paintFocusIndicator(Graphics graphics, int placement, Rectangle[] rects, int index,
+                                                         Rectangle iconRect, Rectangle textRect, boolean selected) {
+                if (!selected || !tabPane.isFocusOwner() || index < 0 || index >= rects.length) return;
+                Graphics2D g = Glass.aa(graphics);
+                Rectangle r = rects[index];
+                g.setColor(Glass.c(0xCCC4B5FD));
+                g.setStroke(new BasicStroke(1.5f));
+                g.draw(new RoundRectangle2D.Float(r.x + 1, r.y + 1, r.width - GAP - 2, r.height - 2, 22, 22));
+                g.dispose();
+            }
+            @Override protected void paintText(Graphics graphics, int placement, Font font, FontMetrics metrics, int index,
+                                               String title, Rectangle textRect, boolean selected) {
+                Graphics2D g = Glass.aa(graphics);
+                g.setFont(font);
+                g.setColor(selected ? Glass.c(Glass.INK) : Glass.c(Glass.SUB));
+                g.drawString(title, textRect.x - GAP / 2, textRect.y + metrics.getAscent());
+                g.dispose();
+            }
+            @Override protected int getTabLabelShiftY(int placement, int index, boolean selected) { return 0; }
+            @Override protected void setRolloverTab(int index) {
+                super.setRolloverTab(index);
+                tabPane.repaint();
             }
         });
+        tabs.setOpaque(false);
+        tabs.setFont(Glass.body(true, 14));
+        tabs.setForeground(Glass.c(Glass.SUB));
         tabs.addTab("Content", this.contentArea());
-        if (preferences.flag("tabs.files", true)) tabs.addTab("Files", folderPanel("Open instance folder", installation.gameDirectory()));
-        if (preferences.flag("tabs.worlds", true)) tabs.addTab("Worlds", folderPanel("Open saves folder", installation.savesDirectory()));
+        if (preferences.flag("tabs.files", true)) tabs.addTab("Files", folderPanel(Glyph.FOLDER, "Instance files",
+                "Open the instance folder to manage its mods, resource packs, config and every other file.",
+                "Open instance folder", installation.gameDirectory()));
+        if (preferences.flag("tabs.worlds", true)) tabs.addTab("Worlds", folderPanel(Glyph.WORLD,
+                "Your worlds live in the saves folder",
+                "Open the folder to back up, copy or rename the worlds of this instance.",
+                "Open saves folder", installation.savesDirectory()));
         if (preferences.flag("tabs.screenshots", false)) {
-            tabs.addTab("Screenshots", folderPanel("Open screenshots folder", installation.gameDirectory().resolve("screenshots")));
+            tabs.addTab("Screenshots", folderPanel(Glyph.CAMERA, "Screenshots",
+                    "Open the screenshots folder to see the pictures you took in this instance.",
+                    "Open screenshots folder", installation.gameDirectory().resolve("screenshots")));
         }
-        tabs.addTab("Logs", folderPanel("Open logs folder", installation.gameDirectory().resolve("logs")));
-        JPanel share = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 20));
-        share.add(LauncherStyle.button("Export modpack", true, this::showExportDialog));
+        tabs.addTab("Logs", folderPanel(Glyph.LOG, "Game logs",
+                "Open the logs folder to read the latest game log or send it to someone who is helping you.",
+                "Open logs folder", installation.gameDirectory().resolve("logs")));
+        JPanel share = emptyState(Glyph.SHARE, "Share this instance",
+                "Export a modpack others can import into the Krovex Launcher or the Modrinth App.", false,
+                wide(button("Export modpack", null, true, this::showExportDialog, 50), 220));
         tabs.addTab("Share", share);
+        workspace.setOpaque(false);
+        contentBody.setOpaque(false);
         workspace.add(tabs, "instance");
         this.add(workspace, BorderLayout.CENTER);
     }
 
-    private JPanel folderPanel(String action, Path directory) {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 20));
-        panel.add(LauncherStyle.button(action, true, () -> {
+    private JPanel folderPanel(String glyph, String title, String body, String action, Path directory) {
+        return emptyState(glyph, title, body, false, wide(button(action, Glyph.FOLDER, true, () -> {
             try {
                 Files.createDirectories(directory);
                 Desktop.getDesktop().open(directory.toFile());
@@ -163,82 +241,119 @@ extends JPanel {
                 JOptionPane.showMessageDialog(this, error.getMessage(), "Could not open folder",
                         JOptionPane.ERROR_MESSAGE);
             }
-        }));
-        return panel;
+        }, 50), 220));
     }
 
-    private JPanel header() {
-        JPanel header = LauncherStyle.card(new BorderLayout(14, 0), 14);
-        this.instanceLogo = new JLabel(com.krovex.launcher.ui.LaunchBanner.thumbnail(180, 111, installation.id().hashCode()));
-        if (instanceLogo.getIcon() == null) instanceLogo.setIcon(new InstanceLogo(installation, theme, 60));
-        header.add(this.instanceLogo, BorderLayout.WEST);
-        JPanel info = new JPanel();
+    /** Title bar (back, breadcrumb) and the header card. */
+    private JComponent[] header() {
+        JPanel header = glassPanel(new BorderLayout(18, 0), 26, false, false);
+        header.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 4));
+        this.instanceLogo = new ArtTile(new com.krovex.launcher.ui.KrovexArt(installation, 96, 18));   // the Krovex K logo
+        JPanel art = clear(new JPanel(new GridBagLayout()));
+        art.add(this.instanceLogo);
+        header.add(art, BorderLayout.WEST);
+        // min width 0: on narrow windows the name and status shrink with an ellipsis instead of sliding under the buttons
+        JPanel info = clear(new JPanel() {
+            @Override public Dimension getMinimumSize() { return new Dimension(0, getPreferredSize().height); }
+        });
         instanceInfo = info;
-        info.setOpaque(false);
         info.setLayout(new BoxLayout(info, 1));
         this.nameLabel = new JLabel(this.installation.name());
-        nameLabel.setFont(nameLabel.getFont().deriveFont(java.awt.Font.BOLD, 30f));
-        nameLabel.setForeground(SwingThemeUtil.text(this.theme));
+        nameLabel.putClientProperty("html.disable", true);
+        nameLabel.setFont(Glass.head(false, 28));
+        nameLabel.setForeground(Glass.c(Glass.INK));
+        nameLabel.setAlignmentX(LEFT_ALIGNMENT);
         this.statusLabel = new JLabel(" ");
-        this.statusLabel.setFont(SwingThemeUtil.baseFont(this.theme, 0));
-        this.statusLabel.setForeground(SwingThemeUtil.accent(this.theme));
+        this.statusLabel.setFont(Glass.body(true, 13));
+        this.statusLabel.setForeground(Glass.c(Glass.ACCENT_PALE));
+        this.statusLabel.setAlignmentX(LEFT_ALIGNMENT);
+        this.statusLabel.addPropertyChangeListener("text", event -> statusLabel.setToolTipText(
+                statusLabel.getText() == null || statusLabel.getText().isBlank() ? null : statusLabel.getText()));
         info.add(nameLabel);
-        JPanel badges = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        badges.setOpaque(false);
+        info.add(Box.createVerticalStrut(10));
+        JPanel badges = clear(new JPanel());
+        badges.setLayout(new BoxLayout(badges, BoxLayout.X_AXIS));
         badges.setAlignmentX(LEFT_ALIGNMENT);
         for (String value : new String[]{installation.loaderDisplayLabel(), "Minecraft " + installation.minecraftVersion()}) {
-            JLabel badge = new JLabel(value);
-            badge.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 12));
-            badge.setOpaque(false);
-            badges.add(new JPanel(new BorderLayout()) {
-                { setOpaque(false); add(badge); }
-                @Override protected void paintComponent(java.awt.Graphics graphics) {
-                    java.awt.Graphics2D g = (java.awt.Graphics2D) graphics.create();
-                    g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(new Color(36, 38, 46));
-                    g.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
-                    g.dispose();
-                }
-            });
+            if (badges.getComponentCount() > 0) badges.add(Box.createHorizontalStrut(8));
+            badges.add(LauncherStyle.chip(value));
         }
         info.add(badges);
-        if (preferences.flag("instance.playtime", true)) info.add(new JLabel(installation.formattedPlaytime()));
+        info.add(Box.createVerticalStrut(8));
+        if (preferences.flag("instance.playtime", true)) {
+            JLabel playtime = new JLabel(installation.formattedPlaytime());
+            playtime.setFont(Glass.body(false, 13));
+            playtime.setForeground(Glass.c(Glass.SUB));
+            playtime.setAlignmentX(LEFT_ALIGNMENT);
+            info.add(playtime);
+            info.add(Box.createVerticalStrut(4));
+        }
         info.add(this.statusLabel);
-        header.add((Component)info, "Center");
-        JPanel actions = new JPanel(new FlowLayout(2, 8, 0));
-        actions.setOpaque(false);
+        JPanel middle = clear(new JPanel(new GridBagLayout()));
+        GridBagConstraints fill = new GridBagConstraints();
+        fill.fill = GridBagConstraints.HORIZONTAL;
+        fill.weightx = 1;
+        fill.anchor = GridBagConstraints.WEST;
+        middle.add(info, fill);
+        header.add((Component) middle, "Center");
+        JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         launchActions = actions;
-        this.playButton = LauncherStyle.button("▶  Play", true, this::handlePlay);
-        JButton moreMenu = LauncherStyle.button("More  \u2022\u2022\u2022", false, () -> {});
+        this.playButton = button("Play", Glyph.PLAY, true, this::handlePlay, 46);
+        JButton moreMenu = button("More", Glyph.CHEVRON, false, () -> {}, 46);
+        moreMenu.setHorizontalTextPosition(SwingConstants.LEADING);
         moreMenu.addActionListener(event -> showMoreMenu(moreMenu));
         actions.add(this.playButton);
-        this.stopButton = LauncherStyle.button("Stop", false, this::stopLaunch);
+        this.stopButton = button("Stop", Glyph.STOP, false, this::stopLaunch, 46);
         actions.add(this.stopButton);
         refreshLaunchButtons();
-        actions.add(LauncherStyle.button("Settings", false, this::showInstanceSettings));
+        JButton settings = button("Settings", Glyph.GEAR, false, this::showInstanceSettings, 46);
+        actions.add(settings);
         actions.add(moreMenu);
-        header.add((Component)actions, "East");
-        JPanel section = new JPanel(new BorderLayout(0, 8));
-        section.setBackground(LauncherStyle.BASE);
-        section.setBorder(BorderFactory.createEmptyBorder(4, 16, 8, 16));
-        JPanel titleBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        titleBar.setOpaque(false);
-        backToLibrary = LauncherStyle.button("‹", false, () -> {});
+        JPanel east = clear(new JPanel(new BorderLayout()));
+        east.add(actions, BorderLayout.NORTH);
+        header.add((Component) east, "East");
+        // Narrow windows: Settings and More become icon buttons so the name and chips keep their room.
+        header.addComponentListener(new java.awt.event.ComponentAdapter() {
+            private Boolean compact;
+            @Override public void componentResized(java.awt.event.ComponentEvent event) {
+                boolean now = header.getWidth() < 820;
+                if (compact != null && compact == now) return;
+                compact = now;
+                iconOnly(settings, now ? "" : "Settings", Glyph.GEAR, "Settings");
+                iconOnly(moreMenu, now ? "" : "More", now ? Glyph.DOTS : Glyph.CHEVRON, "More");
+                header.revalidate();
+            }
+        });
+
+        JPanel titleBar = clear(new JPanel(new BorderLayout(12, 0)));
+        backToLibrary = LauncherStyle.button("", false, () -> {});
+        backToLibrary.setIcon(new Glyph(Glyph.BACK, 18, Glass.INK));
+        backToLibrary.setBorder(BorderFactory.createEmptyBorder());
+        backToLibrary.setPreferredSize(new Dimension(40, 40));
+        backToLibrary.setToolTipText("Back to instances");
         backToLibrary.getAccessibleContext().setAccessibleName("Back to instances");
-        titleBar.add(backToLibrary);
+        JPanel left = clear(new JPanel());
+        left.setLayout(new BoxLayout(left, BoxLayout.X_AXIS));
+        left.add(backToLibrary);
+        left.add(Box.createHorizontalStrut(12));
         JLabel crumb = new JLabel("Instances");
-        crumb.setFont(crumb.getFont().deriveFont(java.awt.Font.PLAIN, 16f));
-        crumb.setForeground(LauncherStyle.MUTED);
+        crumb.setFont(Glass.head(false, 22));
+        crumb.setForeground(Glass.c(Glass.INK));
         JLabel slash = new JLabel("/");
-        slash.setForeground(LauncherStyle.MUTED);
+        slash.setFont(Glass.head(false, 22));
+        slash.setForeground(Glass.c(Glass.MUTED));
+        left.add(crumb);
+        left.add(Box.createHorizontalStrut(10));
+        left.add(slash);
         JLabel heading = new JLabel(installation.name());
-        heading.setFont(heading.getFont().deriveFont(java.awt.Font.BOLD, 16f));
-        titleBar.add(crumb);
-        titleBar.add(slash);
-        titleBar.add(heading);
-        section.add(titleBar, BorderLayout.NORTH);
-        section.add(header, BorderLayout.CENTER);
-        return section;
+        heading.putClientProperty("html.disable", true);
+        heading.setFont(Glass.head(false, 22));
+        heading.setForeground(Glass.c(Glass.INK));
+        heading.setMinimumSize(new Dimension(20, 40));
+        titleBar.add(left, BorderLayout.WEST);
+        titleBar.add(heading, BorderLayout.CENTER);
+        titleBar.setBorder(BorderFactory.createEmptyBorder(0, 0, 16, 0));
+        return new JComponent[]{titleBar, header};
     }
 
     public void setBackAction(Runnable action) {
@@ -248,15 +363,17 @@ extends JPanel {
 
     public void setPrimaryAction(java.util.function.BooleanSupplier isPrimary, Runnable toggle) {
         JButton star = LauncherStyle.button("", false, toggle);
+        star.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
         Runnable update = () -> {
             boolean primary = isPrimary.getAsBoolean();
             star.setText(primary ? "★ Primary" : "☆ Set primary");
-            star.setFont(new java.awt.Font("Dialog", java.awt.Font.BOLD, 14));
+            star.setFont(Glass.body(true, 12));
             star.setToolTipText(primary ? "Remove this instance from Launchpad" : "Use this instance for Launchpad");
         };
         star.addActionListener(event -> SwingUtilities.invokeLater(update));
         update.run();
         star.setAlignmentX(LEFT_ALIGNMENT);
+        instanceInfo.add(Box.createVerticalStrut(8));
         instanceInfo.add(star);
     }
 
@@ -279,8 +396,10 @@ extends JPanel {
     private void refreshLaunchButtons() {
         ActiveLaunch launch = ACTIVE_LAUNCHES.get(installation.id());
         MicrosoftAccount shown = activeAccountSupplier.get();
-        String playText = shown == null || shown.isOffline() ? "Play offline" : "Play";
-        if (!playText.equals(playButton.getText().replace("\u25B6  ", ""))) playButton.setText("\u25B6  " + playText);
+        // The public build always says "Play" (it asks for a Microsoft account when clicked); the offline test build
+        // says "Play offline" without one.
+        String playText = LauncherVariant.offline() && (shown == null || shown.isOffline()) ? "Play offline" : "Play";
+        if (!playText.equals(playButton.getText())) playButton.setText(playText);
         playButton.setEnabled(launch == null);
         stopButton.setVisible(launch != null);
         stopButton.setEnabled(launch != null && !launch.session().isStopping());
@@ -309,6 +428,10 @@ extends JPanel {
             return;
         }
         MicrosoftAccount account = activeAccountSupplier.get();
+        if (!LauncherVariant.offline() && (account == null || account.isOffline())) {
+            statusLabel.setText("Sign in with a Microsoft account that owns Minecraft: Java Edition before playing.");
+            return;
+        }
         LaunchSession session = new LaunchSession();
         ACTIVE_LAUNCHES.put(installation.id(), new ActiveLaunch(session, "Preparing to launch…"));
         refreshLaunchButtons();
@@ -327,7 +450,7 @@ extends JPanel {
             case GameLauncher.Started started -> {
                 ACTIVE_LAUNCHES.put(id, new ActiveLaunch(session, "Running…"));
                 installationStore.touch(installation);
-                if (preferences.flag("behavior.minimize", false) && launcherWindow != null) {
+                if (preferences.flag("behavior.minimize", true) && launcherWindow != null) {
                     launcherWindow.setExtendedState(launcherWindow.getExtendedState() | java.awt.Frame.ICONIFIED);
                 }
             }
@@ -362,38 +485,57 @@ extends JPanel {
         menu.add(export);
         menu.addSeparator();
         JMenuItem delete = new JMenuItem("Delete instance");
-        delete.setForeground(new Color(226, 61, 82));
+        delete.setForeground(Glass.c(Glass.DANGER));
         delete.addActionListener(e -> this.confirmAndDelete());
         delete.setEnabled(!ACTIVE_LAUNCHES.containsKey(installation.id()));
         menu.add(delete);
-        menu.show(anchor, 0, anchor.getHeight());
+        menu.show(anchor, 0, anchor.getHeight() + 6);
     }
 
     private void showInstanceSettings() {
         if (instanceSettings != null) return;
         String previous = explore != null && explore.isVisible() ? "explore" : "instance";
-        JTextField name = new JTextField(installation.name(), 24);
-        JLabel nameLabel = new JLabel("Instance name");
+        JTextField name = field(installation.name(), 24, null, false, 42);
+        JLabel nameLabel = fieldLabel("Instance name");
         nameLabel.setLabelFor(name);
-        nameLabel.setForeground(LauncherStyle.MUTED);
-        JPanel nameRow = new JPanel(new BorderLayout(0, 8));
-        nameRow.setOpaque(false);
-        name.setBackground(new Color(13, 14, 17));
+        JPanel nameRow = clear(new JPanel(new BorderLayout(0, 8)));
         nameRow.add(nameLabel, BorderLayout.NORTH);
         nameRow.add(name, BorderLayout.CENTER);
 
-        JPanel colors = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        colors.setOpaque(false);
+        JPanel colors = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
         ButtonGroup group = new ButtonGroup();
         String current = installation.logoId() == null ? InstanceLogo.BUILTIN_LOGO_IDS[0] : installation.logoId();
         for (String logoId : InstanceLogo.BUILTIN_LOGO_IDS) {
-            JToggleButton color = new JToggleButton(new InstanceLogo(logoId, "K", 36));
+            JToggleButton color = new JToggleButton(new com.krovex.launcher.ui.KrovexArt(logoId, 36, 9)) {
+                @Override protected void paintComponent(Graphics graphics) {
+                    super.paintComponent(graphics);
+                    Graphics2D g = Glass.aa(graphics);
+                    int w = getWidth(), h = getHeight();
+                    if (isSelected()) {
+                        // selected swatch: accent ring with a soft glow
+                        Glass.shadow(g, 3, 3, w - 6, h - 6, 12, 0, 8, 0xB3C4B5FD);
+                        g.setColor(Glass.c(0xFFC4B5FD));
+                        g.setStroke(new BasicStroke(2f));
+                        g.draw(new RoundRectangle2D.Float(2, 2, w - 4, h - 4, 26, 26));
+                    } else if (getModel().isRollover()) {
+                        g.setColor(Glass.c(0x59FFFFFF));
+                        g.draw(new RoundRectangle2D.Float(2.5f, 2.5f, w - 5, h - 5, 24, 24));
+                    }
+                    if (isFocusOwner()) {
+                        g.setColor(Glass.c(0xCCFFFFFF));
+                        g.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{2f, 2f}, 0));
+                        g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 28, 28));
+                    }
+                    g.dispose();
+                }
+            };
             color.setContentAreaFilled(false);
             color.setFocusPainted(false);
-            color.setBorder(BorderFactory.createEmptyBorder(3, 3, 3, 3));
-            color.addChangeListener(event -> color.setBorder(color.isSelected()
-                    ? BorderFactory.createCompoundBorder(LauncherStyle.outline(14), BorderFactory.createEmptyBorder(2, 2, 2, 2))
-                    : BorderFactory.createEmptyBorder(3, 3, 3, 3)));
+            color.setOpaque(false);
+            color.setRolloverEnabled(true);
+            color.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            color.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
+            color.addChangeListener(event -> color.repaint());
             color.setActionCommand(logoId);
             color.setToolTipText(logoId);
             color.getAccessibleContext().setAccessibleName(logoId + " instance color");
@@ -401,27 +543,29 @@ extends JPanel {
             color.setSelected(logoId.equals(current));
             colors.add(color);
         }
-        JPanel colorRow = new JPanel(new BorderLayout(0, 8));
-        colorRow.setOpaque(false);
-        JLabel colorLabel = new JLabel("Instance color");
-        colorLabel.setForeground(LauncherStyle.MUTED);
-        colorRow.add(colorLabel, BorderLayout.NORTH);
+        JPanel colorRow = clear(new JPanel(new BorderLayout(0, 8)));
+        colorRow.add(fieldLabel("Instance color"), BorderLayout.NORTH);
         colorRow.add(colors, BorderLayout.CENTER);
 
-        instanceSettings = new JPanel(new BorderLayout());
-        instanceSettings.setBackground(LauncherStyle.BASE);
-        instanceSettings.setBorder(BorderFactory.createEmptyBorder(18, 20, 18, 20));
-        JPanel form = new JPanel();
-        form.setOpaque(false);
+        instanceSettings = clear(new JPanel(new BorderLayout()));
+        JPanel card = glassPanel(new BorderLayout(), 26, false, false);
+        card.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
+        JPanel form = clear(new JPanel());
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("Instance settings");
-        title.setFont(title.getFont().deriveFont(java.awt.Font.BOLD, 24f));
+        JLabel title = LauncherStyle.heading("Instance settings", 22);
+        title.setForeground(Glass.c(Glass.INK));
         title.setAlignmentX(LEFT_ALIGNMENT);
         form.add(title);
+        JLabel subtitle = new JLabel("Rename this instance or pick its colour.");
+        subtitle.setFont(Glass.body(false, 13));
+        subtitle.setForeground(Glass.c(Glass.SUB));
+        subtitle.setAlignmentX(LEFT_ALIGNMENT);
+        form.add(Box.createVerticalStrut(6));
+        form.add(subtitle);
         for (JPanel row : new JPanel[]{nameRow, colorRow}) {
             row.setAlignmentX(LEFT_ALIGNMENT);
-            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-            form.add(Box.createVerticalStrut(12));
+            row.setMaximumSize(new Dimension(row == nameRow ? 520 : Integer.MAX_VALUE, row.getPreferredSize().height));
+            form.add(Box.createVerticalStrut(18));
             form.add(row);
         }
         Runnable close = () -> {
@@ -431,23 +575,23 @@ extends JPanel {
             workspace.revalidate();
             workspace.repaint();
         };
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        controls.setOpaque(false);
+        JPanel controls = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         controls.setAlignmentX(LEFT_ALIGNMENT);
-        controls.add(LauncherStyle.button("Cancel", false, close));
-        controls.add(LauncherStyle.button("Save changes", true, () -> {
+        controls.add(button("Cancel", null, false, close, 44));
+        controls.add(button("Save changes", null, true, () -> {
             String updated = name.getText().strip();
             if (!updated.isEmpty()) installation.setName(updated);
             if (group.getSelection() != null) installation.setLogoId(group.getSelection().getActionCommand());
             installationStore.save();
             this.nameLabel.setText(installation.name());
-            instanceLogo.setIcon(new InstanceLogo(installation, theme, 56));
+            instanceLogo.setIcon(new com.krovex.launcher.ui.KrovexArt(installation, 96, 18));
             close.run();
             onInstanceChanged.run();
-        }));
-        form.add(Box.createVerticalStrut(14));
+        }, 44));
+        form.add(Box.createVerticalStrut(22));
         form.add(controls);
-        instanceSettings.add(form, BorderLayout.NORTH);
+        card.add(form, BorderLayout.CENTER);
+        instanceSettings.add(card, BorderLayout.NORTH);
         workspace.add(instanceSettings, "settings");
         screens.show(workspace, "settings");
         name.requestFocusInWindow();
@@ -459,7 +603,7 @@ extends JPanel {
     }
 
     private void confirmAndDelete() {
-        JTextField name = new JTextField(18);
+        JTextField name = field("", 18, installation.name(), false, 40);
         showDeletePrompt("Type the instance name to permanently delete its files.", name, () -> {
             if (!name.getText().equals(installation.name())) {
                 statusLabel.setText("Instance name did not match.");
@@ -481,18 +625,25 @@ extends JPanel {
 
     private void showDeletePrompt(String message, JTextField input, Runnable delete) {
         deletePrompt.removeAll();
-        JPanel row = LauncherStyle.card(new BorderLayout(12, 0), 10);
+        JPanel row = glassPanel(new BorderLayout(12, 10), 20, true, false);
+        row.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 12));
         JLabel label = new JLabel(message);
+        label.putClientProperty("html.disable", true);
+        label.setFont(Glass.body(true, 14));
+        label.setForeground(Glass.c(Glass.INK));
+        label.setMinimumSize(new Dimension(40, 20));
+        label.setToolTipText(message);
         if (input != null) label.setLabelFor(input);
-        row.add(label, input == null ? BorderLayout.CENTER : BorderLayout.WEST);
+        row.add(label, input == null ? BorderLayout.CENTER : BorderLayout.NORTH);
         if (input != null) row.add(input, BorderLayout.CENTER);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        actions.setOpaque(false);
-        actions.add(LauncherStyle.button("Cancel", false, () -> deletePrompt.setVisible(false)));
-        actions.add(LauncherStyle.button("Delete", false, () -> {
+        JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0)));
+        actions.add(button("Cancel", null, false, () -> deletePrompt.setVisible(false), 40));
+        JButton confirm = button("Delete", Glyph.TRASH, false, () -> {
             deletePrompt.setVisible(false);
             delete.run();
-        }));
+        }, 40);
+        confirm.setIcon(new Glyph(Glyph.TRASH, 16, 0xFFFF9BB0));
+        actions.add(confirm);
         row.add(actions, BorderLayout.EAST);
         deletePrompt.add(row);
         deletePrompt.setVisible(true);
@@ -501,40 +652,46 @@ extends JPanel {
     }
 
     private JPanel contentArea() {
-        JPanel area = new JPanel(new BorderLayout());
-        area.setBackground(LauncherStyle.BASE);
-        area.setBorder(BorderFactory.createEmptyBorder(12, 20, 20, 20));
-        JPanel toolbar = new JPanel(new BorderLayout(12, 0));
-        toolbar.setOpaque(false);
-        JPanel tabs = new JPanel(new FlowLayout(0, 6, 0));
-        tabs.setOpaque(false);
+        JPanel area = clear(new JPanel(new BorderLayout(0, 12)));
+        JPanel toolbar = clear(new JPanel());
+        toolbar.setLayout(new BoxLayout(toolbar, BoxLayout.Y_AXIS));
+        JPanel tabs = clear(new JPanel());
+        tabs.setLayout(new BoxLayout(tabs, BoxLayout.X_AXIS));
         ButtonGroup tabGroup = new ButtonGroup();
         tabs.add(this.filterTab("All", null, tabGroup, true));
+        tabs.add(Box.createHorizontalStrut(8));
         tabs.add(this.filterTab("Mods", InstalledContentScanner.Category.MOD, tabGroup, false));
+        tabs.add(Box.createHorizontalStrut(8));
         tabs.add(this.filterTab("Texture Packs", InstalledContentScanner.Category.TEXTURE_PACK, tabGroup, false));
+        tabs.add(Box.createHorizontalStrut(8));
         tabs.add(this.filterTab("Shaders", InstalledContentScanner.Category.SHADER, tabGroup, false));
+        tabs.add(Box.createHorizontalStrut(8));
         tabs.add(this.filterTab("Other", InstalledContentScanner.Category.OTHER, tabGroup, false));
 
-        this.searchField = new JTextField(18);
-        this.searchField.putClientProperty("JTextField.placeholderText", "Search installed content\u2026");
+        this.searchField = field("", 18, "Search installed content…", true, 44);
+        this.searchField.putClientProperty("JTextField.placeholderText", "Search installed content…");
         this.searchField.getDocument().addDocumentListener(new SimpleDocListener(this::filterContent));
-        JPanel searchRow = new JPanel(new BorderLayout(8, 0));
-        searchRow.setOpaque(false);
+        JPanel searchRow = clear(new JPanel(new BorderLayout(10, 0)));
         searchField.getAccessibleContext().setAccessibleName("Search content");
         searchField.setToolTipText("Search content");
+        searchField.setMinimumSize(new Dimension(120, 44));
         searchRow.add(this.searchField, BorderLayout.CENTER);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        actions.setOpaque(false);
-        actions.add(LauncherStyle.button("+  Add files", true, this::chooseFiles));
-        actions.add(LauncherStyle.button("Explore", false, this::browseMods));
-        actions.add(LauncherStyle.button("↻  Refresh", false, () -> {
+        JPanel actions = clear(new JPanel());
+        actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
+        actions.add(button("Add files", Glyph.PLUS, true, this::chooseFiles, 44));
+        actions.add(Box.createHorizontalStrut(10));
+        actions.add(button("Explore", Glyph.GLOBE, false, this::browseMods, 44));
+        actions.add(Box.createHorizontalStrut(10));
+        actions.add(button("Refresh", Glyph.REFRESH, false, () -> {
             ContentIcons.refreshLocal(installation.gameDirectory());
             refreshTable();
-        }));
+        }, 44));
         searchRow.add(actions, BorderLayout.EAST);
-        toolbar.add(tabs, BorderLayout.SOUTH);
-        toolbar.add(searchRow, BorderLayout.NORTH);
-        toolbar.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+        searchRow.setAlignmentX(LEFT_ALIGNMENT);
+        tabs.setAlignmentX(LEFT_ALIGNMENT);
+        toolbar.add(searchRow);
+        toolbar.add(Box.createVerticalStrut(12));
+        toolbar.add(tabs);
         area.add((Component)toolbar, "North");
         this.tableModel = new ContentTableModel();
         JTable table = new JTable(this.tableModel) {
@@ -552,6 +709,37 @@ extends JPanel {
                 repaint();
             }
 
+            @Override protected void paintComponent(Graphics graphics) {
+                // glass rows: a hairline above every row and a soft highlight under the hovered one
+                Graphics2D g = Glass.aa(graphics);
+                Rectangle clip = graphics.getClipBounds();
+                if (clip == null) clip = new Rectangle(0, 0, getWidth(), getHeight());
+                int first = rowAtPoint(clip.getLocation());
+                int last = rowAtPoint(new java.awt.Point(clip.x, clip.y + clip.height));
+                if (first < 0) first = 0;
+                if (last < 0) last = getRowCount() - 1;
+                Object hovered = getClientProperty("content.hoverRow");
+                for (int row = first; row <= last; row++) {
+                    Rectangle cell = getCellRect(row, 0, true);
+                    if (hovered instanceof Integer h && h == row) {
+                        g.setColor(Glass.c(0x14FFFFFF));
+                        g.fill(new RoundRectangle2D.Float(4, cell.y + 3, getWidth() - 8, cell.height - 5, 28, 28));
+                    }
+                    g.setColor(Glass.c(0x17FFFFFF));
+                    g.fill(new Rectangle(0, cell.y, getWidth(), 1));
+                }
+                g.dispose();
+                super.paintComponent(graphics);
+            }
+
+            @Override protected void configureEnclosingScrollPane() {
+                super.configureEnclosingScrollPane();
+                if (SwingUtilities.getAncestorOfClass(JScrollPane.class, this) instanceof JScrollPane pane
+                        && pane.getColumnHeader() != null) {
+                    pane.getColumnHeader().setOpaque(false);
+                }
+            }
+
             @Override public Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
                 Component rendered = super.prepareRenderer(renderer, row, column);
                 if (rendered instanceof javax.swing.JComponent cell && !(renderer instanceof ContentAction)) {
@@ -559,10 +747,13 @@ extends JPanel {
                             && getClientProperty("content.keyboardFocus") == Boolean.TRUE
                             && row == getSelectionModel().getLeadSelectionIndex()
                             && column == getColumnModel().getSelectionModel().getLeadSelectionIndex();
+                    cell.setOpaque(false);
                     cell.setBackground(getBackground());
-                    cell.setForeground(getForeground());
+                    cell.setForeground(convertColumnIndexToModel(column) == 2 ? Glass.c(Glass.SUB) : getForeground());
                     cell.setBorder(keyboardLead
-                            ? BorderFactory.createMatteBorder(0, 0, 1, 0, LauncherStyle.ACCENT)
+                            ? BorderFactory.createCompoundBorder(
+                                    BorderFactory.createMatteBorder(0, 0, 2, 0, LauncherStyle.ACCENT),
+                                    BorderFactory.createEmptyBorder(0, column == 0 ? 8 : 2, 0, 5))
                             : BorderFactory.createEmptyBorder(0, column == 0 ? 8 : 2, 0, 5));
                 }
                 return rendered;
@@ -581,6 +772,8 @@ extends JPanel {
             }
         };
         table.setUI(new javax.swing.plaf.basic.BasicTableUI());
+        table.setOpaque(false);
+        table.setForeground(Glass.c(Glass.INK));
         table.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) {
                 var cause = event.getCause();
@@ -590,6 +783,21 @@ extends JPanel {
                 }
             }
         });
+        java.awt.event.MouseAdapter hover = new java.awt.event.MouseAdapter() {
+            private void set(Integer row) {
+                if (!Objects.equals(row, table.getClientProperty("content.hoverRow"))) {
+                    table.putClientProperty("content.hoverRow", row);
+                    table.repaint();
+                }
+            }
+            @Override public void mouseMoved(java.awt.event.MouseEvent event) {
+                int row = table.rowAtPoint(event.getPoint());
+                set(row < 0 ? null : row);
+            }
+            @Override public void mouseExited(java.awt.event.MouseEvent event) { set(null); }
+        };
+        table.addMouseMotionListener(hover);
+        table.addMouseListener(hover);
         contentTable = table;
         table.setToolTipText("");
         table.setSelectionBackground(table.getBackground());
@@ -601,27 +809,29 @@ extends JPanel {
             var column = table.getColumnModel().getColumn(col);
             column.setCellRenderer(control);
             column.setCellEditor(control);
-            int width = trash ? 52 : 57;
+            int width = trash ? 64 : 82;
             column.setMinWidth(width);
             column.setPreferredWidth(width);
             column.setMaxWidth(width);
         }
         table.setFillsViewportHeight(true);
         table.setRowHeight(54);
-        table.setFont(table.getFont().deriveFont(14f));
+        table.setFont(Glass.body(false, 14));
         table.getColumnModel().getColumn(0).setCellRenderer(new javax.swing.table.TableCellRenderer() {
-            private final JPanel cell = new JPanel(new BorderLayout(8, 0));
+            private final JPanel cell = new JPanel(new BorderLayout(10, 0));
             private final JLabel icon = new JLabel();
             private final JLabel title = new JLabel();
             private final JLabel filename = new JLabel();
             {
+                cell.setOpaque(false);
                 JPanel labels = new JPanel(new java.awt.GridLayout(2, 1));
                 labels.setOpaque(false);
+                labels.setBorder(BorderFactory.createEmptyBorder(7, 0, 7, 0));
                 title.putClientProperty("html.disable", true);
                 filename.putClientProperty("html.disable", true);
-                title.setFont(table.getFont().deriveFont(java.awt.Font.BOLD));
-                filename.setFont(table.getFont().deriveFont(12f));
-                filename.setForeground(LauncherStyle.MUTED);
+                title.setFont(Glass.body(true, 14));
+                filename.setFont(Glass.body(false, 11.5f));
+                filename.setForeground(Glass.c(Glass.SUB));
                 labels.add(title);
                 labels.add(filename);
                 cell.add(icon, BorderLayout.WEST);
@@ -631,21 +841,25 @@ extends JPanel {
             @Override public Component getTableCellRendererComponent(JTable source, Object value, boolean selected,
                                                                       boolean focused, int row, int column) {
                 var entry = tableModel.entries.get(source.convertRowIndexToModel(row));
-                icon.setIcon(ContentIcons.local(contentPaths.get(entry), source));
+                icon.setIcon(new RoundIcon(ContentIcons.local(contentPaths.get(entry), source), 34, 10));
                 title.setForeground(source.getForeground());
                 title.setText(displayNames.get(entry.fileName()));
                 filename.setText(entry.fileName());
                 return cell;
             }
         });
-        table.setShowVerticalLines(false);
-        table.setIntercellSpacing(new Dimension(0, 1));
-        table.getTableHeader().setFont(table.getFont());
-        table.getTableHeader().setPreferredSize(new Dimension(1, 34));
+        table.getColumnModel().getColumn(1).setCellRenderer(new ChipCell());
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new Dimension(0, 0));
+        table.getTableHeader().setFont(Glass.body(true, 12));
+        table.getTableHeader().setPreferredSize(new Dimension(1, 38));
+        table.getTableHeader().setOpaque(false);
+        table.getTableHeader().setDefaultRenderer(new HeaderCell());
         table.setAutoCreateRowSorter(true);
+        table.getColumnModel().getColumn(0).setMinWidth(160);
         table.getColumnModel().getColumn(0).setPreferredWidth(300);
-        table.getColumnModel().getColumn(1).setPreferredWidth(120);
-        table.getColumnModel().getColumn(2).setPreferredWidth(120);
+        table.getColumnModel().getColumn(1).setPreferredWidth(130);
+        table.getColumnModel().getColumn(2).setPreferredWidth(90);
         table.setTransferHandler(new TransferHandler() {
             @Override
             public boolean canImport(TransferSupport support) {
@@ -667,81 +881,50 @@ extends JPanel {
             }
         });
         JScrollPane scroll = new JScrollPane(table);
-        scroll.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0), LauncherStyle.outline(10)));
-        JPanel tableInset = new JPanel(new BorderLayout());
-        tableInset.setOpaque(false);
-        tableInset.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
+        scroll.setColumnHeaderView(table.getTableHeader());
+        scroll.getColumnHeader().setOpaque(false);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setViewportBorder(null);
+        JPanel tableInset = glassPanel(new BorderLayout(), 22, false, false);
+        tableInset.setBorder(BorderFactory.createEmptyBorder(2, 6, 8, 6));
         tableInset.add(scroll);
         contentBody.add(tableInset, "table");
         contentBody.add(emptyContent(table.getTransferHandler()), "empty");
         area.add(contentBody, BorderLayout.CENTER);
-        JPanel footer = contentDropFooter = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+        JPanel footer = contentDropFooter = new JPanel(new GridBagLayout()) {
+            @Override protected void paintComponent(Graphics graphics) {
+                // the design's dashed drop strip
+                Graphics2D g = Glass.aa(graphics);
+                g.setColor(Glass.c(0x59FFFFFF));
+                g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{6f, 5f}, 0));
+                g.draw(new RoundRectangle2D.Float(.75f, .75f, getWidth() - 1.5f, getHeight() - 1.5f, 32, 32));
+                g.dispose();
+            }
+        };
         footer.setOpaque(false);
-        footer.setLayout(new FlowLayout(FlowLayout.CENTER, 8, 10));
-        footer.setBorder(BorderFactory.createDashedBorder(LauncherStyle.MUTED, 1, 5, 4, true));
+        footer.setPreferredSize(new Dimension(10, 44));
         footer.setTransferHandler(table.getTransferHandler());
         JLabel dropLabel = new JLabel("Drop files to add more content");
+        dropLabel.setIcon(new Glyph(Glyph.UPLOAD, 16, Glass.SUB));
+        dropLabel.setIconTextGap(10);
         dropLabel.setTransferHandler(table.getTransferHandler());
-        dropLabel.setFont(table.getFont());
+        dropLabel.setFont(Glass.body(true, 13));
+        dropLabel.setForeground(Glass.c(Glass.SUB));
         footer.add(dropLabel);
-        JPanel footerInset = new JPanel(new BorderLayout());
-        footerInset.setOpaque(false);
-        footerInset.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
-        footerInset.add(footer);
-        area.add(footerInset, BorderLayout.SOUTH);
+        area.add(footer, BorderLayout.SOUTH);
         this.refreshTable();
         return area;
     }
 
     private JPanel emptyContent(TransferHandler dropHandler) {
-        JPanel outer = LauncherStyle.card(new java.awt.GridBagLayout(), 18);
-        outer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createDashedBorder(LauncherStyle.EDGE, 1, 6, 4, true),
-                BorderFactory.createEmptyBorder(18, 18, 18, 18)));
-        JPanel actions = new JPanel();
-        actions.setOpaque(false);
-        actions.setLayout(new BoxLayout(actions, BoxLayout.Y_AXIS));
-        JLabel box = new JLabel(new javax.swing.Icon() {
-            public int getIconWidth() { return 76; }
-            public int getIconHeight() { return 66; }
-            public void paintIcon(Component component, java.awt.Graphics graphics, int x, int y) {
-                var g = (java.awt.Graphics2D) graphics.create();
-                g.translate(x, y);
-                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
-                        java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setStroke(new java.awt.BasicStroke(3f, java.awt.BasicStroke.CAP_ROUND,
-                        java.awt.BasicStroke.JOIN_ROUND));
-                g.setColor(LauncherStyle.MUTED);
-                g.drawPolygon(new int[]{13, 38, 63, 38}, new int[]{27, 18, 27, 38}, 4);
-                g.drawPolyline(new int[]{13, 13, 38, 63, 63}, new int[]{27, 50, 62, 50, 27}, 5);
-                g.drawLine(38, 38, 38, 62);
-                g.setColor(LauncherStyle.ACCENT);
-                g.drawLine(38, 3, 38, 11);
-                g.drawLine(25, 6, 29, 11);
-                g.drawLine(51, 6, 47, 11);
-                g.dispose();
-            }
-        });
-        box.setAlignmentX(CENTER_ALIGNMENT);
-        actions.add(box);
-        actions.add(Box.createVerticalStrut(10));
-        JLabel title = new JLabel("No content added yet");
-        title.setFont(title.getFont().deriveFont(java.awt.Font.BOLD, 35f));
-        title.setAlignmentX(CENTER_ALIGNMENT);
-        actions.add(title);
-        JLabel hint = new JLabel("Drop mods, resource packs, or shaders here");
-        hint.setForeground(LauncherStyle.MUTED);
-        hint.setAlignmentX(CENTER_ALIGNMENT);
-        actions.add(Box.createVerticalStrut(8));
-        actions.add(hint);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
-        buttons.setOpaque(false);
-        buttons.add(LauncherStyle.button("Choose files", true, this::chooseFiles));
-        actions.add(Box.createVerticalStrut(18));
-        actions.add(buttons);
-        outer.add(actions);
+        JPanel outer = emptyState(Glyph.BOX, "No content added yet", "Drop mods, resource packs, or shaders here", true,
+                wide(button("Choose files", Glyph.PLUS, true, this::chooseFiles, 50), 220));
         outer.setTransferHandler(dropHandler);
-        actions.setTransferHandler(dropHandler);
+        for (Component child : outer.getComponents()) {
+            if (child instanceof JComponent box) box.setTransferHandler(dropHandler);
+        }
         return outer;
     }
 
@@ -881,21 +1064,43 @@ extends JPanel {
 
     private JToggleButton filterTab(String label, InstalledContentScanner.Category category, ButtonGroup group, boolean selected) {
         JToggleButton tab = new JToggleButton(label) {
-            @Override protected void paintComponent(java.awt.Graphics graphics) {
-                var g = (java.awt.Graphics2D) graphics.create();
-                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(isSelected() ? LauncherStyle.ACCENT : LauncherStyle.SURFACE);
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 13, 13);
+            @Override protected void paintComponent(Graphics graphics) {
+                // the design's .fl filter chips: dark glass, the selected one in the accent gradient
+                Graphics2D g = Glass.aa(graphics);
+                int w = getWidth(), h = getHeight();
+                RoundRectangle2D shape = new RoundRectangle2D.Float(0, 0, w, h, 24, 24);
+                if (isSelected()) {
+                    g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFA78BFA), w * .55f, h, Glass.c(0xFF7C3AED)));
+                    g.fill(shape);
+                    Glass.gloss(g, 0, 0, w, h, 12);
+                    g.setColor(Glass.c(0x73FFFFFF));
+                } else {
+                    g.setColor(Glass.c(0x991A0B3D));
+                    g.fill(shape);
+                    g.setColor(Glass.c(0x33FFFFFF));
+                }
+                g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 23, 23));
+                if (getModel().isRollover()) Glass.hover(g, 0, 0, w, h, 12, 1f);
+                if (isFocusOwner()) {
+                    g.setColor(Glass.c(0xCCC4B5FD));
+                    g.draw(new RoundRectangle2D.Float(1.5f, 1.5f, w - 3, h - 3, 21, 21));
+                }
                 g.dispose();
-                setForeground(isSelected() ? Color.BLACK : LauncherStyle.INK);
+                setForeground(Glass.c(isSelected() ? Glass.INK : Glass.TEXT));
                 super.paintComponent(graphics);
             }
         };
         tab.setContentAreaFilled(false);
-        tab.setBorder(BorderFactory.createCompoundBorder(LauncherStyle.outline(13),
-                BorderFactory.createEmptyBorder(6, 13, 6, 13)));
+        tab.setOpaque(false);
+        tab.setRolloverEnabled(true);
+        tab.setFont(Glass.body(true, 12));
+        int line = tab.getFontMetrics(tab.getFont()).getHeight();
+        int pad = Math.max(2, (34 - line) / 2);
+        tab.setBorder(BorderFactory.createEmptyBorder(pad, 14, 34 - line - pad, 14));
+        tab.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
         tab.setSelected(selected);
         tab.setFocusPainted(false);
+        tab.addChangeListener(e -> tab.repaint());
         tab.addActionListener(e -> {
             this.activeFilter = category;
             filterContent();
@@ -944,6 +1149,495 @@ extends JPanel {
         if (!tableModel.entries.equals(filtered)) tableModel.setEntries(filtered);
         contentLayout.show(contentBody, scannedContent.isEmpty() ? "empty" : "table");
         if (contentDropFooter != null) contentDropFooter.setVisible(!scannedContent.isEmpty());
+    }
+
+    // ------------------------------------------------------------------ look helpers (purple glass)
+
+    private static final String EMPTY_CARD = "krovex.emptyCard";
+
+    private static <T extends JComponent> T clear(T component) {
+        component.setOpaque(false);
+        return component;
+    }
+
+    /** A glass panel: light (.glass) or dark; {@code dashed} adds the drop-zone outline inside it. */
+    private static JPanel glassPanel(LayoutManager layout, int radius, boolean dark, boolean dashed) {
+        JPanel panel = new JPanel(layout) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                int w = getWidth(), h = getHeight();
+                float r = Math.min(radius, h / 2f);
+                Glass.glass(g, 0, 0, w, h, r, dark, false);
+                if (dashed) {
+                    g.setColor(Glass.c(0x40FFFFFF));
+                    g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{6f, 5f}, 0));
+                    float inset = 10, ir = Math.max(4, r - inset);
+                    g.draw(new RoundRectangle2D.Float(inset, inset, w - inset * 2, h - inset * 2, ir * 2, ir * 2));
+                }
+                g.dispose();
+            }
+        };
+        panel.setOpaque(false);
+        return panel;
+    }
+
+    /** A glass or primary button with an optional glyph, {@code height} px tall. */
+    private static JButton button(String text, String glyph, boolean primary, Runnable action, int height) {
+        JButton button = LauncherStyle.button(text, primary, action);
+        button.setFont(Glass.body(true, 14));
+        if (glyph != null) {
+            button.setIcon(new Glyph(glyph, 16, Glass.INK));
+            button.setIconTextGap(8);
+        }
+        button.putClientProperty("krovex.height", height);
+        pad(button, text.isEmpty() ? 14 : 18);
+        return button;
+    }
+
+    private static void pad(JButton button, int side) {
+        int height = button.getClientProperty("krovex.height") instanceof Integer h ? h : 44;
+        int line = Math.max(button.getFontMetrics(button.getFont()).getHeight(), button.getIcon() == null ? 0 : 16);
+        int top = Math.max(2, (height - line) / 2);
+        button.setBorder(BorderFactory.createEmptyBorder(top, side, Math.max(2, height - line - top), side));
+    }
+
+    /** Switches a header button between text + glyph and glyph only (narrow windows). */
+    private static void iconOnly(JButton button, String text, String glyph, String name) {
+        button.setText(text);
+        button.setIcon(new Glyph(glyph, 16, Glass.INK));
+        button.setToolTipText(text.isEmpty() ? name : null);
+        button.getAccessibleContext().setAccessibleName(name);
+        pad(button, text.isEmpty() ? 15 : 18);
+    }
+
+    /** Pads a button sideways so it is at least {@code width} wide (the design's fixed-width buttons). */
+    private static JButton wide(JButton button, int width) {
+        int now = button.getPreferredSize().width;
+        if (now < width) {
+            Insets in = button.getInsets();
+            int extra = (width - now) / 2;
+            button.setBorder(BorderFactory.createEmptyBorder(in.top, in.left + extra, in.bottom, in.right + width - now - extra));
+        }
+        return button;
+    }
+
+    private static JLabel fieldLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(Glass.body(true, 13));
+        label.setForeground(Glass.c(Glass.SUB));
+        return label;
+    }
+
+    /** A text field with the design's .inp face (dark glass, accent border when focused), optional search glyph. */
+    private static JTextField field(String text, int columns, String placeholder, boolean search, int height) {
+        JTextField field = new JTextField(text, columns) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                Glass.input(g, 0, 0, getWidth(), getHeight(), 12, isFocusOwner());
+                if (search) new Glyph(Glyph.SEARCH, 16, Glass.MUTED).paintIcon(this, g, 14, (getHeight() - 16) / 2);
+                g.dispose();
+                super.paintComponent(graphics);
+                if (placeholder != null && getText().isEmpty()) {
+                    Graphics2D t = Glass.aa(graphics);
+                    t.setFont(getFont());
+                    t.setColor(Glass.c(Glass.MUTED));
+                    Insets in = getInsets();
+                    FontMetrics fm = t.getFontMetrics();
+                    t.clipRect(in.left, 0, Math.max(0, getWidth() - in.left - in.right), getHeight());
+                    t.drawString(placeholder, in.left, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                    t.dispose();
+                }
+            }
+        };
+        field.setOpaque(false);
+        field.setFont(Glass.body(false, 13.5f));
+        field.setForeground(Glass.c(Glass.TEXT));
+        field.setCaretColor(Glass.c(Glass.INK));
+        field.setSelectionColor(Glass.c(0xFF6D28D9));
+        field.setSelectedTextColor(Glass.c(Glass.INK));
+        int line = field.getFontMetrics(field.getFont()).getHeight();
+        int top = Math.max(2, (height - line) / 2);
+        field.setBorder(BorderFactory.createEmptyBorder(top, search ? 40 : 12, Math.max(2, height - line - top), 12));
+        field.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusGained(java.awt.event.FocusEvent e) { field.repaint(); }
+            @Override public void focusLost(java.awt.event.FocusEvent e) { field.repaint(); }
+        });
+        return field;
+    }
+
+    /** The design's empty-state card: glowing icon tile, heading, text and the real buttons, centred in a glass card. */
+    private static JPanel emptyState(String glyph, String title, String body, boolean dashed, JComponent... actions) {
+        JPanel card = glassPanel(new GridBagLayout(), 26, false, dashed);
+        card.putClientProperty(EMPTY_CARD, Boolean.TRUE);
+        JPanel box = clear(new JPanel());
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+        JComponent tile = new JComponent() {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                float x = 20, y = 14, s = 84;
+                Glass.shadow(g, x, y, s, s, 26, 0, 34, 0x8CA78BFA);
+                RoundRectangle2D shape = new RoundRectangle2D.Float(x, y, s, s, 52, 52);
+                g.setPaint(new GradientPaint(x, y, Glass.c(0x80A78BFA), x + s, y + s, Glass.c(0x4D7C3AED)));
+                g.fill(shape);
+                g.setColor(Glass.c(0x59FFFFFF));
+                g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, s - 1, s - 1, 51, 51));
+                new Glyph(glyph, 38, Glass.INK).paintIcon(this, g, (int) (x + (s - 38) / 2), (int) (y + (s - 38) / 2));
+                g.dispose();
+            }
+        };
+        Dimension tileSize = new Dimension(124, 112);
+        tile.setPreferredSize(tileSize);
+        tile.setMaximumSize(tileSize);
+        tile.setAlignmentX(CENTER_ALIGNMENT);
+        box.add(tile);
+        WrapText heading = new WrapText(title, Glass.head(false, 22), Glass.c(Glass.INK), 560);
+        WrapText text = new WrapText(body, Glass.body(false, 13), Glass.c(Glass.SUB), 420);
+        box.add(heading);
+        box.add(Box.createVerticalStrut(10));
+        box.add(text);
+        JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0)));
+        buttons.setAlignmentX(CENTER_ALIGNMENT);
+        for (JComponent action : actions) buttons.add(action);
+        buttons.setMaximumSize(buttons.getPreferredSize());
+        box.add(Box.createVerticalStrut(18));
+        box.add(buttons);
+        GridBagConstraints at = new GridBagConstraints();
+        at.insets = new Insets(20, 24, 24, 24);
+        card.add(box, at);
+        card.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) {
+                heading.invalidate();
+                text.invalidate();
+                card.revalidate();
+            }
+        });
+        return card;
+    }
+
+    /** Centred text that wraps to the width of its empty-state card (at most {@code max} px). */
+    private static final class WrapText extends JComponent {
+        private final String text;
+
+        @Override public javax.accessibility.AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) accessibleContext = new AccessibleJComponent() {
+                @Override public javax.accessibility.AccessibleRole getAccessibleRole() { return javax.accessibility.AccessibleRole.LABEL; }
+            };
+            return accessibleContext;
+        }
+        private final int max;
+
+        WrapText(String text, Font font, Color colour, int max) {
+            this.text = text;
+            this.max = max;
+            setFont(font);
+            setForeground(colour);
+            setAlignmentX(CENTER_ALIGNMENT);
+            getAccessibleContext().setAccessibleName(text);
+        }
+
+        private int lineWidth() {
+            Container card = getParent();
+            while (card != null && !(card instanceof JComponent c && c.getClientProperty(EMPTY_CARD) != null)) card = card.getParent();
+            int available = card == null || card.getWidth() <= 0 ? max : card.getWidth() - 72;
+            return Math.max(80, Math.min(max, available));
+        }
+
+        private List<String> lines(int width) {
+            FontMetrics fm = getFontMetrics(getFont());
+            List<String> out = new java.util.ArrayList<>();
+            StringBuilder line = new StringBuilder();
+            for (String word : text.split(" ")) {
+                String next = line.isEmpty() ? word : line + " " + word;
+                if (fm.stringWidth(next) <= width) {
+                    line.setLength(0);
+                    line.append(next);
+                    continue;
+                }
+                if (!line.isEmpty()) out.add(line.toString());
+                line.setLength(0);
+                // a single word wider than the line is split by characters
+                String rest = word;
+                while (fm.stringWidth(rest) > width && rest.length() > 1) {
+                    int cut = rest.length() - 1;
+                    while (cut > 1 && fm.stringWidth(rest.substring(0, cut)) > width) cut--;
+                    out.add(rest.substring(0, cut));
+                    rest = rest.substring(cut);
+                }
+                line.append(rest);
+            }
+            if (!line.isEmpty()) out.add(line.toString());
+            return out;
+        }
+
+        @Override public Dimension getPreferredSize() {
+            int width = lineWidth();
+            FontMetrics fm = getFontMetrics(getFont());
+            return new Dimension(width, Math.max(1, lines(width).size()) * fm.getHeight());
+        }
+        @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+        @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Glass.aa(graphics);
+            g.setFont(getFont());
+            g.setColor(getForeground());
+            FontMetrics fm = g.getFontMetrics();
+            int y = fm.getAscent();
+            for (String line : lines(getWidth())) {
+                g.drawString(line, (getWidth() - fm.stringWidth(line)) / 2, y);
+                y += fm.getHeight();
+            }
+            g.dispose();
+        }
+    }
+
+    /** The instance art in the header: 96 px, cover-cropped, rounded, with a light inner edge. */
+    private static final class ArtTile extends JLabel {
+        private static final int SIZE = 96;
+        private Icon cachedFor;
+        private BufferedImage cached;
+
+        ArtTile(Icon icon) {
+            super(icon);
+            setPreferredSize(new Dimension(SIZE, SIZE));
+            setMinimumSize(new Dimension(SIZE, SIZE));
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Icon icon = getIcon();
+            Graphics2D g = Glass.aa(graphics);
+            RoundRectangle2D shape = new RoundRectangle2D.Float(0, 0, SIZE, SIZE, 36, 36);
+            if (icon != null && icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
+                if (cachedFor != icon || cached == null) {
+                    cached = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D paint = cached.createGraphics();
+                    icon.paintIcon(this, paint, 0, 0);
+                    paint.dispose();
+                    cachedFor = icon;
+                }
+                double scale = Math.max((double) SIZE / cached.getWidth(), (double) SIZE / cached.getHeight());
+                int w = (int) Math.round(cached.getWidth() * scale), h = (int) Math.round(cached.getHeight() * scale);
+                Graphics2D clip = (Graphics2D) g.create();
+                clip.clip(shape);
+                clip.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                clip.drawImage(cached, (SIZE - w) / 2, (SIZE - h) / 2, w, h, null);
+                clip.dispose();
+            }
+            g.setColor(Glass.c(0x40FFFFFF));
+            g.draw(new RoundRectangle2D.Float(.5f, .5f, SIZE - 1, SIZE - 1, 35, 35));
+            g.dispose();
+        }
+    }
+
+    /** A content icon shown at {@code size} px with rounded corners and a light edge (the design's row icons). */
+    private static final class RoundIcon implements Icon {
+        private final Icon inner;
+        private final int size;
+        private final int radius;
+
+        RoundIcon(Icon inner, int size, int radius) {
+            this.inner = inner;
+            this.size = size;
+            this.radius = radius;
+        }
+
+        @Override public int getIconWidth() { return size; }
+        @Override public int getIconHeight() { return size; }
+
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = Glass.aa(graphics);
+            g.translate(x, y);
+            RoundRectangle2D shape = new RoundRectangle2D.Float(0, 0, size, size, radius * 2, radius * 2);
+            if (inner != null && inner.getIconWidth() > 0) {
+                Graphics2D clip = (Graphics2D) g.create();
+                clip.clip(shape);
+                clip.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                double scale = (double) size / Math.max(inner.getIconWidth(), inner.getIconHeight());
+                clip.scale(scale, scale);
+                inner.paintIcon(component, clip, 0, 0);
+                clip.dispose();
+            }
+            g.setColor(Glass.c(0x4DFFFFFF));
+            g.draw(new RoundRectangle2D.Float(.5f, .5f, size - 1, size - 1, radius * 2 - 1, radius * 2 - 1));
+            g.dispose();
+        }
+    }
+
+    /** Type column: the value in a small chip (.chip). */
+    private static final class ChipCell extends JLabel implements TableCellRenderer {
+        ChipCell() {
+            setFont(Glass.body(true, 11));
+            setOpaque(false);
+        }
+
+        @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+                                                                 boolean focused, int row, int column) {
+            setText(value == null ? "" : value.toString());
+            return this;
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            String value = getText();
+            if (value == null || value.isEmpty()) return;
+            Graphics2D g = Glass.aa(graphics);
+            g.setFont(getFont());
+            FontMetrics fm = g.getFontMetrics();
+            Insets in = getInsets();
+            int available = Math.max(0, getWidth() - in.left - in.right);
+            String shown = value;
+            while (shown.length() > 1 && fm.stringWidth(shown) + 18 > available) shown = shown.substring(0, shown.length() - 1);
+            if (!shown.equals(value)) shown = shown.length() > 1 ? shown.substring(0, shown.length() - 1) + "…" : shown;
+            int w = Math.min(available, fm.stringWidth(shown) + 18), h = 22;
+            int x = in.left, y = (getHeight() - h) / 2;
+            Glass.chip(g, x, y, w, h);
+            g.setColor(Glass.c(Glass.INK));
+            g.drawString(shown, x + 9, y + (h - fm.getHeight()) / 2 + fm.getAscent());
+            g.dispose();
+        }
+    }
+
+    /** Column headers: small bold capitals in the muted colour, with a chevron on the sorted column. */
+    private static final class HeaderCell extends JLabel implements TableCellRenderer {
+        HeaderCell() {
+            setOpaque(false);
+            setForeground(Glass.c(Glass.MUTED));
+            setHorizontalTextPosition(SwingConstants.LEADING);
+            setIconTextGap(6);
+        }
+
+        @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+                                                                 boolean focused, int row, int column) {
+            int model = table.convertColumnIndexToModel(column);
+            setText(value == null ? "" : value.toString().toUpperCase(Locale.ROOT));
+            setFont(Glass.body(true, 12).deriveFont(java.util.Map.of(java.awt.font.TextAttribute.TRACKING, .06f)));
+            setHorizontalAlignment(model >= 3 ? SwingConstants.CENTER : SwingConstants.LEFT);
+            setBorder(BorderFactory.createEmptyBorder(0, model == 0 ? 52 : model >= 3 ? 0 : 2, 0, 0));
+            Icon sort = null;
+            RowSorter<?> sorter = table.getRowSorter();
+            if (sorter != null && !sorter.getSortKeys().isEmpty()) {
+                RowSorter.SortKey key = sorter.getSortKeys().get(0);
+                if (key.getColumn() == model && key.getSortOrder() != SortOrder.UNSORTED) {
+                    sort = new Glyph(key.getSortOrder() == SortOrder.ASCENDING ? Glyph.UP : Glyph.CHEVRON, 11, Glass.MUTED);
+                }
+            }
+            setIcon(sort);
+            return this;
+        }
+    }
+
+    /** Small line glyphs drawn in a 24-unit box (the design's icons), in a theme colour. */
+    private static final class Glyph implements Icon {
+        static final String PLAY = "play", STOP = "stop", GEAR = "gear", CHEVRON = "chevron", UP = "up", DOTS = "dots",
+                BACK = "back", PLUS = "plus", REFRESH = "refresh", SEARCH = "search", FOLDER = "folder", WORLD = "world",
+                LOG = "log", SHARE = "share", UPLOAD = "upload", CAMERA = "camera", BOX = "box", GLOBE = "globe",
+                TRASH = "trash";
+        private final String kind;
+        private final int size;
+        private final int argb;
+
+        Glyph(String kind, int size, int argb) {
+            this.kind = kind;
+            this.size = size;
+            this.argb = argb;
+        }
+
+        @Override public int getIconWidth() { return size; }
+        @Override public int getIconHeight() { return size; }
+
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = Glass.aa(graphics);
+            g.translate(x, y);
+            g.scale(size / 24.0, size / 24.0);
+            Color colour = Glass.c(argb);
+            if (component != null && !component.isEnabled()) colour = Glass.c(Glass.MUTED);
+            g.setColor(colour);
+            g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            switch (kind) {
+                case PLAY -> {
+                    Path2D p = new Path2D.Float();
+                    p.moveTo(7, 4.5); p.lineTo(19.5, 12); p.lineTo(7, 19.5); p.closePath();
+                    g.fill(p);
+                    g.draw(p);
+                }
+                case STOP -> g.fill(new RoundRectangle2D.Float(6, 6, 12, 12, 4, 4));
+                case GEAR -> {
+                    g.draw(new Ellipse2D.Float(8.5f, 8.5f, 7, 7));
+                    g.draw(new Ellipse2D.Float(4.5f, 4.5f, 15, 15));
+                    for (int i = 0; i < 8; i++) {
+                        double a = Math.PI / 4 * i;
+                        g.draw(new Line2D.Double(12 + Math.cos(a) * 7.5, 12 + Math.sin(a) * 7.5,
+                                12 + Math.cos(a) * 10, 12 + Math.sin(a) * 10));
+                    }
+                }
+                case CHEVRON -> polyline(g, 6, 9, 12, 15, 18, 9);
+                case UP -> polyline(g, 6, 15, 12, 9, 18, 15);
+                case BACK -> polyline(g, 15, 5, 8, 12, 15, 19);
+                case DOTS -> {
+                    for (int cx : new int[]{5, 12, 19}) g.fill(new Ellipse2D.Float(cx - 2.2f, 9.8f, 4.4f, 4.4f));
+                }
+                case PLUS -> {
+                    g.draw(new Line2D.Float(12, 5, 12, 19));
+                    g.draw(new Line2D.Float(5, 12, 19, 12));
+                }
+                case REFRESH -> {
+                    g.draw(new Arc2D.Float(4.5f, 4.5f, 15, 15, 70, 290, Arc2D.OPEN));
+                    polyline(g, 13, 2.5f, 15.5f, 5.2f, 12.6f, 7.6f);
+                }
+                case SEARCH -> {
+                    g.draw(new Ellipse2D.Float(4, 4, 12.5f, 12.5f));
+                    g.draw(new Line2D.Float(14.8f, 14.8f, 20, 20));
+                }
+                case FOLDER -> {
+                    Path2D p = new Path2D.Float();
+                    p.moveTo(3, 18); p.lineTo(3, 6.5); p.quadTo(3, 5, 4.5, 5); p.lineTo(9, 5); p.lineTo(11, 7.5);
+                    p.lineTo(19.5, 7.5); p.quadTo(21, 7.5, 21, 9); p.lineTo(21, 18); p.quadTo(21, 19.5, 19.5, 19.5);
+                    p.lineTo(4.5, 19.5); p.quadTo(3, 19.5, 3, 18); p.closePath();
+                    g.draw(p);
+                }
+                case WORLD, GLOBE -> {
+                    g.draw(new Ellipse2D.Float(3, 3, 18, 18));
+                    g.draw(new Ellipse2D.Float(8, 3, 8, 18));
+                    g.draw(new Line2D.Float(3.5f, 12, 20.5f, 12));
+                }
+                case LOG -> {
+                    g.draw(new RoundRectangle2D.Float(5, 3, 14, 18, 5, 5));
+                    g.draw(new Line2D.Float(8.5f, 8, 15.5f, 8));
+                    g.draw(new Line2D.Float(8.5f, 12, 15.5f, 12));
+                    g.draw(new Line2D.Float(8.5f, 16, 13, 16));
+                }
+                case SHARE, UPLOAD -> {
+                    g.draw(new Line2D.Float(12, 4, 12, 15));
+                    polyline(g, 7.5f, 8.5f, 12, 4, 16.5f, 8.5f);
+                    polyline(g, 5, 13, 5, 19.5f, 19, 19.5f, 19, 13);
+                }
+                case CAMERA -> {
+                    g.draw(new RoundRectangle2D.Float(3, 7, 18, 13, 5, 5));
+                    g.draw(new Ellipse2D.Float(8.5f, 9.5f, 7, 7));
+                    polyline(g, 8, 7, 9.5f, 4.5f, 14.5f, 4.5f, 16, 7);
+                }
+                case BOX -> {
+                    Path2D top = new Path2D.Float();
+                    top.moveTo(4, 8.5); top.lineTo(12, 5); top.lineTo(20, 8.5); top.lineTo(12, 12); top.closePath();
+                    g.draw(top);
+                    polyline(g, 4, 8.5f, 4, 16, 12, 20, 20, 16, 20, 8.5f);
+                    g.draw(new Line2D.Float(12, 12, 12, 20));
+                }
+                case TRASH -> {
+                    g.draw(new Line2D.Float(4.5f, 7, 19.5f, 7));
+                    g.draw(new Line2D.Float(9.5f, 4, 14.5f, 4));
+                    g.draw(new RoundRectangle2D.Float(6.5f, 9, 11, 11.5f, 4, 4));
+                }
+                default -> { }
+            }
+            g.dispose();
+        }
+
+        private static void polyline(Graphics2D g, float... points) {
+            Path2D p = new Path2D.Float();
+            p.moveTo(points[0], points[1]);
+            for (int i = 2; i + 1 < points.length; i += 2) p.lineTo(points[i], points[i + 1]);
+            g.draw(p);
+        }
     }
 
     private static final class SimpleDocListener
