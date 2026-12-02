@@ -70,7 +70,7 @@ extends JFrame {
                     var image = new java.awt.image.BufferedImage(size, size,
                             java.awt.image.BufferedImage.TYPE_INT_ARGB);
                     var graphics = image.createGraphics();
-                    MockupChrome.icon("brand", size).paintIcon(this, graphics, 0, 0);
+                    MockupChrome.icon("brandPurple", size).paintIcon(this, graphics, 0, 0);   // window / taskbar icon: always purple
                     graphics.dispose();
                     return (java.awt.Image) image;
                 }).toList());
