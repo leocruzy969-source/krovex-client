@@ -180,6 +180,20 @@ public final class LocalMediaSession {
     public void send(String command) {
         if (!windows()) return;
         Thread.ofVirtual().start(() -> {
+            // the running reader takes commands on stdin: no new PowerShell (each new one can flash a console window)
+            Process running = process;
+            if (running != null && running.isAlive()) {
+                try {
+                    synchronized (this) {
+                        var in = running.getOutputStream();
+                        in.write((command + '\n').getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                        in.flush();
+                    }
+                    return;
+                } catch (IOException ignored) {
+                    // fall back to a one-off PowerShell below
+                }
+            }
             try {
                 new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
                         "-ExecutionPolicy", "Bypass", "-File", scriptFile().toString(), command)

@@ -94,6 +94,8 @@ public final class SkyRenderer implements AutoCloseable {
             case RIBBON_SKY -> new Palette(0xFF9C7AE0, 0xFFB680DA, 0xFFA85CB8);
             case OVERCAST -> new Palette(0xFFA2A9B4, 0xFFBFC4CC, 0xFFDCDFE5);
             case SQUALL -> new Palette(0xFF0A0C11, 0xFF161922, 0xFF2A2E39);
+            case MAJESTIC -> new Palette(0xFF0E3C7A, 0xFF2B6CA6, 0xFF9AD6EE);
+            case BROODING -> new Palette(0xFF42464E, 0xFF686D76, 0xFFD9DFE8);
             case INFERNO -> new Palette(0xFF0F0305, 0xFF45100C, 0xFFE0511C);
             case MATRIX -> new Palette(0xFF000805, 0xFF011309, 0xFF04301A);
             case GOLDEN_HOUR -> new Palette(0xFFE2AE7C, 0xFFE0A468, 0xFFFFD389);   // warm all the way up (the old deep-blue zenith showed as a hole)
@@ -309,6 +311,8 @@ public final class SkyRenderer implements AutoCloseable {
             case RIBBON_SKY -> buildRibbonSky(m, next.primary(), next.secondary());
             case OVERCAST -> buildOvercast(m, next.primary(), next.secondary());
             case SQUALL -> buildSquall(m, next.primary(), next.secondary());
+            case MAJESTIC -> buildMajestic(m, next.primary(), next.secondary());
+            case BROODING -> buildBrooding(m, next.primary(), next.secondary());
             default -> throw new IllegalArgumentException("No mesh for " + next.kind());
         }
         return m;
@@ -1745,6 +1749,108 @@ public final class SkyRenderer implements AutoCloseable {
     /** Squall: near-black slate with stark white streaks, more and tighter swirls, a narrow hard break of light. */
     private void buildSquall(Mesh m, int primary, int secondary) {
         brushSky(m, primary, secondary, new BrushLook(9137, 7, 70, new int[] {95, 100, 110, 80}, .32f, 1.1f, 1.5f, 140, 2.6f, .22f));
+    }
+
+    /**
+     * Brooding Grey: a low lid of soft, lumpy grey cloud, darkest overhead, lighter and hazier toward the horizon, with a
+     * pale bright band all the way round where the cloud thins out.
+     */
+    private void buildBrooding(Mesh m, int primary, int secondary) {
+        Random r = new Random(5813);
+        int dark = mix(secondary, 0xFF000000, .15f), mid = mix(secondary, primary, .35f), light = mix(secondary, primary, .7f);
+        horizonGlow(m, 0xFFF4F7FB, 240, .26f, .14f);                      // the pale band where the cloud thins out
+        emit(m, 0f, null, null);
+        for (int pass = 0; pass < 3; pass++) {                             // big soft masses, then medium lumps, then light tops
+            int count = new int[] {120, 260, 160}[pass];
+            for (int i = 0; i < count; i++) {
+                float az = r.nextFloat() * TAU, el = (float) Math.asin(r.nextFloat()) * 1.02f;   // even over the dome
+                if (el < .05f) continue;
+                float up = Math.clamp(el / 1.4f, 0f, 1f);                  // 0 at the horizon, 1 overhead
+                float size = (new float[] {.32f, .16f, .09f}[pass]) * (.7f + r.nextFloat() * .6f);
+                int color = switch (pass) {
+                    case 0 -> mix(mid, dark, up * .8f + r.nextFloat() * .2f);
+                    case 1 -> mix(mix(light, mid, up), dark, r.nextFloat() * .55f);
+                    default -> mix(light, primary, r.nextFloat() * .4f * (1 - up));
+                };
+                float a = (new float[] {150, 120, 70}[pass]) * (.7f + r.nextFloat() * .3f);
+                puff(m, az, Math.min(el, 1.5f), 0, 0, size * 1.5f, size, color, a, r);
+            }
+            emit(m, .1f + pass * .06f, breathe(pass * 1.7f, .12f, .1f), sway(.015f, .07f + pass * .02f, pass));
+        }
+    }
+
+    /**
+     * Majestic Clouds: a deep blue sky with towering, sunlit cumulus that tower up from the horizon and reach overhead,
+     * cream-white where the light hits and blue-grey in shadow, thin cirrus wisps high up, a soft cyan haze on the
+     * horizon and slowly twinkling specks of light in the blue.
+     */
+    private void buildMajestic(Mesh m, int primary, int secondary) {
+        Random r = new Random(6060);
+        int lit = primary, shade = secondary, cream = 0xFFFFF1CC, haze = 0xFFC8F0FF, steel = 0xFF3E5E80;
+
+        // 1) bright cyan haze along the horizon and the sun's glow
+        horizonGlow(m, haze, 150, .45f, .2f);
+        float sunAz = .7f;
+        puff(m, sunAz, .55f, 0, 0, .9f, .55f, 0xFFFFF6DE, 70, r);
+        puff(m, sunAz, .55f, 0, 0, .3f, .22f, 0xFFFFFFF4, 120, r);
+        emit(m, .05f, breathe(0f, .2f, .12f), null);
+
+        // 2) thin cirrus wisps high in the blue
+        for (int i = 0; i < 26; i++) {
+            float az = r.nextFloat() * TAU, el = .45f + r.nextFloat() * .6f;
+            float length = .5f + r.nextFloat() * .9f, wave = .02f + r.nextFloat() * .04f, phase = r.nextFloat() * TAU;
+            List<float[]> rough = new ArrayList<>();
+            for (int k = 0; k <= 6; k++) {
+                float t = k / 6f;
+                rough.add(new float[] {az + t * length / Math.max(.3f, (float) Math.cos(el)), Math.clamp(el + wave * (float) Math.sin(phase + t * 3.7f), .1f, 1.5f)});
+            }
+            List<float[]> path = smooth(rough, 4);
+            int n = path.size();
+            float broad = .012f + r.nextFloat() * .03f, peak = 40 + r.nextFloat() * 55;
+            float[] width = new float[n], alphaAt = new float[n];
+            for (int k = 0; k < n; k++) {
+                float t = k / (float) (n - 1), taper = (float) Math.sin(t * Math.PI);
+                width[k] = broad * (.3f + .7f * taper);
+                alphaAt[k] = peak * taper;
+            }
+            softStrip(m, path, width, mix(0xFFFFFFFF, haze, r.nextFloat() * .5f), alphaAt);
+        }
+        emit(m, .25f, breathe(1f, .18f, .2f), sway(.02f, .1f, 0f));
+
+        // 3) high soft cloud banks so the top of the sky is not empty
+        for (int i = 0; i < 9; i++) {
+            float az = r.nextFloat() * TAU, el = .95f + r.nextFloat() * .5f, size = .16f + r.nextFloat() * .2f;
+            puff(m, az, Math.min(el, 1.48f), 0, 0, size * 1.7f, size, mix(cream, 0xFFFFFFFF, r.nextFloat() * .5f), 60 + r.nextFloat() * 50, r);
+        }
+        emit(m, .12f, breathe(.5f, .14f, .15f), null);
+
+        // 4) towering cumulus: far (low, smaller) and near (huge, reaching high), lit cream on top, blue-grey underneath
+        int[] towers = {6, 5};
+        float[] towerSpin = {.08f, .16f};
+        for (int layer = 0; layer < 2; layer++) {
+            float near = layer;
+            for (int i = 0; i < towers[layer]; i++) {
+                float az = (i + r.nextFloat() * .7f) * TAU / towers[layer];
+                float el = .05f + r.nextFloat() * (.18f + .2f * near);
+                float size = (.6f + near * .55f) * (.8f + r.nextFloat() * .5f);
+                tower(m, r, az, el, size, mix(cream, 0xFFFFFFFF, .25f), steel, 190 + near * 60);
+                if (near > 0 && r.nextFloat() < .6f) tower(m, r, az + .12f, el + size * .45f, size * .7f, 0xFFFFFFFF, mix(steel, shade, .5f), 210);   // a second storey
+            }
+            emit(m, towerSpin[layer], breathe(layer * 1.3f, .12f, .1f), sway(.02f + layer * .01f, .08f + layer * .03f, layer * 2f));
+        }
+
+        // 5) a few twinkling clusters of light specks in the blue
+        for (int c = 0; c < 6; c++) {
+            float az = r.nextFloat() * TAU, el = .45f + r.nextFloat() * .7f;
+            for (int i = 0; i < 26; i++) {
+                float da = (float) (r.nextGaussian() * .05f), de = (float) (r.nextGaussian() * .04f);
+                orb(m, az + da, Math.min(1.5f, el + de), .003f + r.nextFloat() * .005f, mix(haze, 0xFFFFFFFF, r.nextFloat()), 120 + r.nextFloat() * 120, .1f);
+            }
+        }
+        for (int i = 0; i < 90; i++) {
+            orb(m, r.nextFloat() * TAU, .3f + r.nextFloat() * 1.15f, .002f + r.nextFloat() * .003f, 0xFFE8FBFF, 80 + r.nextFloat() * 100, .1f);
+        }
+        emit(m, .02f, breathe(2f, 1.1f, .6f), null);
     }
 
     /** The knobs that make the painterly storm sky into different skies (the swirl count, stroke counts, light position ...). */

@@ -15,7 +15,7 @@ public final class SkyPreset {
 
     public enum Kind { VANILLA, TOPOGRAPHIC_LINES, THUNDERCLOUDS, AURORA_RIBBONS, STARFIELD, NEBULA, SYNTHWAVE, GALAXY, DUSK,
         SNOWFALL, SAKURA, OCEAN, INFERNO, MATRIX, GOLDEN_HOUR, VORTEX, FIREFLIES,
-        PRISM, RAINFALL, COSMIC_RIFT, METEORS, BLACK_HOLE, LANTERNS, TEMPEST, RIBBON_SKY, OVERCAST, SQUALL, IMAGE }
+        PRISM, RAINFALL, COSMIC_RIFT, METEORS, BLACK_HOLE, LANTERNS, TEMPEST, RIBBON_SKY, OVERCAST, SQUALL, MAJESTIC, BROODING, IMAGE }
 
     private final String id;
     private String name;
@@ -168,6 +168,8 @@ public final class SkyPreset {
     public static SkyPreset tempest() { return make("tempest", "Tempest", Kind.TEMPEST, 0xFF9A9EA8, 0xFF0B0C11, .7f); }
 
     /** Lilac / magenta cloud sky: primary = lit cloud tops, secondary = the shaded magenta underneath. */
+    public static SkyPreset majestic() { return make("majestic-clouds", "Majestic Clouds", Kind.MAJESTIC, 0xFFFFF4DC, 0xFF55708E, .4f); }
+    public static SkyPreset brooding() { return make("brooding-grey", "Brooding Grey", Kind.BROODING, 0xFFE4E8EE, 0xFF3A3E46, .5f); }
     public static SkyPreset ribbonSky() { return make("ribbon-sky", "Ribbon Sky", Kind.RIBBON_SKY, 0xFFF4EAFF, 0xFF8E4CB4, .6f); }
 
     /** Pale silver-white and light grey overcast (primary = bright cloud, secondary = grey underside). */

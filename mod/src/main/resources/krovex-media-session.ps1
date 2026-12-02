@@ -4,6 +4,8 @@
 #   <playing 0/1> TAB <position ms> TAB <duration ms> TAB <cover token> TAB <artist> TAB <title>
 # The cover token changes whenever a new cover image was written to -CoverPath (64x64 PNG).
 # Optional argument: toggle | next | previous  -> sends that command to Spotify once and exits.
+# While running, a line on stdin (play / pause / toggle / next / previous) is sent to Spotify too, so the game never has
+# to start a second PowerShell (each new one can flash a console window for a moment).
 param([string]$Command = '', [string]$CoverPath = '')
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -25,17 +27,20 @@ function Find-Spotify {
     return $null
 }
 
-if ($Command -ne '') {
+function Send-Command($name) {
     $session = Find-Spotify
-    if ($null -ne $session) {
-        switch ($Command) {
-            'play'     { [void](Await ($session.TryPlayAsync()) ([bool])) }
-            'pause'    { [void](Await ($session.TryPauseAsync()) ([bool])) }
-            'toggle'   { [void](Await ($session.TryTogglePlayPauseAsync()) ([bool])) }
-            'next'     { [void](Await ($session.TrySkipNextAsync()) ([bool])) }
-            'previous' { [void](Await ($session.TrySkipPreviousAsync()) ([bool])) }
-        }
+    if ($null -eq $session) { return }
+    switch ($name) {
+        'play'     { [void](Await ($session.TryPlayAsync()) ([bool])) }
+        'pause'    { [void](Await ($session.TryPauseAsync()) ([bool])) }
+        'toggle'   { [void](Await ($session.TryTogglePlayPauseAsync()) ([bool])) }
+        'next'     { [void](Await ($session.TrySkipNextAsync()) ([bool])) }
+        'previous' { [void](Await ($session.TrySkipPreviousAsync()) ([bool])) }
     }
+}
+
+if ($Command -ne '') {
+    Send-Command $Command
     exit 0
 }
 
@@ -67,6 +72,9 @@ function Save-Cover($props, $path) {
 $lastKey = ''
 $coverToken = ''
 
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
+$pending = $stdin.ReadLineAsync()
+
 while ($true) {
     $line = 'none'
     $session = Find-Spotify
@@ -86,5 +94,14 @@ while ($true) {
     }
     [Console]::Out.WriteLine($line)
     [Console]::Out.Flush()
-    Start-Sleep -Milliseconds 900
+    # wait ~0.9 s, answering commands from the game as they arrive (async read: never blocks the loop)
+    for ($i = 0; $i -lt 9; $i++) {
+        if ($pending.IsCompleted) {
+            if ($pending.IsFaulted -or $null -eq $pending.Result) { exit 0 }   # the game closed our stdin: stop
+            Send-Command ($pending.Result.Trim())
+            $pending = $stdin.ReadLineAsync()
+            break
+        }
+        Start-Sleep -Milliseconds 100
+    }
 }

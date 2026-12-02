@@ -56,7 +56,29 @@ public final class Kx {
     /** Start a frame: {@code layoutHeight} is the design height the window maps to (720 for the 1280x720 designs). */
     private static String lastThemeState;
 
+    /**
+     * Saved drawing state of the frames below the current one. Frames can NEST: e.g. Singleplayer with no worlds opens
+     * Create World, which renders a loading screen right away (setScreenAndRender) while our title screen is still
+     * inside ui(). Every begin* saves the state it replaces and every end* restores it, so the outer frame keeps
+     * drawing on (and finally pops) its own DrawContext.
+     */
+    private static final java.util.ArrayDeque<Object[]> FRAMES = new java.util.ArrayDeque<>();
+
+    private static void saveFrame() {
+        if (FRAMES.size() > 64) FRAMES.clear();                    // never grows without bound if an end was skipped
+        FRAMES.push(new Object[] {c, new float[] {u, W, H, guiScale, alpha}});
+    }
+
+    private static void restoreFrame() {
+        Object[] f = FRAMES.poll();
+        if (f == null) return;
+        c = (DrawContext) f[0];
+        float[] v = (float[]) f[1];
+        u = v[0]; W = v[1]; H = v[2]; guiScale = v[3]; alpha = v[4];
+    }
+
     public static void begin(DrawContext ctx, int mouseX, int mouseY, float layoutHeight) {
+        saveFrame();
         c = ctx;
         var mc = MinecraftClient.getInstance();
         guiScale = (float) mc.getWindow().getScaleFactor();
@@ -103,6 +125,7 @@ public final class Kx {
         drawToast();
         if (tooltip != null) drawTooltip();
         c.getMatrices().popMatrix();
+        restoreFrame();
         if (releasePending) { active = null; releasePending = false; }
         pressPending = false;
         wheel = 0;
@@ -112,8 +135,6 @@ public final class Kx {
         Perf.end();
     }
 
-    private static DrawContext overlaySavedC;
-    private static float[] overlaySaved;
 
     /**
      * Draw with the toolkit outside any Krovex screen (HUD, other screens' afterRender): sets the drawing context and
@@ -121,8 +142,7 @@ public final class Kx {
      * ({@link #clicked}, {@link #pill}, {@link #fade}) must not be used between this and {@link #endOverlay}.
      */
     public static void beginOverlay(DrawContext ctx, float layoutHeight) {
-        overlaySavedC = c;
-        overlaySaved = new float[] {u, W, H, guiScale, alpha};
+        saveFrame();
         c = ctx;
         var mc = MinecraftClient.getInstance();
         guiScale = (float) mc.getWindow().getScaleFactor();
@@ -140,8 +160,7 @@ public final class Kx {
      * design px to half a GUI px times the module scale). The current matrix may already be translated (module position).
      */
     public static void beginHud(DrawContext ctx, float unit) {
-        overlaySavedC = c;
-        overlaySaved = new float[] {u, W, H, guiScale, alpha};
+        saveFrame();
         c = ctx;
         var mc = MinecraftClient.getInstance();
         guiScale = (float) mc.getWindow().getScaleFactor();
@@ -158,9 +177,7 @@ public final class Kx {
 
     public static void endOverlay() {
         c.getMatrices().popMatrix();
-        c = overlaySavedC;
-        u = overlaySaved[0]; W = overlaySaved[1]; H = overlaySaved[2]; guiScale = overlaySaved[3]; alpha = overlaySaved[4];
-        overlaySavedC = null;
+        restoreFrame();
     }
 
     public static long now() { return frameNanos; }
@@ -600,8 +617,16 @@ public final class Kx {
         return KxPrefs.get().largerText && size <= 14 ? size + 2 : size;
     }
 
+    /**
+     * The scale text is laid out at. The bundled fonts are rasterised at 2x their GUI size (oversample 2), so at GUI scale 2
+     * one font texel is one screen pixel (sharp). At GUI scale 3 / 4 (e.g. "Auto" on a 1080p screen) picking the cut in GUI
+     * pixels blew a small cut up 1.5-2x and the text looked blurry. Text therefore picks its cut and size as if the GUI
+     * scale were at most 2, i.e. from real screen pixels, and is drawn at that scale: the same sharp result at any scale.
+     */
+    private static float fs() { return Math.min(guiScale, 2f); }
+
     static Text styled(String s, float size, int weight, Font font) {
-        float gui = size * u / guiScale;
+        float gui = size * u / fs();
         boolean bold = weight >= 700;
         String family = font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily();
         return KrovexFontRegistry.sized(Text.literal(s), family, bold, gui);
@@ -613,7 +638,7 @@ public final class Kx {
      * the layout was made for instead of drawing larger and running out of its box. Never scales up.
      */
     static float shrink(String s, float size, int weight, Font font) {
-        float gui = size * u / guiScale;
+        float gui = size * u / fs();
         String family = font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily();
         float cut = KrovexFontRegistry.cutPx(family, weight >= 700, gui, s);
         return cut > gui * 1.12f ? gui / cut : 1f;     // near sizes use the cut as it is: scaling a pixel font a little drops thin letters
@@ -623,7 +648,7 @@ public final class Kx {
     public static float textW(String s, float size, int weight, Font font) {
         long t0 = System.nanoTime();
         var tr = MinecraftClient.getInstance().textRenderer;
-        float w = tr.getWidth(styled(s, size, weight, font)) * guiScale / u * shrink(s, size, weight, font);
+        float w = tr.getWidth(styled(s, size, weight, font)) * fs() / u * shrink(s, size, weight, font);
         Perf.text += System.nanoTime() - t0;
         Perf.textCalls++;
         return w;
@@ -648,9 +673,9 @@ public final class Kx {
         // ascent fills about .14 em more than the CSS cap top: TEXT_NUDGE moves it so the two line up (tuned on screen).
         float k = shrink(s, size, weight, font);
         // a shrunk cut is also centred in the line box the layout expects
-        float cellGui = KrovexFontRegistry.cutPx(font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily(), weight >= 700, size * u / guiScale, s);
-        m.translate(px(x), px(y) + px(size) * TEXT_NUDGE + (k < 1 ? cellGui * guiScale * (1 - k) * .15f : 0));
-        m.scale(guiScale * k, guiScale * k);
+        float cellGui = KrovexFontRegistry.cutPx(font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily(), weight >= 700, size * u / fs(), s);
+        m.translate(px(x), px(y) + px(size) * TEXT_NUDGE + (k < 1 ? cellGui * fs() * (1 - k) * .15f : 0));
+        m.scale(fs() * k, fs() * k);
         c.drawText(tr, t, 0, 0, a(col(color)), false);
         m.popMatrix();
     }
@@ -667,7 +692,7 @@ public final class Kx {
         m.pushMatrix();
         float k = shrink(s, size, weight, Font.BODY);
         m.translate(px(x), px(y));
-        m.scale(guiScale * k, guiScale * k);
+        m.scale(fs() * k, fs() * k);
         c.drawText(tr, t, 0, 0, raw(color), false);
         m.popMatrix();
     }

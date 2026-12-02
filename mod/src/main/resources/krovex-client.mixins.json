@@ -14,6 +14,7 @@
     "KrovexParticleMixin",
     "KrovexSkyMixin",
     "KrovexCloudMixin",
+    "KrovexSkyboxifyMixin",
     "KrovexFogMixin",
     "KrovexHeldItemMixin",
     "KrovexClearTextureMixin",

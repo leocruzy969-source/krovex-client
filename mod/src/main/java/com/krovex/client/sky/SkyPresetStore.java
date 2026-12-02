@@ -42,7 +42,7 @@ public final class SkyPresetStore {
                 SkyPreset.inferno(), SkyPreset.matrix(), SkyPreset.goldenHour(), SkyPreset.vortex(), SkyPreset.fireflies(),
                 SkyPreset.prism(), SkyPreset.rainfall(), SkyPreset.cosmicRift(), SkyPreset.meteors(),
                 SkyPreset.blackHole(), SkyPreset.lanterns(), SkyPreset.tempest(), SkyPreset.ribbonSky(),
-                SkyPreset.overcast(), SkyPreset.squall())) {
+                SkyPreset.overcast(), SkyPreset.squall(), SkyPreset.majestic(), SkyPreset.brooding())) {
             if (findById(builtin.id()).isEmpty()) { presets.add(builtin); changed = true; }
         }
         // the storm used to ship dull grey colours; move those saved copies to the new palette
