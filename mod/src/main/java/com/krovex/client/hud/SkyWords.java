@@ -82,7 +82,13 @@ final class SkyWords {
         if (words.isEmpty()) return;
 
         var font = client.textRenderer;
-        int screenW = c.getScaledWindowWidth(), screenH = c.getScaledWindowHeight();
+        // work in "GUI scale 2" units: the fonts are rasterised for 1 texel = 1 screen px at GUI scale 2, so at scale 3 / 4
+        // the words were blown up from a small cut and looked soft. Same size on screen as at scale 2, and sharp.
+        float guiScale = (float) client.getWindow().getScaleFactor(), unit = Math.min(guiScale, 2f) / guiScale;
+        c.getMatrices().pushMatrix();
+        c.getMatrices().scale(unit, unit);
+        try {
+        int screenW = Math.round(c.getScaledWindowWidth() / unit), screenH = Math.round(c.getScaledWindowHeight() / unit);
         double fov = Math.toRadians(client.options.getFov().getValue());
         double focal = (screenH / 2.0) / Math.tan(fov / 2.0);
         boolean follow = prefs.skyFollowView(), outline = prefs.skyOutline();
@@ -163,6 +169,9 @@ final class SkyWords {
             } finally {
                 matrices.popMatrix();
             }
+        }
+        } finally {
+            c.getMatrices().popMatrix();
         }
     }
 

@@ -136,11 +136,19 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
             }
         });
         control.addActionListener(event -> {
+            // Shift held on the click (or key) that pressed this button: the trash action skips its "are you sure" popup
+            boolean shift = (event.getModifiers() & java.awt.event.ActionEvent.SHIFT_MASK) != 0
+                    || java.awt.EventQueue.getCurrentEvent() instanceof java.awt.event.InputEvent input && input.isShiftDown();
+            shiftClick = shift;
             cancelCellEditing();
-            action.accept(modelRow);
+            try { action.accept(modelRow); } finally { shiftClick = false; }
         });
         return control;
     }
+
+    /** True only while a button's action runs after a Shift-click (read by the trash action). */
+    private static boolean shiftClick;
+    static boolean shiftClick() { return shiftClick; }
 
     @Override public Object getCellEditorValue() { return null; }
 }

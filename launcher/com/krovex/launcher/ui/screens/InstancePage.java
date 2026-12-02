@@ -40,6 +40,10 @@ import java.awt.image.BufferedImage;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.LauncherPreferences;
 import java.awt.Desktop;
+import java.awt.KeyboardFocusManager;
+import javax.swing.JRootPane;
+import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
 import java.awt.datatransfer.DataFlavor;
 import java.io.File;
 import java.io.IOException;
@@ -603,12 +607,9 @@ extends JPanel {
     }
 
     private void confirmAndDelete() {
-        JTextField name = field("", 18, installation.name(), false, 40);
-        showDeletePrompt("Type the instance name to permanently delete its files.", name, () -> {
-            if (!name.getText().equals(installation.name())) {
-                statusLabel.setText("Instance name did not match.");
-                return;
-            }
+        showCentredConfirm("Delete " + installation.name() + "?",
+                "Are you sure you'd like to delete this instance? Its worlds, mods and settings will be deleted permanently. This can't be undone.",
+                null, "Yes, delete", () -> {
             if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
                 statusLabel.setText("Stop Minecraft before deleting this instance.");
                 return;
@@ -620,7 +621,88 @@ extends JPanel {
                 statusLabel.setText("Could not delete instance files: " + error.getMessage());
             }
         });
-        name.requestFocusInWindow();
+    }
+
+    /**
+     * A popup in the middle of the window over a dimmed launcher: title, message, Cancel and a red confirm button.
+     * Esc or clicking outside cancels; Cancel has the focus, so Enter never deletes by accident.
+     */
+    private void showCentredConfirm(String title, String message, String tip, String confirmLabel, Runnable onYes) {
+        JRootPane root = SwingUtilities.getRootPane(this);
+        if (root == null) return;
+        Component previous = root.getGlassPane();
+        boolean wasVisible = previous.isVisible();
+        Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        JPanel overlay = new JPanel(new GridBagLayout()) {
+            @Override protected void paintComponent(Graphics graphics) {
+                graphics.setColor(Glass.c(0xA60A021E));
+                graphics.fillRect(0, 0, getWidth(), getHeight());
+            }
+        };
+        overlay.setOpaque(false);
+        Runnable close = () -> {
+            overlay.setVisible(false);
+            root.setGlassPane(previous);
+            previous.setVisible(wasVisible);
+            if (focus != null) focus.requestFocusInWindow();
+        };
+        JPanel card = glassPanel(new BorderLayout(0, 18), 26, true, true);
+        card.setBorder(BorderFactory.createEmptyBorder(24, 26, 22, 26));
+        card.setPreferredSize(new Dimension(480, tip == null ? 230 : 256));
+        JPanel text = clear(new JPanel());
+        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        JLabel heading = new JLabel(title);
+        heading.putClientProperty("html.disable", true);
+        heading.setFont(Glass.head(false, 20));
+        heading.setForeground(Glass.c(Glass.INK));
+        heading.setAlignmentX(LEFT_ALIGNMENT);
+        heading.setToolTipText(title);
+        text.add(heading);
+        text.add(Box.createVerticalStrut(10));
+        JTextArea body = new JTextArea(message);
+        body.setLineWrap(true);
+        body.setWrapStyleWord(true);
+        body.setEditable(false);
+        body.setFocusable(false);
+        body.setOpaque(false);
+        body.setBorder(null);
+        body.setFont(Glass.body(false, 14));
+        body.setForeground(Glass.c(Glass.SUB));
+        body.setAlignmentX(LEFT_ALIGNMENT);
+        text.add(body);
+        if (tip != null) {                                         // small hint under the message
+            JLabel hint = new JLabel(tip);
+            hint.putClientProperty("html.disable", true);
+            hint.setFont(Glass.body(false, 12));
+            hint.setForeground(Glass.c(Glass.MUTED));
+            hint.setAlignmentX(LEFT_ALIGNMENT);
+            hint.setToolTipText(tip);
+            text.add(Box.createVerticalStrut(10));
+            text.add(hint);
+        }
+        card.add(text, BorderLayout.CENTER);
+        JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
+        JButton cancel = button("Cancel", null, false, close, 42);
+        JButton confirm = button(confirmLabel, Glyph.TRASH, false, () -> {
+            close.run();
+            onYes.run();
+        }, 42);
+        confirm.setIcon(new Glyph(Glyph.TRASH, 16, 0xFFFF9BB0));
+        confirm.setForeground(Glass.c(Glass.DANGER));
+        actions.add(cancel);
+        actions.add(confirm);
+        card.add(actions, BorderLayout.SOUTH);
+        overlay.add(card);
+        overlay.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (!card.getBounds().contains(e.getPoint())) close.run();
+            }
+        });
+        overlay.registerKeyboardAction(event -> close.run(), KeyStroke.getKeyStroke("ESCAPE"), WHEN_IN_FOCUSED_WINDOW);
+        overlay.setFocusCycleRoot(true);
+        root.setGlassPane(overlay);
+        overlay.setVisible(true);
+        cancel.requestFocusInWindow();
     }
 
     private void showDeletePrompt(String message, JTextField input, Runnable delete) {
@@ -1046,7 +1128,7 @@ extends JPanel {
         Path folder = contentFolder(entry.category());
         if (folder == null) return;
         Path file = contentPath(folder, entry);
-        showDeletePrompt("Move " + entry.fileName() + " to the Recycle Bin?", null, () -> {
+        Runnable delete = () -> {
             try {
                 if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)
                         || !Desktop.getDesktop().moveToTrash(file.toFile())) {
@@ -1059,7 +1141,12 @@ extends JPanel {
             } catch (RuntimeException error) {
                 statusLabel.setText("Could not delete content: " + error.getMessage());
             }
-        });
+        };
+        if (ContentAction.shiftClick()) { delete.run(); return; }      // Shift-click: delete at once, no popup
+        showCentredConfirm("Delete " + entry.fileName() + "?",
+                "Are you sure you'd like to delete this? It will be moved to the Recycle Bin, so you can still get it back from there.",
+                "Tip: Shift-click the delete button to delete without this popup.",
+                "Yes, delete", delete);
     }
 
     private JToggleButton filterTab(String label, InstalledContentScanner.Category category, ButtonGroup group, boolean selected) {
