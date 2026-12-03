@@ -71,7 +71,9 @@ public final class Kx {
 
     private static void restoreFrame() {
         Object[] f = FRAMES.poll();
-        if (f == null) return;
+        // the outermost frame keeps its own values afterwards: clicks arrive between frames and hit-test with the
+        // units of the screen drawn last (restoring the stale pre-frame values broke every corner switch in-game)
+        if (f == null || FRAMES.isEmpty()) return;
         c = (DrawContext) f[0];
         float[] v = (float[]) f[1];
         u = v[0]; W = v[1]; H = v[2]; guiScale = v[3]; alpha = v[4];

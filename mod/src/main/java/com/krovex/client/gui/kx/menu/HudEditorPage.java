@@ -16,7 +16,8 @@ import net.minecraft.client.MinecraftClient;
 final class HudEditorPage implements Page {
     private static final String[][] ELEMENTS = {{"fps-counter", "FPS"}, {"ping", "Ping"}, {"coordinates", "Coordinates"},
             {"player-ping", "Player Ping"}, {"potion-timers", "Potion Timers"}, {"keystrokes", "Keystrokes"}, {"cps-counter", "CPS Counter"},
-            {"equipped-item-indicator", "Item Durability"}, {"music-widget", "Music pill"}, {"hud-lyrics", "Music card"}};
+            {"equipped-item-indicator", "Item Durability"}, {"armor-status", "Armor Status"}, {"toggle-sprint", "Sprint label"},
+            {"music-widget", "Music pill"}, {"hud-lyrics", "Music card"}};
     private boolean grid = true, snap = true;
     private String dragging, selected;
     private float grabX, grabY;

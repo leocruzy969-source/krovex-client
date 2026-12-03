@@ -19,7 +19,7 @@ final class ModuleSpecs {
 
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
     static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
-            "potion-timers", "equipped-item-indicator");
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
 
     /** The design's three filters (HUD / Visual / Performance) mapped onto the real modules. */
@@ -30,7 +30,7 @@ final class ModuleSpecs {
     }
 
     /** One control on a module's settings page. */
-    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice {}
+    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice, Pick {}
 
     record Slider(String label, String key, double min, double max, double def, double step, DoubleFunction<String> fmt) implements Control {}
     record Flag(String label, String key, boolean def) implements Control {}
@@ -42,6 +42,8 @@ final class ModuleSpecs {
     record Conflicts() implements Control {}
     /** Pick one of a few named options; stored as the option's index in the module value {@code key}. */
     record Choice(String label, String key, String[] options) implements Control {}
+    /** Like Choice, for many options: the pills wrap onto as many rows as they need under the label. */
+    record Pick(String label, String key, String[] options) implements Control {}
 
     private static String two(double v) { return String.format(Locale.ROOT, "%.2f", v); }
     private static String pct(double v) { return Math.round(v * 100) + "%"; }
@@ -92,6 +94,54 @@ final class ModuleSpecs {
             }
             case "block-outline" -> l.add(new Slider("Outline thickness", "thickness", 1, 10, 4, .1, v -> String.format(Locale.ROOT, "%.1f px", v)));
             case "keybind-conflicts" -> l.add(new Conflicts());
+            case "zoom" -> {
+                l.add(new Slider("Zoom level", "level", 1.5, 10, 4, .5, v -> String.format(Locale.ROOT, "%.1fx", v)));
+                l.add(new Flag("Smooth zoom", "smooth", true));
+                l.add(new Flag("Slower mouse while zoomed", "lowsens", true));
+                l.add(new Flag("Cinematic camera while zoomed", "cinematic", false));
+            }
+            case "custom-crosshair" -> {
+                l.add(new Buttons(new String[] {"Draw your own crosshair"}, new Runnable[] {() -> {
+                    var mc = net.minecraft.client.MinecraftClient.getInstance();
+                    mc.setScreen(new com.krovex.client.gui.kx.screens.KxCrosshairEditor(mc.currentScreen));
+                }}));
+                l.add(new Pick("Shape", "style", com.krovex.client.features.Crosshair.STYLES));
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.COLOURS));
+                l.add(new Slider("Size", "size", 1, 20, 6, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Thickness", "thickness", 1, 6, 2, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Gap", "gap", 0, 12, 3, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Pixel size (drawn)", "pixel", 1, 6, 2, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Opacity", "opacity", .2, 1, 1, .05, ModuleSpecs::pct));
+                l.add(new Flag("Dark outline", "outline", true));
+            }
+            case "armor-status" -> {
+                l.add(new Choice("Layout", "layout", new String[] {"Column", "Row"}));
+                l.add(new Choice("Look", "look", new String[] {"Panel", "No background"}));
+                l.add(new Choice("Show", "text", new String[] {"Percent", "Numbers", "Bar", "Armor only"}));
+                l.add(new Flag("Colour by durability", "tint", true));
+                l.add(new Flag("Also show held item", "hand", false));
+            }
+            case "toggle-sprint" -> {
+                l.add(new Flag("Toggle sprint", "sprint", true));
+                l.add(new Flag("Toggle sneak", "sneak", false));
+                l.add(new Flag("Show label", "label", true));
+            }
+            case "chat-plus" -> {
+                l.add(new Flag("Timestamps", "time", true));
+                l.add(new Flag("Seconds in timestamps", "seconds", false));
+                l.add(new Flag("Stack repeated messages (x2, x3)", "stack", true));
+                l.add(new Flag("New messages fade in", "fade", true));
+                l.add(new Flag("Tinted glass background", "tint", true));
+                l.add(new Flag("Right-click a message to copy it", "copy", true));
+            }
+            case "hit-colour" -> {
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
+                l.add(new Slider("Strength", "strength", .2, 1, .7, .05, ModuleSpecs::pct));
+            }
+            case "screenshot-tools" -> {
+                l.add(new Flag("Preview card", "card", true));
+                l.add(new Flag("Copy / Open / Delete buttons in chat", "buttons", true));
+            }
             case "discord-rpc" -> {
                 l.add(new Flag("Show time played", "time", true));
                 l.add(new Flag("Show the server address", "server", false));
@@ -109,6 +159,13 @@ final class ModuleSpecs {
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
             case "particle-controls" -> "Not a HUD element, so it has no position to edit.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
+            case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
+            case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it.";
+            case "toggle-sprint" -> "If the game's own Sprint: Toggle option is on, that one is used instead.";
+            case "chat-plus" -> "Right-click copies the whole message to your clipboard.";
+            case "own-nametag" -> "Only you see it. Shown in third person (F5).";
+            case "hit-colour" -> "Changes the flash on anything you hit, for you only.";
+            case "screenshot-tools" -> "Open chat (T) to click Copy, Open, Delete or Folder after a screenshot.";
             case "discord-rpc" -> "Needs the Discord app open. While on, Essential's own Discord status is switched off (next game start). Medal: turn its Discord status off in Medal's settings.";
             default -> HUD.contains(id) ? "Position is set in the HUD Editor." : "";
         };
@@ -123,6 +180,8 @@ final class ModuleSpecs {
             switch (c) {
                 case Slider sl -> s.setValue(sl.key(), fresh.value(sl.key(), sl.def()));
                 case Flag f -> s.setFlag(f.key(), fresh.flag(f.key(), f.def()));
+                case Choice ch -> s.setValue(ch.key(), fresh.value(ch.key(), 0));
+                case Pick pk -> s.setValue(pk.key(), fresh.value(pk.key(), 0));
                 case Setting st -> s.setSetting(fresh.setting(st.def()));
                 case Opacity o -> s.setBackgroundOpacity(fresh.backgroundOpacity());
                 case Scale sc -> {

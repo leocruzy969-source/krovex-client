@@ -38,6 +38,8 @@ public final class KxPrefs {
     public String previousVersion = ""; // the version before the last update (shown on the Updated screen)
     public final Set<String> favouriteModules = new LinkedHashSet<>();
     public final Set<String> favouriteSkies = new LinkedHashSet<>();
+    /** Server addresses starred in the Multiplayer screen (shown first). */
+    public final Set<String> favouriteServers = new LinkedHashSet<>();
 
     private static KxPrefs instance;
     private static Path file() { return KrovexConfigPaths.configDir().resolve("ui-settings.json"); }
@@ -77,6 +79,7 @@ public final class KxPrefs {
             p.lastNativeCrashSeen = m.get("lastNativeCrashSeen") instanceof Number n2 ? n2.longValue() : 0L;
             if (m.get("favouriteModules") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteModules.add(s);
             if (m.get("favouriteSkies") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteSkies.add(s);
+            if (m.get("favouriteServers") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteServers.add(s);
         } catch (IOException | RuntimeException ignored) {
             // unreadable: keep defaults, the next save rewrites it
         }
@@ -107,6 +110,7 @@ public final class KxPrefs {
         m.put("lastNativeCrashSeen", lastNativeCrashSeen);
         m.put("favouriteModules", new ArrayList<Object>(favouriteModules));
         m.put("favouriteSkies", new ArrayList<Object>(favouriteSkies));
+        m.put("favouriteServers", new ArrayList<Object>(favouriteServers));
         try {
             Files.createDirectories(file().getParent());
             Path tmp = file().resolveSibling("ui-settings.json.tmp");

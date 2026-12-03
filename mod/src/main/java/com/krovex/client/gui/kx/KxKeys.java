@@ -24,6 +24,7 @@ public final class KxKeys {
     public static void register(KeyBinding.Category category) {
         for (ModuleDefinition d : ModuleRegistry.all()) {
             if (d.id().equals("puddles")) continue;          // has its own key (PUDDLES_KEY) since 0.1.45
+            if (d.id().equals("zoom")) continue;             // its key is the hold-to-zoom key (Zoom.KEY, U)
             KEYS.put(d.id(), KeyBindingHelper.registerKeyBinding(new KeyBinding(
                     "key.krovex-client.module." + d.id(), InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, category)));
         }
@@ -32,6 +33,7 @@ public final class KxKeys {
     /** The binding that toggles {@code moduleId}. */
     public static KeyBinding binding(String moduleId) {
         if (moduleId.equals("puddles")) return KrovexClientMod.PUDDLES_KEY;
+        if (moduleId.equals("zoom")) return com.krovex.client.features.Zoom.KEY;
         return KEYS.get(moduleId);
     }
 

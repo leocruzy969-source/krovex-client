@@ -57,6 +57,8 @@ public final class HudPreview {
             case "player-ping" -> HudWidgets.playerPing(c, client, layout, true);
             case "potion-timers" -> HudWidgets.potions(c, client, layout, true);
             case "equipped-item-indicator" -> HudWidgets.heldItem(c, client, layout, true, KrovexHudOverlay.setting(id, 1) != 0);
+            case "armor-status" -> HudWidgets.armor(c, client, layout, true);
+            case "toggle-sprint" -> HudWidgets.sprint(c, layout, true);
             case "keystrokes" -> InputHud.full() ? InputHud.drawFull(c, client, layout, 4, 0) : InputHud.drawCompact(c, client, layout);
             case "music-widget" -> MUSIC.pill(c, client, layout, Optional.empty(), true);
             case "hud-lyrics" -> MUSIC.card(c, layout, null, MusicHud.SAMPLE, System.currentTimeMillis() % 16_000, true);

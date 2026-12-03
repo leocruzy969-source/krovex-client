@@ -19,7 +19,7 @@ import java.util.List;
  * Modules (Main.dc.html isModules + the module settings aside): search, filters, a 4-column grid of module cards
  * (favourites first) and, on Settings / right click, the full-page settings with live preview, keybind and options.
  */
-final class ModulesPage implements Page, Pages.ModuleOpener {
+public final class ModulesPage implements Page, Pages.ModuleOpener {
     static final String STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L2.8 9.500l6.1-.9z";
     private String query = "", filter = "All";
     private ModuleDefinition open;
@@ -132,7 +132,7 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
     }
 
     /** The .sb star button: 32 x 32, radius 10, dark fill, white star (filled when on). */
-    static boolean starButton(String id, float x, float y, boolean on) {
+    public static boolean starButton(String id, float x, float y, boolean on) {
         boolean over = Kx.hover(id, x, y, 32, 32);
         Kx.rect(x, y, 32, 32, 10, 0xB31A0B3D);
         if (Kx.fade(id + "#h", over, .15f) > 0) Kx.rect(x, y, 32, 32, 10, 0x24FFFFFF);
@@ -229,6 +229,7 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
             case ModuleSpecs.Opacity o -> 78;
             case ModuleSpecs.Flag f -> 60;
             case ModuleSpecs.Choice ch -> 60;
+            case ModuleSpecs.Pick pk -> 48 + pickRows(pk.options(), 400 - 28) * 44;
             case ModuleSpecs.Buttons b -> 44;
             case ModuleSpecs.Conflicts cf -> 150;
         };
@@ -283,6 +284,18 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
                     bx -= 8;
                 }
             }
+            case ModuleSpecs.Pick pk -> {
+                row(x, y, w, h);
+                Kx.text(pk.label(), x + 14, y + 14, 14, 800, 0xFFFFFFFF);
+                int cur = (int) Math.round(s.value(pk.key(), 0));
+                float px = x + 14, py = y + 42, maxX = x + w - 14;
+                for (int i = 0; i < pk.options().length; i++) {
+                    float bw = Ui.pillW(pk.options()[i]);
+                    if (px + bw > maxX && px > x + 14) { px = x + 14; py += 44; }
+                    if (Ui.tabPill(id + pk.key() + i, pk.options()[i], px, py, 36, cur == i)) { s.setValue(pk.key(), i); store.save(); }
+                    px += bw + 8;
+                }
+            }
             case ModuleSpecs.Flag f -> {
                 row(x, y, w, h);
                 Kx.text(f.label(), x + 14, y + 22, 14, 800, 0xFFFFFFFF);
@@ -311,6 +324,18 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
                 }
             }
         }
+    }
+
+    /** How many rows of pills {@code options} wrap onto in a row {@code w} wide (same rule as the Pick drawing). */
+    private static int pickRows(String[] options, float w) {
+        int rows = 1;
+        float px = 0;
+        for (String o : options) {
+            float bw = Ui.pillW(o);
+            if (px + bw > w && px > 0) { rows++; px = 0; }
+            px += bw + 8;
+        }
+        return rows;
     }
 
     static final class KxPrefsHolder { static boolean cb() { return com.krovex.client.gui.kx.KxPrefs.get().colourBlind; } }
@@ -345,6 +370,22 @@ final class ModulesPage implements Page, Pages.ModuleOpener {
                 com.krovex.client.hud.HudPreview.draw(d.id(), cx - sz[0] * k / 2, cy - sz[1] * k / 2, k);
                 return;
             }
+        }
+        if (d.id().equals(com.krovex.client.features.Crosshair.ID)) {      // the real crosshair, 4x
+            var cm = com.krovex.client.features.Crosshair.mask();
+            int pixel = com.krovex.client.features.Crosshair.style() == com.krovex.client.features.Crosshair.DRAWN
+                    ? (int) Math.clamp(Math.round(s.value("pixel", 2)), 1, 6) : 1;
+            int k = Math.max(1, Math.round(Math.min(previewMaxW, previewMaxH) * Kx.guiScale() * .5f / Math.max(1, cm.n() * pixel)));
+            k = Math.min(k, 5) * pixel;
+            var m = Kx.c.getMatrices();
+            m.pushMatrix();
+            m.translate(Kx.px(cx), Kx.px(cy));
+            m.scale(1f / Kx.guiScale(), 1f / Kx.guiScale());
+            int size = cm.n() * k;
+            com.krovex.client.features.Crosshair.paint(Kx.c, cm, -size / 2, -size / 2, k, com.krovex.client.features.Crosshair.colour(),
+                    (float) s.value("opacity", 1), s.flag("outline", true));
+            m.popMatrix();
+            return;
         }
         String text;
         float scale = 1, alpha = 1, border = 1;

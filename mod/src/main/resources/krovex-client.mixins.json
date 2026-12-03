@@ -31,7 +31,17 @@
     "KrovexBlockOutlineMixin",
     "KrovexOutlineBlurMixin",
     "KrovexOutlineItemMixin",
-    "KrovexQuitWaitMixin"
+    "KrovexQuitWaitMixin",
+    "KrovexZoomMixin",
+    "KrovexCrosshairMixin",
+    "KrovexOwnNametagMixin",
+    "KrovexOwnNametagStyleMixin",
+    "KrovexArmorHitMixin",
+    "KrovexArmorTintMixin",
+    "KrovexChatPlusMixin",
+    "KrovexChatTintMixin",
+    "ChatHudAccess",
+    "KrovexScreenshotMixin"
   ],
   "injectors": {
     "defaultRequire": 1

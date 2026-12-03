@@ -22,5 +22,15 @@
   "key.krovex-client.module.player-outline": "Toggle Player Outline",
   "key.krovex-client.module.block-outline": "Toggle Block Outline",
   "key.krovex-client.module.small-held-items": "Toggle Small Held Items",
-  "key.krovex-client.module.background-fps": "Toggle Background FPS Limit"
+  "key.krovex-client.module.background-fps": "Toggle Background FPS Limit",
+  "key.krovex-client.zoom": "Zoom (hold)",
+  "key.krovex-client.module.discord-rpc": "Toggle Discord Rich Presence",
+  "key.krovex-client.module.zoom": "Toggle Zoom module",
+  "key.krovex-client.module.custom-crosshair": "Toggle Custom Crosshair",
+  "key.krovex-client.module.armor-status": "Toggle Armor Status",
+  "key.krovex-client.module.toggle-sprint": "Toggle Toggle Sprint",
+  "key.krovex-client.module.chat-plus": "Toggle Better Chat",
+  "key.krovex-client.module.own-nametag": "Toggle Own Nametag",
+  "key.krovex-client.module.hit-colour": "Toggle Hit Colour",
+  "key.krovex-client.module.screenshot-tools": "Toggle Screenshot Tools"
 }

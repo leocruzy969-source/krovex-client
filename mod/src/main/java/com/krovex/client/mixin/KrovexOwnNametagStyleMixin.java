@@ -1,0 +1,33 @@
+package com.krovex.client.mixin;
+
+import com.krovex.client.features.Features;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.entity.PlayerEntityRenderer;
+import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
+import net.minecraft.entity.PlayerLikeEntity;
+import net.minecraft.text.Text;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Own Nametag look: your name in the theme colour. When another mod already changed your nametag (e.g. a tier tagger
+ * that writes "[HT4] Name"), its tag is kept and the Krovex name is added as a second line under it (the slot vanilla
+ * uses for a scoreboard "below name" line, only when the server shows none).
+ * method_62604 = PlayerEntityRenderer.updateRenderState(player, state, tickDelta).
+ */
+@Mixin(PlayerEntityRenderer.class)
+abstract class KrovexOwnNametagStyleMixin {
+    @Inject(method = "method_62604", at = @At("RETURN"), remap = false, require = 0)
+    private void krovexOwnNametagStyle(PlayerLikeEntity entity, PlayerEntityRenderState state, float tickDelta, CallbackInfo ci) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (entity != mc.player || state.displayName == null || !Features.on("own-nametag")) return;
+        try {
+            Text name = entity.getName();
+            Text styled = Text.literal(name.getString()).styled(s -> s.withColor(Features.accent() & 0xFFFFFF));
+            if (state.displayName.getString().equals(name.getString())) state.displayName = styled;   // nobody changed it
+            else if (state.playerName == null) state.playerName = styled;                           // keep the other mod's tag
+        } catch (RuntimeException ignored) { }
+    }
+}

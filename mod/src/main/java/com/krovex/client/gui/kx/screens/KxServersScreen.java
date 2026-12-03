@@ -81,7 +81,7 @@ public final class KxServersScreen extends MultiplayerScreen implements KxSwap.C
         KxCorner.draw(this);
     }
 
-    private record Row(MultiplayerServerListWidget.Entry entry, String id, String name, String sub, String chip, WorldIcon icon) {}
+    private record Row(MultiplayerServerListWidget.Entry entry, String id, String name, String sub, String chip, WorldIcon icon, ServerInfo info) {}
 
     private List<Row> rows() {
         List<Row> out = new ArrayList<>();
@@ -94,23 +94,44 @@ public final class KxServersScreen extends MultiplayerScreen implements KxSwap.C
             Row r;
             if (e instanceof MultiplayerServerListWidget.ServerEntry se) {
                 ServerInfo s = se.getServer();
-                r = new Row(e, "server-" + i + "-" + s.address, s.name, s.address, status(s), KxHost.field(se, WorldIcon.class));
+                r = new Row(e, "server-" + i + "-" + s.address, s.name, sub(s), status(s), KxHost.field(se, WorldIcon.class), s);
             } else if (e instanceof MultiplayerServerListWidget.LanServerEntry le) {
                 LanServerInfo lan = KxHost.field(le, LanServerInfo.class);
-                r = new Row(e, "lan-" + i, lan != null ? lan.getMotd() : "LAN World", net.minecraft.text.Text.translatable("lanServer.title").getString(), "LAN", null);
+                r = new Row(e, "lan-" + i, lan != null ? lan.getMotd() : "LAN World", net.minecraft.text.Text.translatable("lanServer.title").getString(), "LAN", null, null);
             } else {
-                r = new Row(e, "scan-" + i, net.minecraft.text.Text.translatable("lanServer.scanning").getString(), "", "", null);
+                r = new Row(e, "scan-" + i, net.minecraft.text.Text.translatable("lanServer.scanning").getString(), "", "", null, null);
             }
             if (!q.isEmpty() && !(r.name.toLowerCase(Locale.ROOT).contains(q) || r.sub.toLowerCase(Locale.ROOT).contains(q))) continue;
             out.add(r);
         }
+        // favourites (star) first, keeping the list's own order otherwise
+        var fav = com.krovex.client.gui.kx.KxPrefs.get().favouriteServers;
+        out.sort(java.util.Comparator.comparingInt(r -> r.info != null && fav.contains(r.info.address) ? 0 : 1));
         return out;
+    }
+
+    /** The server's message of the day once pinged (one line), else its address. */
+    private static String sub(ServerInfo s) {
+        if (s.getStatus() == ServerInfo.Status.SUCCESSFUL && s.label != null) {
+            String motd = s.label.getString().replaceAll("\\s+", " ").trim();
+            if (!motd.isEmpty()) return motd;
+        }
+        return s.address;
+    }
+
+    /** Ping bars colour: green / yellow / orange / red by ms. */
+    private static int pingColour(long ms) {
+        return ms < 80 ? 0xFF5BE38A : ms < 150 ? 0xFFE6D65B : ms < 300 ? 0xFFF29B4B : 0xFFF2575B;
+    }
+
+    private static int pingBars(long ms) {
+        return ms < 0 ? 0 : ms < 80 ? 5 : ms < 150 ? 4 : ms < 300 ? 3 : ms < 600 ? 2 : 1;
     }
 
     /** "[Ping] ms · [Players] online" or the server's state. */
     private static String status(ServerInfo s) {
         return switch (s.getStatus()) {
-            case SUCCESSFUL -> s.ping + " ms · " + (s.playerCountLabel == null ? "?" : s.playerCountLabel.getString()) + " online";
+            case SUCCESSFUL -> (s.playerCountLabel == null ? "?" : s.playerCountLabel.getString()) + " online";
             case INCOMPATIBLE -> s.version == null ? "Incompatible" : s.version.getString();
             case UNREACHABLE -> "Can't connect";
             default -> "Pinging…";
@@ -149,11 +170,37 @@ public final class KxServersScreen extends MultiplayerScreen implements KxSwap.C
             }
             Kx.outline(x + 14, ry + 10, 56, 56, 12, 1, 0x4DFFFFFF);
             float tx = x + 84, chipW = r.chip.isEmpty() ? 0 : Kx.chipW(r.chip, 11);
-            Kx.text(Kx.fit(r.name, w - 100 - chipW, 16, 800), tx, ry + 18, 16, 800, 0xFFFFFFFF);
-            if (!r.sub.isEmpty()) Kx.text(Kx.fit(r.sub, w - 100 - chipW, 13, 500), tx, ry + 42, 13, 500, 0xFFD6CCF7);
-            if (!r.chip.isEmpty()) Kx.chip(r.chip, x + w - 14 - chipW, ry + rowH / 2 - 11);
+            float right = x + w - 14;
+            boolean starClicked = false;
+            if (r.info != null) {                                   // favourite star, far right
+                var favs = com.krovex.client.gui.kx.KxPrefs.get().favouriteServers;
+                boolean fav = favs.contains(r.info.address);
+                if (com.krovex.client.gui.kx.menu.ModulesPage.starButton("srv-star-" + r.id, right - 32, ry + rowH / 2 - 16, fav)) {
+                    starClicked = true;
+                    if (fav) favs.remove(r.info.address); else favs.add(r.info.address);
+                    com.krovex.client.gui.kx.KxPrefs.get().save();
+                }
+                right -= 32 + 12;
+                if (r.info.getStatus() == ServerInfo.Status.SUCCESSFUL) {   // ping bars + ms
+                    long ms = r.info.ping;
+                    int bars = pingBars(ms), col = pingColour(ms);
+                    float bx = right - 5 * 6, by = ry + rowH / 2 + 6;
+                    for (int b = 0; b < 5; b++) {
+                        float bh = 5 + b * 3.5f;
+                        Kx.rect(bx + b * 6, by - bh, 4, bh, 1.5f, b < bars ? col : 0x33FFFFFF);
+                    }
+                    String msTxt = ms + " ms";
+                    float mw = Kx.textW(msTxt, 11, 700);
+                    Kx.text(msTxt, right - 30 + 15 - mw / 2, by + 4, 11, 700, col);
+                    right -= 30 + 12;
+                }
+            }
+            float textW = right - tx - chipW - 12;
+            Kx.text(Kx.fit(r.name, textW, 16, 800), tx, ry + 18, 16, 800, 0xFFFFFFFF);
+            if (!r.sub.isEmpty()) Kx.text(Kx.fit(r.sub, textW, 13, 500), tx, ry + 42, 13, 500, 0xFFD6CCF7);
+            if (!r.chip.isEmpty()) Kx.chip(r.chip, right - chipW, ry + rowH / 2 - 11);
             Kx.popAlpha();
-            if (Kx.area(r.id, x, ry, w, rowH)) {
+            if (!starClicked && Kx.area(r.id, x, ry, w, rowH)) {
                 long now = System.currentTimeMillis();
                 boolean dbl = r.id.equals(lastClickId) && now - lastClickAt < 350 || doubled;
                 doubled = false;

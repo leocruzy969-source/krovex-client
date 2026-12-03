@@ -132,7 +132,9 @@ public final class KrovexClientMod implements ClientModInitializer {
 
         // before the Krovex screen skins: its banner buttons must get their clicks first
         com.krovex.client.packmaker.PackTry.register();
+        com.krovex.client.features.Zoom.register(krovexCategory);
         com.krovex.client.gui.kx.KxKeys.register(krovexCategory);
+        com.krovex.client.features.ChatClicks.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
         com.krovex.client.gui.kx.screens.KxVanillaCorner.add(net.minecraft.client.gui.screen.TitleScreen.class);
         com.krovex.client.gui.kx.screens.KxVanillaCorner.register();
@@ -183,6 +185,10 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.visuals.SmallHeldItems.tick(client);
         com.krovex.client.features.DiscordPresence.tick(client);
         com.krovex.client.gui.kx.DefaultSetup.tick(client);
+        com.krovex.client.features.Zoom.tick(client);
+        com.krovex.client.features.ToggleSprint.tick(client);
+        com.krovex.client.features.HitColour.tick(client);
+        com.krovex.client.features.ScreenshotTools.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();
         if (musicPreferences.enabled() && spotifyAuthFlow.isConnected()) {

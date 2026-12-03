@@ -257,6 +257,131 @@ final class HudWidgets {
         });
     }
 
+    // ------------------------------------------------------------------ toggle sprint label
+
+    static final String RUN = "M3 3h4l5 5-5 5H3l5-5z";
+
+    /** "SPRINTING · TOGGLED" chip while Toggle Sprint holds sprint (or sneak) for you. */
+    static Rectangle sprint(DrawContext c, HudElementLayout layout, boolean editor) {
+        String label = com.krovex.client.features.ToggleSprint.label();
+        if (!editor && (label == null || !com.krovex.client.features.Features.flag("toggle-sprint", "label", true))) return null;
+        return chip(c, layout, "toggle-sprint", RUN, label == null ? "SPRINTING" : label, "TOGGLED");
+    }
+
+    // ------------------------------------------------------------------ armor status
+
+    private static final net.minecraft.entity.EquipmentSlot[] ARMOR = {net.minecraft.entity.EquipmentSlot.HEAD,
+            net.minecraft.entity.EquipmentSlot.CHEST, net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET};
+
+    /** Armor Status sizes (HUD design px, 2 per GUI px): item icon and durability text. */
+    private static final int AIC = 40, AFS = 20;
+
+    /** Durability colour like the vanilla bar: green when new, through yellow and orange, red when nearly broken. */
+    static int durabilityColour(float frac) {
+        float h = Math.clamp(frac, 0f, 1f) / 3f;
+        return 0xFF000000 | (java.awt.Color.HSBtoRGB(h, .78f, 1f) & 0xFFFFFF);
+    }
+
+    private static boolean isArmorPiece(net.minecraft.item.ItemStack st) {
+        return st.contains(net.minecraft.component.DataComponentTypes.EQUIPPABLE);
+    }
+
+    /** Each worn armor piece (and the held item if asked) with its durability as a percent, numbers or a bar. */
+    static Rectangle armor(DrawContext c, MinecraftClient client, HudElementLayout layout, boolean editor) {
+        List<net.minecraft.item.ItemStack> items = new ArrayList<>();
+        var player = client.player;
+        if (player != null) for (var slot : ARMOR) { var st = player.getEquippedStack(slot); if (!st.isEmpty()) items.add(st); }
+        if (player != null && com.krovex.client.features.Features.flag("armor-status", "hand", false)
+                && !player.getMainHandStack().isEmpty() && player.getMainHandStack().isDamageable()) items.add(player.getMainHandStack());
+        if (items.isEmpty()) {
+            if (!editor) return null;
+            net.minecraft.item.Item[] sample = {net.minecraft.item.Items.DIAMOND_HELMET, net.minecraft.item.Items.DIAMOND_CHESTPLATE,
+                    net.minecraft.item.Items.DIAMOND_LEGGINGS, net.minecraft.item.Items.DIAMOND_BOOTS};
+            float[] worn = {.1f, .35f, .62f, .85f};
+            for (int i = 0; i < 4; i++) {
+                var st = new net.minecraft.item.ItemStack(sample[i]);
+                st.setDamage(Math.round(st.getMaxDamage() * worn[i]));
+                items.add(st);
+            }
+        }
+        int mode = (int) Math.round(com.krovex.client.features.Features.value("armor-status", "text", 0));
+        boolean horizontal = Math.round(com.krovex.client.features.Features.value("armor-status", "layout", 0)) == 1;
+        int n = items.size();
+        String[] texts = new String[n];
+        float[] frac = new float[n];
+        for (int i = 0; i < n; i++) {
+            var st = items.get(i);
+            boolean unbreakable = st.contains(net.minecraft.component.DataComponentTypes.UNBREAKABLE);
+            if (st.getMaxDamage() > 0 && !unbreakable) {
+                int left = st.getMaxDamage() - st.getDamage();
+                frac[i] = left / (float) st.getMaxDamage();
+                texts[i] = mode == 1 ? left + "/" + st.getMaxDamage() : mode >= 2 ? "" : Math.round(frac[i] * 100) + "%";
+            } else if (unbreakable || st.getItem() instanceof net.minecraft.item.Item && isArmorPiece(st)) {
+                // unbreakable gear (common on PvP servers) never loses durability: say so instead of showing nothing
+                frac[i] = 1f;
+                texts[i] = mode >= 2 ? "" : "∞";
+            } else {
+                frac[i] = -1;
+                texts[i] = st.getCount() > 1 ? "x" + st.getCount() : "";
+            }
+        }
+        float[] tw = measure(c, layout, () -> {
+            float[] out = new float[n];
+            for (int i = 0; i < n; i++) out[i] = Glass.w(texts[i], AFS, 800) * 1.12f;
+            return out;
+        });
+        float maxT = 0;
+        for (float v : tw) maxT = Math.max(maxT, v);
+        final float textCol = mode == 2 ? 56 : maxT;
+        float w, h;
+        boolean iconsOnly = mode == 3;
+        if (iconsOnly) {                                  // just the armor, packed tight (Ukus Armor HUD look)
+            if (horizontal) { w = 6 + n * (AIC + 2) + 4; h = 6 + AIC + 6; }
+            else { w = 6 + AIC + 6; h = 6 + n * (AIC + 2) + 4; }
+        } else if (horizontal) { float cw = Math.max(AIC + 4, textCol + 6); w = 6 + n * cw + 6; h = mode == 2 ? 6 + AIC + 10 + 6 : 6 + AIC + 2 + AFS + 6; }
+        else { w = Glass.quant(8 + AIC + 8 + textCol + 12); h = 6 + n * (AIC + 4) + 6; }
+        float k = Glass.strength("armor-status");
+        final boolean plain = Math.round(com.krovex.client.features.Features.value("armor-status", "look", 0)) == 1;
+        final boolean tinted = com.krovex.client.features.Features.flag("armor-status", "tint", true);
+        final float W = w, H = h;
+        return Glass.place(c, layout, w, h, () -> {
+            Glass.k = k;
+            if (!plain) Glass.panel(0, 0, W, H, 14);
+            float cellW = horizontal ? (W - 12) / n : 0;
+            for (int i = 0; i < n; i++) {
+                float ix, iy, tx, ty;
+                if (iconsOnly) {
+                    ix = horizontal ? 6 + i * (AIC + 2) : 6; iy = horizontal ? 6 : 6 + i * (AIC + 2); tx = ix; ty = iy;
+                } else if (horizontal) { ix = 6 + i * cellW + cellW / 2 - AIC / 2f; iy = 6; tx = 6 + i * cellW + cellW / 2; ty = 6 + AIC + 2 + AFS / 2f; }
+                else { ix = 8; iy = 6 + i * (AIC + 4) + 2; tx = 8 + AIC + 8; ty = iy + AIC / 2f; }
+                if (com.krovex.client.features.HudAlpha.get() >= .5f) {
+                    var mx = c.getMatrices();
+                    mx.pushMatrix();
+                    mx.translate(Kx.px(ix), Kx.px(iy));
+                    mx.scale(Kx.px(AIC) / 16f, Kx.px(AIC) / 16f);
+                    c.drawItem(items.get(i), 0, 0);
+                    if (iconsOnly) c.drawStackOverlay(MinecraftClient.getInstance().textRenderer, items.get(i), 0, 0);   // vanilla durability bar
+                    mx.popMatrix();
+                }
+                int col = frac[i] < 0 ? Glass.text : tinted ? durabilityColour(frac[i])
+                        : frac[i] < .2f ? 0xFFFF6B6B : frac[i] < .45f ? 0xFFFBBF24 : Glass.text;
+                if (mode == 2 && frac[i] >= 0) {
+                    float bw = horizontal ? cellW - 10 : textCol, bx = horizontal ? tx - bw / 2 : tx, by = horizontal ? 8 + AIC + 4 : ty - 3.5f;
+                    Glass.rect(bx, by, bw, 7, 3.5f, 0x40000000);
+                    float fw = bw * Math.clamp(frac[i], 0f, 1f);
+                    if (fw > 1) Glass.rect(bx, by, Math.max(7, fw), 7, 3.5f, tinted ? col : frac[i] < .2f ? 0xFFFF6B6B : Glass.accent);
+                } else if (!texts[i].isEmpty()) {
+                    if (plain) {                                // no panel behind: a dark shadow keeps it readable
+                        if (horizontal) Glass.centre(texts[i], tx + 2, ty + 2, AFS, 800, 0xC0000000);
+                        else Glass.mid(texts[i], tx + 2, ty + 2, AFS, 800, 0xC0000000);
+                    }
+                    if (horizontal) Glass.centre(texts[i], tx, ty, AFS, 800, col);
+                    else Glass.mid(texts[i], tx, ty, AFS, 800, col);
+                }
+            }
+        });
+    }
+
     /** Width of a potion level badge: measured text + 18% (theme fonts draw a little wider than measured) + padding. */
     private static float badgeW(String level) { return Glass.w(level, 11, 700) * 1.18f + 16; }
 

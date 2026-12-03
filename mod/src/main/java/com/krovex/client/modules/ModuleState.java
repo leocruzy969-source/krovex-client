@@ -31,6 +31,14 @@ public final class ModuleState {
             Map.entry("background-fps", new Preset(true, 100, Map.of())),
             Map.entry("small-held-items", new Preset(false, 100, Map.of())),
             Map.entry("discord-rpc", new Preset(true, 100, Map.of())),
+            Map.entry("zoom", new Preset(true, 100, Map.of())),
+            Map.entry("custom-crosshair", new Preset(false, 100, Map.of())),
+            Map.entry("armor-status", new Preset(false, 40, Map.of())),
+            Map.entry("toggle-sprint", new Preset(false, 40, Map.of())),
+            Map.entry("chat-plus", new Preset(true, 100, Map.of())),
+            Map.entry("own-nametag", new Preset(false, 100, Map.of())),
+            Map.entry("hit-colour", new Preset(false, 100, Map.of())),
+            Map.entry("screenshot-tools", new Preset(true, 100, Map.of())),
             Map.entry("puddles", new Preset(false, 100, Map.ofEntries(
                     Map.entry("reflect", 1.0), Map.entry("rain", 0.0), Map.entry("always", 1.0),
                     Map.entry("glow", 0.6609195402298851), Map.entry("grade", 1.0),
@@ -63,7 +71,8 @@ public final class ModuleState {
      */
     public static ModuleState forExistingInstall(String moduleId) {
         ModuleState s = new ModuleState(moduleId);
-        s.enabled = !java.util.Set.of("coordinates", "motion-controls", "player-outline", "block-outline", "small-held-items").contains(moduleId);
+        s.enabled = !java.util.Set.of("coordinates", "motion-controls", "player-outline", "block-outline", "small-held-items",
+                "custom-crosshair", "armor-status", "toggle-sprint", "own-nametag", "hit-colour").contains(moduleId);
         s.backgroundOpacity = 100;
         s.values.clear();
         return s;

@@ -45,7 +45,23 @@ public final class ModuleRegistry {
             new ModuleDefinition("background-fps", "Background FPS Limit", ModuleCategory.RENDERING,
                     "Caps the frame rate while the game window is not in focus.", true),
             new ModuleDefinition("discord-rpc", "Discord Rich Presence", ModuleCategory.UTILITY,
-                    "Shows Krovex Client with the purple K logo on your Discord profile while you play.", true)
+                    "Shows Krovex Client with the purple K logo on your Discord profile while you play.", true),
+            new ModuleDefinition("zoom", "Zoom", ModuleCategory.UTILITY,
+                    "Hold U to zoom in. Scroll while zooming to zoom further or less.", true),
+            new ModuleDefinition("custom-crosshair", "Custom Crosshair", ModuleCategory.RENDERING,
+                    "Pick a crosshair shape, colour and size, or draw your own pixel by pixel.", true),
+            new ModuleDefinition("armor-status", "Armor Status", ModuleCategory.HUD,
+                    "Your armor pieces with how much durability each one has left.", true),
+            new ModuleDefinition("toggle-sprint", "Toggle Sprint", ModuleCategory.UTILITY,
+                    "Tap sprint (or sneak) once to keep it on, tap again to stop. Shows a small label.", true),
+            new ModuleDefinition("chat-plus", "Better Chat", ModuleCategory.UTILITY,
+                    "Timestamps, repeated messages stacked as x2 / x3, new lines fade in, tinted background, right-click to copy.", true),
+            new ModuleDefinition("own-nametag", "Own Nametag", ModuleCategory.RENDERING,
+                    "Shows your own nametag above your head in third person (F5).", true),
+            new ModuleDefinition("hit-colour", "Hit Colour", ModuleCategory.RENDERING,
+                    "Changes the red flash on a mob or player you hit to your theme colour, or another colour.", true),
+            new ModuleDefinition("screenshot-tools", "Screenshot Tools", ModuleCategory.UTILITY,
+                    "After F2: a preview card, and Copy / Open / Delete / Folder buttons in chat.", true)
     );
 
     private ModuleRegistry() {}

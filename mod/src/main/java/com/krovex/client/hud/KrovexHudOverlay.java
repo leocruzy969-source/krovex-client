@@ -49,6 +49,7 @@ public final class KrovexHudOverlay {
         if (client.player == null || client.options.hudHidden || client.currentScreen instanceof HudEditScreen) return;
         HudClicks.frame();
         renderWidgets(context, client, KrovexClientMod.hudProfileStore().active(), null);
+        com.krovex.client.features.ScreenshotTools.render(context);
     }
 
     static void renderEditor(DrawContext context, MinecraftClient client, HudProfile profile,
@@ -108,7 +109,7 @@ public final class KrovexHudOverlay {
 
     /** The widgets Dynamic HUD may fade (the rest of the module list has no HUD of its own). */
     private static final java.util.Set<String> FADEABLE = java.util.Set.of("fps-counter", "ping", "coordinates", "player-ping",
-            "potion-timers", "equipped-item-indicator");
+            "potion-timers", "equipped-item-indicator", "armor-status");
 
     /** A number that changes whenever a widget has something new to show (time ticking down or fps wobbling do not count). */
     private int signatureFor(String id, MinecraftClient client) {
@@ -124,6 +125,15 @@ public final class KrovexHudOverlay {
                 yield hash;
             }
             case "player-ping" -> java.util.Objects.hashCode(PlayerPingTracker.current());
+            case "armor-status" -> {
+                int hash = 7;
+                if (player != null) for (var slot : new net.minecraft.entity.EquipmentSlot[] {net.minecraft.entity.EquipmentSlot.HEAD,
+                        net.minecraft.entity.EquipmentSlot.CHEST, net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET}) {
+                    var st = player.getEquippedStack(slot);
+                    hash = hash * 31 + st.getItem().hashCode() * 7 + st.getDamage() / Math.max(1, st.getMaxDamage() / 20);
+                }
+                yield hash;
+            }
             default -> moduleValueText(id, client).hashCode();
         };
     }
@@ -137,6 +147,8 @@ public final class KrovexHudOverlay {
             case "ping" -> HudWidgets.ping(context, client, layout, editor);
             case "equipped-item-indicator" -> HudWidgets.heldItem(context, client, layout, editor, setting("equipped-item-indicator", 1) != 0);
             case "potion-timers" -> HudWidgets.potions(context, client, layout, editor);
+            case "armor-status" -> HudWidgets.armor(context, client, layout, editor);
+            case "toggle-sprint" -> HudWidgets.sprint(context, layout, editor);
             case "fps-counter" -> HudWidgets.chip(context, layout, "fps-counter", HudWidgets.BOLT, Integer.toString(client.getCurrentFps()), "FPS");
             case "coordinates" -> client.player == null ? null : HudWidgets.chip(context, layout, "coordinates", HudWidgets.PIN,
                     Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ()), "XYZ");
