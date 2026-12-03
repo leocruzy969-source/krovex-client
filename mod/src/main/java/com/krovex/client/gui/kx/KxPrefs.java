@@ -33,6 +33,7 @@ public final class KxPrefs {
     public boolean sidebarCompact;
     public boolean setupDone;
     public String lastVersion = "";     // the Krovex version that last ran here (the "Updated" screen shows once)
+    public long lastNativeCrashSeen;    // newest hs_err_pid*.log (hard Java crash) already shown; 0 = not started yet
     public long lastCrashSeen;          // newest crash report already shown on the Crash screen (file time, ms)
     public String previousVersion = ""; // the version before the last update (shown on the Updated screen)
     public final Set<String> favouriteModules = new LinkedHashSet<>();
@@ -73,6 +74,7 @@ public final class KxPrefs {
             p.lastVersion = m.get("lastVersion") instanceof String s ? s : "";
             p.previousVersion = m.get("previousVersion") instanceof String s ? s : "";
             p.lastCrashSeen = m.get("lastCrashSeen") instanceof Number n ? n.longValue() : 0L;
+            p.lastNativeCrashSeen = m.get("lastNativeCrashSeen") instanceof Number n2 ? n2.longValue() : 0L;
             if (m.get("favouriteModules") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteModules.add(s);
             if (m.get("favouriteSkies") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteSkies.add(s);
         } catch (IOException | RuntimeException ignored) {
@@ -102,6 +104,7 @@ public final class KxPrefs {
         m.put("lastVersion", lastVersion);
         m.put("previousVersion", previousVersion);
         m.put("lastCrashSeen", lastCrashSeen);
+        m.put("lastNativeCrashSeen", lastNativeCrashSeen);
         m.put("favouriteModules", new ArrayList<Object>(favouriteModules));
         m.put("favouriteSkies", new ArrayList<Object>(favouriteSkies));
         try {

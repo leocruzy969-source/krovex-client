@@ -109,7 +109,7 @@ final class ModuleSpecs {
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
             case "particle-controls" -> "Not a HUD element, so it has no position to edit.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
-            case "discord-rpc" -> "Needs the Discord app open on this PC. Servers show as \"Multiplayer\" unless you turn on the address.";
+            case "discord-rpc" -> "Needs the Discord app open. While on, Essential's own Discord status is switched off (next game start). Medal: turn its Discord status off in Medal's settings.";
             default -> HUD.contains(id) ? "Position is set in the HUD Editor." : "";
         };
     }

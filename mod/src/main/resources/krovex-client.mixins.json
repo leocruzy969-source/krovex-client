@@ -15,6 +15,7 @@
     "KrovexSkyMixin",
     "KrovexCloudMixin",
     "KrovexSkyboxifyMixin",
+    "KrovexNuitMixin",
     "KrovexFogMixin",
     "KrovexHeldItemMixin",
     "KrovexClearTextureMixin",
@@ -29,7 +30,8 @@
     "KrovexEntityColorMixin",
     "KrovexBlockOutlineMixin",
     "KrovexOutlineBlurMixin",
-    "KrovexOutlineItemMixin"
+    "KrovexOutlineItemMixin",
+    "KrovexQuitWaitMixin"
   ],
   "injectors": {
     "defaultRequire": 1

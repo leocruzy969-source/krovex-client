@@ -402,6 +402,7 @@ public final class PackBuilder {
         Map<PackFile, Img> byEntry = new LinkedHashMap<>();
         double[] bins = new double[36];
         double weight = 0;
+        long greyN = 0, colourN = 0;                     // item pixels that are grey vs clearly coloured (sampled)
         for (int idx = 0; idx < entries.size(); idx++) {
             PackFile e = entries.get(idx);
             if (progress.cancelled()) throw new CancellationException();
@@ -415,6 +416,9 @@ public final class PackBuilder {
                 if ((p >>> 24) < 40) continue;
                 double[] hsl = Px.rgbToHsl(p >> 16 & 255, p >> 8 & 255, p & 255);
                 if (hsl[1] > 0.2 && hsl[2] > 0.1 && hsl[2] < 0.9) { bins[(int) Math.floor(hsl[0] * 36) % 36] += hsl[1]; weight += hsl[1]; }
+                if (!e.path.toLowerCase().contains("/gui/") && hsl[2] > 0.06 && hsl[2] < 0.94) {
+                    if (hsl[1] < 0.12) greyN++; else if (hsl[1] > 0.2) colourN++;
+                }
             }
             Work w = new Work();
             w.e = e; w.cv = cv; w.index = idx;
@@ -428,7 +432,11 @@ public final class PackBuilder {
         double srcHue = (top + 0.5) / 36;
         double[] c1 = Px.rgbToHsl(Px.hexToRgb(r.s("c1")));
         double dh = c1[0], ds = c1[1], h2 = Px.rgbToHsl(Px.hexToRgb(r.s("c2")))[0];
-        boolean shift = weight > 40, two = r.b("two");
+        // A mostly grey pack (grey / silver / black blades with small coloured bits such as brown handles): the "main colour"
+        // found above would only be those small bits, so the grey parts were never recoloured. Then the grey parts take the
+        // new colour (shading kept) and the coloured bits stay as they are.
+        boolean greyPack = greyN > colourN * 1.5 && greyN > 200;
+        boolean shift = weight > 40 && !greyPack, two = r.b("two");
         int n = 0;
         for (Work w : work) {
             if (progress.cancelled()) throw new CancellationException();
@@ -445,6 +453,11 @@ public final class PackBuilder {
                     double h = hsl[0], s = hsl[1], l = hsl[2], nh, ns;
                     double target = two ? dh + (((h2 - dh + 1.5) % 1) - 0.5) * ((double) (i % W) / Math.max(1, W - 1)) : dh;
                     if (skyFile) { if (l > 0.97 || l < 0.01) continue; nh = target; ns = ds < 0.15 ? Math.min(s, ds) : Math.max(s, ds * 0.5); }
+                    else if (greyPack) {
+                        if (s >= 0.12 || l > 0.96 || l < 0.03) continue;   // only the grey parts; pure black / white outlines stay
+                        nh = target;
+                        ns = ds < 0.15 ? ds : ds * (0.75 + 0.25 * (1 - Math.abs(l - 0.5) * 2));   // strongest in the mid tones
+                    }
                     else if (shift) {
                         if (s < 0.12) continue;
                         double dd = h - srcHue;

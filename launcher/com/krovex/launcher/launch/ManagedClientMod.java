@@ -13,7 +13,7 @@ import java.util.zip.ZipFile;
 
 public final class ManagedClientMod {
     private static final String VERSION = "1.21.11";
-    private static final String KROVEX = "Krovex-Client-1.21.11-0.1.106.jar";
+    private static final String KROVEX = "Krovex-Client-1.21.11-0.1.111.jar";
     private static final String FABRIC_API = "fabric-api-0.141.6+1.21.11.jar";
 
     private ManagedClientMod() {}

@@ -917,6 +917,7 @@ public final class Kx {
             v = Math.clamp(v, min, max);
             if (v != value) value = v;
         }
+        if (hit) blip();                                 // one click when the mouse is let go, like vanilla's sliders
         if (over) {
             float wv = wheel(id, x, y, w, h);
             if (wv != 0) value = Math.clamp(value + Math.signum(wv) * (step > 0 ? step : (max - min) / 50f), min, max);

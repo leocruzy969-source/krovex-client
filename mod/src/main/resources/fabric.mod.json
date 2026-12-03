@@ -9,6 +9,7 @@
   "license": "LicenseRef-All-Rights-Reserved",
   "environment": "client",
   "entrypoints": {
+    "preLaunch": ["com.krovex.client.features.EssentialPresenceGuard"],
     "client": ["com.krovex.client.KrovexClientMod", "com.krovex.client.gui.PauseMenuRegistration"]
   },
   "mixins": ["krovex-client.mixins.json"],

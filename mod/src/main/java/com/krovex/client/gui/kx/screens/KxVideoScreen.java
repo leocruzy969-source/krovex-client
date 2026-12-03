@@ -441,8 +441,9 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
             if (w instanceof SliderWidget s) {
                 // the same as clicking that spot on vanilla's slider: it sets, applies and relabels the option
                 double gx = s.getX() + 4 + v * (s.getWidth() - 8), gy = s.getY() + s.getHeight() / 2.0;
+                // only the press: vanilla plays its click sound on RELEASE, and this runs every frame while dragging
+                // (that was a click per frame). Kx.slider plays one soft click when the mouse is really let go.
                 s.mouseClicked(new Click(gx, gy, new MouseInput(0, 0)), false);
-                s.mouseReleased(new Click(gx, gy, new MouseInput(0, 0)));
             } else KxHost.press(w);
         }
         @Override public void next(boolean back) { KxHost.press(w, back); }
