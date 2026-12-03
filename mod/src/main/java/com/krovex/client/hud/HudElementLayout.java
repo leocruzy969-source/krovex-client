@@ -107,6 +107,7 @@ public final class HudElementLayout {
             case "cps-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 196f / 1280; offsetYFraction = 14f / 720; }
             case "equipped-item-indicator" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 78f / 720; }
             case "armor-status" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 132f / 720; }
+            case "item-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 132f / 720; }
             case "toggle-sprint" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
             case "hud-lyrics" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 14f / 720; }
             case "keybind-conflicts" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 0.17f; }

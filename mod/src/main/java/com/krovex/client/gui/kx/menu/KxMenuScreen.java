@@ -29,6 +29,7 @@ public final class KxMenuScreen extends KxScreen {
             Map.entry("Sky", "M7 18a4 4 0 0 1 0-8a5 5 0 0 1 9.6-1.5A4.5 4.5 0 0 1 17 18z"),
             Map.entry("Music", "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0z"),
             Map.entry("HUD Editor", "M3 5h18v12H3zM8 21h8M12 17v4"),
+            Map.entry("Cosmetics", "M8 3l-4 3v4h3v11h10V10h3V6l-4-3c-1 2-2.5 3-4 3s-3-1-4-3z"),
             Map.entry("Theme", "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-.5-2 1-2h2a4 4 0 0 0 4-4c0-4.5-4-8-9-8z"),
             Map.entry("Profiles", "M12 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"),
             Map.entry("Keybinds", "M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"),
@@ -47,6 +48,7 @@ public final class KxMenuScreen extends KxScreen {
             Map.entry("Sky", "Pick a sky to replace the vanilla one"),
             Map.entry("Music", "Spotify now-playing on your HUD and in the sky"),
             Map.entry("HUD Editor", "Arrange what you see in-game"),
+            Map.entry("Cosmetics", "Capes other Krovex players can see"),
             Map.entry("Theme", "Change how the client looks"),
             Map.entry("Profiles", "Each profile keeps its own settings and HUD layout"),
             Map.entry("Keybinds", "Every bound key in one place"),
@@ -60,7 +62,7 @@ public final class KxMenuScreen extends KxScreen {
             Map.entry("About", "What Krovex is"),
             Map.entry("Profile", "Your account, your skin and your time in Krovex"));
 
-    static final List<String> NAV_MAIN = List.of("Home", "Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Theme", "Profiles");
+    static final List<String> NAV_MAIN = List.of("Home", "Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Theme", "Profiles");
     /** Pack Maker stays hidden until stage H ships it ({@link #PACK_MAKER_VISIBLE}). */
     static boolean PACK_MAKER_VISIBLE = true;
     static List<String> navMore() {
@@ -337,12 +339,14 @@ public final class KxMenuScreen extends KxScreen {
 
     List<Result> results(String q) {
         List<Result> pool = new ArrayList<>();
-        for (ModuleDefinition d : ModuleRegistry.all())
+        for (ModuleDefinition d : ModuleRegistry.all()) {
+            if (d.id().equals("capes")) { pool.add(new Result(d.displayName(), "Cosmetics", () -> go("Cosmetics"))); continue; }
             pool.add(new Result(d.displayName(), "Module", () -> jump("Modules", () -> Pages.openModule(this, d.id()))));
+        }
         var skies = KrovexClientMod.skyPresetStore();
         if (skies != null) for (var sp : skies.all())
             pool.add(new Result(sp.name(), "Sky", () -> jump("Sky", () -> Pages.pickSky(sp.id()))));
-        for (String n : List.of("Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Theme", "Profiles", "Textures",
+        for (String n : List.of("Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Theme", "Profiles", "Textures",
                 "Pack Maker", "Mods", "Screenshots", "Settings", "Contact", "About", "Profile")) {
             if (n.equals("Pack Maker") && !PACK_MAKER_VISIBLE) continue;
             pool.add(new Result(n, "Page", () -> go(n)));

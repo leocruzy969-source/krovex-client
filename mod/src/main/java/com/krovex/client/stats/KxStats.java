@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
  * Local play stats for the Profile page (config/krovex-client/stats.json). Counts time while you are in a world: per
  * day, sessions, longest session, singleplayer vs multiplayer, per server NAME and per world name, per time of day, time
  * each module was on, time with each sky, and packs made in the Pack Maker. Nothing else (no chat, coordinates, server
- * addresses, other players, and never combat numbers). Written on a background thread every minute and on exit, never
+ * addresses or other players; kills and deaths were added at the user's request). Written on a background thread every minute and on exit, never
  * sent anywhere, never in crash reports, share codes or profiles. "Reset stats" deletes only this file.
  */
 public final class KxStats {
@@ -37,6 +37,7 @@ public final class KxStats {
     private static long lastTick, lastWrite, sessionStart;
     private static boolean inWorld;
     private static double sessionSeconds;
+    private static int sessionKills, sessionDeaths;
     private static boolean dirty;
 
     private static Path file() { return KrovexConfigPaths.configDir().resolve("stats.json"); }
@@ -62,7 +63,7 @@ public final class KxStats {
     public static synchronized void tick(MinecraftClient client) {
         long now = System.nanoTime();
         boolean playing = client.world != null && client.player != null;
-        if (playing && !inWorld) { inWorld = true; sessionStart = now; sessionSeconds = 0; lastTick = now; add(data(), "sessions", 1); dirty = true; }
+        if (playing && !inWorld) { inWorld = true; sessionStart = now; sessionSeconds = 0; sessionKills = 0; sessionDeaths = 0; lastTick = now; add(data(), "sessions", 1); dirty = true; }
         if (!playing && inWorld) { endSession(); }
         if (!playing) { lastTick = now; return; }
         double dt = (now - lastTick) / 1e9;
@@ -104,12 +105,19 @@ public final class KxStats {
     /** One more pack made in the Pack Maker. */
     public static synchronized void packMade() { add(data(), "packsMade", 1); dirty = true; write(); }
 
+    public static synchronized void kill() { sessionKills++; add(data(), "kills", 1); dirty = true; }
+    public static synchronized void death() { sessionDeaths++; add(data(), "deaths", 1); dirty = true; }
+    public static synchronized int sessionKills() { return sessionKills; }
+    public static synchronized int sessionDeaths() { return sessionDeaths; }
+
     public static synchronized double sessionSeconds() { return inWorld ? sessionSeconds : 0; }
 
     /** Profile > Reset stats: clears only stats.json. */
     public static synchronized void reset() {
         data = new LinkedHashMap<>();
         sessionSeconds = 0;
+        sessionKills = 0;
+        sessionDeaths = 0;
         if (inWorld) add(data, "sessions", 1);
         WRITER.submit(() -> { try { Files.deleteIfExists(file()); } catch (IOException ignored) { } });
     }

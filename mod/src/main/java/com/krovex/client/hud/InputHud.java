@@ -56,6 +56,7 @@ final class InputHud {
         java.awt.Rectangle keyRect = null;
         if (showKeys) {
             keyRect = full() ? drawFull(context, client, keys, left, right) : drawCompact(context, client, keys);
+            TabFade.seen("keystrokes", keyRect);
             if (bounds != null) bounds.put("keystrokes", keyRect);
         }
         if (showCps && keyRect != null && sameSpot(cps, keys)) {
@@ -69,6 +70,7 @@ final class InputHud {
         }
         if (showCps) {
             var r = HudWidgets.chip(context, cps, "cps-counter", HudWidgets.CURSOR, Integer.toString(left), "CPS");
+            TabFade.seen("cps-counter", r);
             if (bounds != null) bounds.put("cps-counter", r);
         }
     }

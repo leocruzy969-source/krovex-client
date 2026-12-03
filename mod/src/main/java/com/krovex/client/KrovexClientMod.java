@@ -133,6 +133,9 @@ public final class KrovexClientMod implements ClientModInitializer {
         // before the Krovex screen skins: its banner buttons must get their clicks first
         com.krovex.client.packmaker.PackTry.register();
         com.krovex.client.features.Zoom.register(krovexCategory);
+        com.krovex.client.features.Waypoints.register(krovexCategory);
+        com.krovex.client.features.Freelook.register(krovexCategory);
+        com.krovex.client.stats.CombatTracker.register();
         com.krovex.client.gui.kx.KxKeys.register(krovexCategory);
         com.krovex.client.features.ChatClicks.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
@@ -186,6 +189,10 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.DiscordPresence.tick(client);
         com.krovex.client.gui.kx.DefaultSetup.tick(client);
         com.krovex.client.features.Zoom.tick(client);
+        com.krovex.client.features.Waypoints.tick(client);
+        com.krovex.client.features.Freelook.tick(client);
+        com.krovex.client.stats.CombatTracker.tick(client);
+        com.krovex.client.features.CapeSync.tick(client);
         com.krovex.client.features.ToggleSprint.tick(client);
         com.krovex.client.features.HitColour.tick(client);
         com.krovex.client.features.ScreenshotTools.tick(client);

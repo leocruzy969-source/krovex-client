@@ -92,6 +92,19 @@ public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
         return newest;
     }
 
+    /**
+     * True when the Krovex launcher already showed this crash the moment the game closed (it writes the file name to
+     * config/krovex-client/crash-shown.txt), so it is not shown a second time at the next start.
+     */
+    public static boolean shownByLauncher(Path crash) {
+        try {
+            Path marker = FabricLoader.getInstance().getConfigDir().resolve("krovex-client").resolve("crash-shown.txt");
+            return Files.isRegularFile(marker) && Files.readString(marker).trim().equals(crash.getFileName().toString());
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     /** Remembers "no crash yet" for a brand-new install so only later crashes are shown. */
     public static void initBaseline() {
         KxPrefs p = KxPrefs.get();

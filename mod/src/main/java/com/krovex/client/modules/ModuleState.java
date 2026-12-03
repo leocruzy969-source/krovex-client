@@ -39,6 +39,12 @@ public final class ModuleState {
             Map.entry("own-nametag", new Preset(false, 100, Map.of())),
             Map.entry("hit-colour", new Preset(false, 100, Map.of())),
             Map.entry("screenshot-tools", new Preset(true, 100, Map.of())),
+            Map.entry("waypoints", new Preset(true, 100, Map.of())),
+            Map.entry("item-counter", new Preset(false, 40, Map.of())),
+            Map.entry("better-tab", new Preset(true, 100, Map.of())),
+            Map.entry("scoreboard", new Preset(false, 100, Map.of())),
+            Map.entry("freelook", new Preset(false, 100, Map.of())),
+            Map.entry("capes", new Preset(false, 100, Map.of())),
             Map.entry("puddles", new Preset(false, 100, Map.ofEntries(
                     Map.entry("reflect", 1.0), Map.entry("rain", 0.0), Map.entry("always", 1.0),
                     Map.entry("glow", 0.6609195402298851), Map.entry("grade", 1.0),
@@ -72,7 +78,7 @@ public final class ModuleState {
     public static ModuleState forExistingInstall(String moduleId) {
         ModuleState s = new ModuleState(moduleId);
         s.enabled = !java.util.Set.of("coordinates", "motion-controls", "player-outline", "block-outline", "small-held-items",
-                "custom-crosshair", "armor-status", "toggle-sprint", "own-nametag", "hit-colour").contains(moduleId);
+                "custom-crosshair", "armor-status", "toggle-sprint", "own-nametag", "hit-colour", "item-counter", "scoreboard", "freelook", "capes").contains(moduleId);
         s.backgroundOpacity = 100;
         s.values.clear();
         return s;

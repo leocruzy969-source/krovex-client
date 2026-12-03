@@ -103,6 +103,8 @@ extends JPanel {
     private final Consumer<Installation> onDeleted;
     private record ActiveLaunch(LaunchSession session, String status) {}
     private static final java.util.Map<String, ActiveLaunch> ACTIVE_LAUNCHES = new java.util.HashMap<>();
+    /** When each instance's current launch began: crash files newer than this belong to it. */
+    private static final java.util.Map<String, Long> LAUNCH_STARTED = new java.util.HashMap<>();
     private final javax.swing.Timer launchUiTimer = new javax.swing.Timer(400, event -> {
         if (isShowing()) refreshLaunchButtons();
     });
@@ -385,6 +387,32 @@ extends JPanel {
         this.handlePlay();
     }
 
+    private java.util.function.Consumer<String> backgroundFailure;
+
+    /**
+     * Starts the game while this page is NOT on screen (Play from Home), so the launcher stays where it is.
+     * Returns false when nothing started (e.g. no Microsoft account): the caller then opens the page to explain.
+     * A launch that fails later calls {@code onFailure} with the message.
+     */
+    public boolean playInBackground(java.awt.Frame window, java.util.function.Consumer<String> onFailure) {
+        launcherWindow = window;
+        backgroundFailure = onFailure;
+        handlePlay();
+        return ACTIVE_LAUNCHES.containsKey(installation.id());
+    }
+
+    public void showStatus(String text) {
+        statusLabel.setText(text);
+    }
+
+    /** True while any instance is still preparing (downloads, Java, files): closing the launcher then would cancel it. */
+    public static boolean anyLaunchPreparing() {
+        for (ActiveLaunch launch : ACTIVE_LAUNCHES.values()) {
+            if (!launch.session().isStopping() && !launch.status().startsWith("Running")) return true;
+        }
+        return false;
+    }
+
     @Override public void addNotify() {
         super.addNotify();
         if (SwingUtilities.getWindowAncestor(this) instanceof java.awt.Frame frame) launcherWindow = frame;
@@ -438,6 +466,7 @@ extends JPanel {
         }
         LaunchSession session = new LaunchSession();
         ACTIVE_LAUNCHES.put(installation.id(), new ActiveLaunch(session, "Preparing to launch…"));
+        LAUNCH_STARTED.put(installation.id(), System.currentTimeMillis());
         refreshLaunchButtons();
         GameLauncher launcher = new GameLauncher(krovexHome);
         new Thread(() -> launcher.launch(installation, account, session, event ->
@@ -462,6 +491,7 @@ extends JPanel {
                 ACTIVE_LAUNCHES.remove(id);
                 showingLaunchStatus = false;
                 statusLabel.setText(failure.readableMessage());
+                if (backgroundFailure != null && !isShowing()) backgroundFailure.accept(failure.readableMessage());
             }
             case GameLauncher.Stopped stopped -> {
                 ACTIVE_LAUNCHES.remove(id);
@@ -469,6 +499,8 @@ extends JPanel {
                 statusLabel.setText(session.isStopping() ? "Session stopped."
                         : "Closed (exit code " + stopped.exitCode() + ").");
                 installationStore.recordPlaytime(installation, stopped.secondsPlayed());
+                Long began = LAUNCH_STARTED.remove(id);
+                if (began != null && !session.isStopping()) checkForCrash(installation.gameDirectory(), began);
                 if (preferences.flag("behavior.refocus", false) && launcherWindow != null) {
                     launcherWindow.setExtendedState(launcherWindow.getExtendedState() & ~java.awt.Frame.ICONIFIED);
                     launcherWindow.toFront();
@@ -703,6 +735,113 @@ extends JPanel {
         root.setGlassPane(overlay);
         overlay.setVisible(true);
         cancel.requestFocusInWindow();
+    }
+
+    /** After the game closes: if it left a new crash report, bring the launcher back and explain it right away. */
+    private void checkForCrash(java.nio.file.Path gameDir, long began) {
+        Thread.ofVirtual().start(() -> {
+            com.krovex.launcher.launch.CrashReader.Crash crash = com.krovex.launcher.launch.CrashReader.find(gameDir, began);
+            if (crash == null) return;
+            com.krovex.launcher.launch.CrashReader.markShown(gameDir, crash.file());
+            SwingUtilities.invokeLater(() -> showCrashPopup(crash));
+        });
+    }
+
+    private void showCrashPopup(com.krovex.launcher.launch.CrashReader.Crash crash) {
+        java.awt.Frame frame = launcherWindow;
+        if (frame == null && SwingUtilities.getWindowAncestor(this) instanceof java.awt.Frame f) frame = f;
+        if (!(frame instanceof javax.swing.JFrame window) || !window.isDisplayable()) return;
+        if (!window.isVisible()) return;                         // the launcher is closing: nothing to show on
+        window.setExtendedState(window.getExtendedState() & ~java.awt.Frame.ICONIFIED);
+        window.toFront();
+        JRootPane root = window.getRootPane();
+        Component previous = root.getGlassPane();
+        boolean wasVisible = previous.isVisible();
+        JPanel overlay = new JPanel(new GridBagLayout()) {
+            @Override protected void paintComponent(Graphics graphics) {
+                graphics.setColor(Glass.c(0xA60A021E));
+                graphics.fillRect(0, 0, getWidth(), getHeight());
+            }
+        };
+        overlay.setOpaque(false);
+        Runnable close = () -> {
+            overlay.setVisible(false);
+            root.setGlassPane(previous);
+            previous.setVisible(wasVisible);
+        };
+        JPanel card = glassPanel(new BorderLayout(0, 16), 26, true, true);
+        card.setBorder(BorderFactory.createEmptyBorder(24, 26, 22, 26));
+        card.setPreferredSize(new Dimension(560, 330));
+        JPanel text = clear(new JPanel());
+        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+        JLabel heading = new JLabel(installation.name() + " crashed");
+        heading.putClientProperty("html.disable", true);
+        heading.setFont(Glass.head(false, 20));
+        heading.setForeground(Glass.c(Glass.INK));
+        heading.setAlignmentX(LEFT_ALIGNMENT);
+        text.add(heading);
+        text.add(Box.createVerticalStrut(6));
+        JLabel kicker = new JLabel("Likely cause");
+        kicker.setFont(Glass.body(true, 12));
+        kicker.setForeground(Glass.c(Glass.MUTED));
+        kicker.setAlignmentX(LEFT_ALIGNMENT);
+        text.add(Box.createVerticalStrut(8));
+        text.add(kicker);
+        text.add(Box.createVerticalStrut(4));
+        text.add(wrapped(crash.cause(), Glass.body(false, 15), Glass.INK));
+        if (!crash.error().isBlank()) {
+            text.add(Box.createVerticalStrut(12));
+            text.add(wrapped(crash.error(), Glass.body(false, 12), Glass.SUB));
+        }
+        text.add(Box.createVerticalStrut(8));
+        text.add(wrapped("Report: " + gameDirRelative(crash.file()), Glass.body(false, 12), Glass.MUTED));
+        card.add(text, BorderLayout.CENTER);
+        JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
+        JButton copy = button("Copy report", null, true, () -> {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(crash.report()), null);
+        }, 42);
+        JButton folder = button("Open folder", Glyph.FOLDER, false, () -> {
+            try {
+                new ProcessBuilder("explorer.exe", "/select," + crash.file().toAbsolutePath()).start();
+            } catch (java.io.IOException ignored) { }
+        }, 42);
+        JButton discord = button("Discord", null, false, () -> {
+            try { java.awt.Desktop.getDesktop().browse(java.net.URI.create("https://discord.gg/HZk2wXyQRu")); }
+            catch (Exception ignored) { }
+        }, 42);
+        JButton ok = button("Close", null, false, close, 42);
+        actions.add(copy);
+        actions.add(folder);
+        actions.add(discord);
+        actions.add(ok);
+        card.add(actions, BorderLayout.SOUTH);
+        overlay.add(card);
+        overlay.addMouseListener(new java.awt.event.MouseAdapter() { });   // swallow clicks behind the card
+        overlay.registerKeyboardAction(event -> close.run(), KeyStroke.getKeyStroke("ESCAPE"), WHEN_IN_FOCUSED_WINDOW);
+        overlay.setFocusCycleRoot(true);
+        root.setGlassPane(overlay);
+        overlay.setVisible(true);
+        ok.requestFocusInWindow();
+    }
+
+    private String gameDirRelative(java.nio.file.Path file) {
+        try { return installation.gameDirectory().relativize(file).toString(); }
+        catch (RuntimeException error) { return file.getFileName().toString(); }
+    }
+
+    private static JTextArea wrapped(String value, java.awt.Font font, int argb) {
+        JTextArea area = new JTextArea(value);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setOpaque(false);
+        area.setBorder(null);
+        area.setFont(font);
+        area.setForeground(Glass.c(argb));
+        area.setAlignmentX(LEFT_ALIGNMENT);
+        return area;
     }
 
     private void showDeletePrompt(String message, JTextField input, Runnable delete) {

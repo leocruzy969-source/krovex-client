@@ -276,6 +276,78 @@ final class HudWidgets {
     /** Armor Status sizes (HUD design px, 2 per GUI px): item icon and durability text. */
     private static final int AIC = 40, AFS = 20;
 
+    // ------------------------------------------------------------------ item counter
+
+    private static final Object[][] COUNTED = {
+            {"pearls", net.minecraft.item.Items.ENDER_PEARL},
+            {"wind", net.minecraft.item.Items.WIND_CHARGE},
+            {"totems", net.minecraft.item.Items.TOTEM_OF_UNDYING},
+            {"gapples", net.minecraft.item.Items.GOLDEN_APPLE},
+            {"arrows", net.minecraft.item.Items.ARROW},
+            {"potions", net.minecraft.item.Items.SPLASH_POTION},
+            {"xp", net.minecraft.item.Items.EXPERIENCE_BOTTLE},
+            {"cobwebs", net.minecraft.item.Items.COBWEB}};
+
+    private static boolean counts(String key, net.minecraft.item.ItemStack st) {
+        var it = st.getItem();
+        return switch (key) {
+            case "gapples" -> it == net.minecraft.item.Items.GOLDEN_APPLE || it == net.minecraft.item.Items.ENCHANTED_GOLDEN_APPLE;
+            case "arrows" -> it == net.minecraft.item.Items.ARROW || it == net.minecraft.item.Items.SPECTRAL_ARROW || it == net.minecraft.item.Items.TIPPED_ARROW;
+            case "potions" -> it == net.minecraft.item.Items.SPLASH_POTION || it == net.minecraft.item.Items.LINGERING_POTION || it == net.minecraft.item.Items.POTION;
+            default -> false;
+        };
+    }
+
+    /** Item Counter: how many pearls, wind charges, totems, golden apples, arrows, potions... are in your inventory. */
+    static Rectangle items(DrawContext c, MinecraftClient client, HudElementLayout layout, boolean editor) {
+        String id = "item-counter";
+        var player = client.player;
+        boolean hideZero = com.krovex.client.features.Features.flag(id, "hidezero", true);
+        List<net.minecraft.item.ItemStack> icons = new ArrayList<>();
+        List<Integer> nums = new ArrayList<>();
+        for (Object[] row : COUNTED) {
+            String key = (String) row[0];
+            if (!com.krovex.client.features.Features.flag(id, key, !key.equals("xp") && !key.equals("cobwebs"))) continue;
+            net.minecraft.item.Item item = (net.minecraft.item.Item) row[1];
+            int n = 0;
+            net.minecraft.item.ItemStack shown = null;
+            if (player != null) {
+                var inv = player.getInventory();
+                for (int i = 0; i < inv.size(); i++) {
+                    var st = inv.getStack(i);
+                    if (st.isEmpty()) continue;
+                    if (st.getItem() == item || counts(key, st)) { n += st.getCount(); if (shown == null) shown = st; }
+                }
+            }
+            if (editor && n == 0) n = switch (key) { case "pearls" -> 16; case "totems" -> 3; case "arrows" -> 64; default -> 8; };
+            if (n == 0 && hideZero) continue;
+            icons.add(shown != null ? shown.copyWithCount(1) : new net.minecraft.item.ItemStack(item));
+            nums.add(n);
+        }
+        if (icons.isEmpty()) return null;
+        int n = icons.size();
+        boolean horizontal = Math.round(com.krovex.client.features.Features.value(id, "layout", 0)) == 0;
+        boolean plain = Math.round(com.krovex.client.features.Features.value(id, "look", 0)) == 1;
+        float w = horizontal ? 6 + n * (AIC + 2) + 4 : 6 + AIC + 6, h = horizontal ? 6 + AIC + 6 : 6 + n * (AIC + 2) + 4;
+        float k = Glass.strength(id);
+        return Glass.place(c, layout, w, h, () -> {
+            Glass.k = k;
+            if (!plain) Glass.panel(0, 0, w, h, 14);
+            for (int i = 0; i < n; i++) {
+                float ix = horizontal ? 6 + i * (AIC + 2) : 6, iy = horizontal ? 6 : 6 + i * (AIC + 2);
+                if (com.krovex.client.features.HudAlpha.get() < .5f) continue;
+                var mx = c.getMatrices();
+                mx.pushMatrix();
+                mx.translate(Kx.px(ix), Kx.px(iy));
+                mx.scale(Kx.px(AIC) / 16f, Kx.px(AIC) / 16f);
+                c.drawItem(icons.get(i), 0, 0);
+                int count = nums.get(i);
+                c.drawStackOverlay(client.textRenderer, icons.get(i), 0, 0, count > 999 ? "999+" : Integer.toString(count));
+                mx.popMatrix();
+            }
+        });
+    }
+
     /** Durability colour like the vanilla bar: green when new, through yellow and orange, red when nearly broken. */
     static int durabilityColour(float frac) {
         float h = Math.clamp(frac, 0f, 1f) / 3f;

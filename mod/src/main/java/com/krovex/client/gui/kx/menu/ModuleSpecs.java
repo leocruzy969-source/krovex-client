@@ -19,7 +19,7 @@ final class ModuleSpecs {
 
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
     static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
-            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint");
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
 
     /** The design's three filters (HUD / Visual / Performance) mapped onto the real modules. */
@@ -120,6 +120,46 @@ final class ModuleSpecs {
                 l.add(new Choice("Show", "text", new String[] {"Percent", "Numbers", "Bar", "Armor only"}));
                 l.add(new Flag("Colour by durability", "tint", true));
                 l.add(new Flag("Also show held item", "hand", false));
+            }
+            case "item-counter" -> {
+                l.add(new Choice("Layout", "layout", new String[] {"Row", "Column"}));
+                l.add(new Choice("Look", "look", new String[] {"Panel", "No background"}));
+                l.add(new Flag("Ender pearls", "pearls", true));
+                l.add(new Flag("Wind charges", "wind", true));
+                l.add(new Flag("Totems", "totems", true));
+                l.add(new Flag("Golden apples", "gapples", true));
+                l.add(new Flag("Arrows", "arrows", true));
+                l.add(new Flag("Potions", "potions", true));
+                l.add(new Flag("Bottles o' enchanting", "xp", false));
+                l.add(new Flag("Cobwebs", "cobwebs", false));
+                l.add(new Flag("Hide items you have none of", "hidezero", true));
+            }
+            case "waypoints" -> {
+                l.add(new Buttons(new String[] {"Add waypoint here", "Delete nearest", "Delete all in this world"}, new Runnable[] {
+                        () -> com.krovex.client.features.Waypoints.addHere(null, false),
+                        com.krovex.client.features.Waypoints::deleteNearest,
+                        com.krovex.client.features.Waypoints::clearWorld}));
+                l.add(new Flag("Add a Death point when you die", "death", true));
+                l.add(new Flag("Show distance", "distance", true));
+                l.add(new Slider("Hide farther than", "range", 0, 5000, 0, 50, v -> v <= 0 ? "Never" : Math.round(v) + " m"));
+            }
+            case "better-tab" -> {
+                l.add(new Flag("Ping in ms instead of bars", "ms", true));
+                l.add(new Flag("Colour the ping", "colour", true));
+            }
+            case "scoreboard" -> {
+                l.add(new Slider("Size", "scale", .5, 1.5, 1, .05, ModuleSpecs::pct));
+                l.add(new Slider("Move up / down", "offset", -150, 150, 0, 2, v -> Math.round(v) + " px"));
+                l.add(new Flag("Hide the red numbers", "hidenums", true));
+                l.add(new Slider("Background", "bg", 0, 1, 1, .05, ModuleSpecs::pct));
+            }
+            case "freelook" -> {
+                l.add(new Flag("Hold the key (off = tap to toggle)", "hold", true));
+                l.add(new Flag("Invert up / down", "invert", false));
+            }
+            case "capes" -> {
+                l.add(new Pick("Cape", "cape", com.krovex.client.features.Capes.NAMES));
+                l.add(new Flag("Share my cape and see other Krovex players' capes", "online", true));
             }
             case "toggle-sprint" -> {
                 l.add(new Flag("Toggle sprint", "sprint", true));

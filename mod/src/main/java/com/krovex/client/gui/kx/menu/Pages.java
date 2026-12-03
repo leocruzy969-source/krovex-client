@@ -20,6 +20,7 @@ public final class Pages {
             case "Music" -> new MusicPage();
             case "Sky" -> new SkyPage();
             case "Profile" -> new ProfilePage();
+            case "Cosmetics" -> new CosmeticsPage();
             case "Textures" -> new TexturesPage();
             case "Pack Maker" -> new PackMakerPage();
             case "Mods" -> new ModsPage();

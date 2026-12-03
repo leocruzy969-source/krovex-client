@@ -48,6 +48,8 @@ public final class KrovexHudOverlay {
         }
         if (client.player == null || client.options.hudHidden || client.currentScreen instanceof HudEditScreen) return;
         HudClicks.frame();
+        TabFade.frame(client, context.getScaledWindowWidth());
+        com.krovex.client.features.Waypoints.render(context);
         renderWidgets(context, client, KrovexClientMod.hudProfileStore().active(), null);
         com.krovex.client.features.ScreenshotTools.render(context);
     }
@@ -74,23 +76,28 @@ public final class KrovexHudOverlay {
         for (ModuleDefinition def : ModuleRegistry.all()) {
             ModuleState state = KrovexClientMod.moduleStateStore().stateFor(def.id());
             if (!state.enabled() || def.id().equals("cps-counter") || def.id().equals("keystrokes")) continue;
-            if (dynamic && FADEABLE.contains(def.id())) {
-                float alpha = com.krovex.client.features.DynamicHud.alphaFor(def.id(), signatureFor(def.id(), client), now);
-                if (alpha <= .01f) continue;
-                com.krovex.client.features.HudAlpha.set(alpha);
-            }
+            float alpha = bounds == null ? TabFade.alpha(def.id()) : 1f;
+            if (dynamic && FADEABLE.contains(def.id()))
+                alpha *= com.krovex.client.features.DynamicHud.alphaFor(def.id(), signatureFor(def.id(), client), now);
+            if (alpha <= .01f) continue;
+            if (alpha < .999f) com.krovex.client.features.HudAlpha.set(alpha);
             try { renderModule(context, profile, def, theme, client, now, bounds); }
             finally { com.krovex.client.features.HudAlpha.reset(); }
         }
 
         int leftNow = clicks(leftClicks), rightNow = clicks(rightClicks);
         float inputAlpha = dynamic ? com.krovex.client.features.DynamicHud.alphaFor("input", InputHud.activity(client, leftNow, rightNow), now) : 1f;
+        if (bounds == null) inputAlpha *= TabFade.alpha("keystrokes", "cps-counter");
         if (inputAlpha > .01f) {
             com.krovex.client.features.HudAlpha.set(inputAlpha);
             try { InputHud.render(context, client, profile, theme, leftNow, rightNow, bounds); }
             finally { com.krovex.client.features.HudAlpha.reset(); }
         }
-        boolean lyricsShown = renderHudLyrics(context, profile, theme, bounds);
+        float lyricsAlpha = bounds == null ? TabFade.alpha("hud-lyrics") : 1f;
+        if (lyricsAlpha < .999f) com.krovex.client.features.HudAlpha.set(Math.max(.001f, lyricsAlpha));
+        boolean lyricsShown;
+        try { lyricsShown = renderHudLyrics(context, profile, theme, bounds); }
+        finally { com.krovex.client.features.HudAlpha.reset(); }
         if (!lyricsShown) {                 // the lyrics looks already include the song info
             float musicAlpha = 1f;
             if (dynamic) {
@@ -98,6 +105,7 @@ public final class KrovexHudOverlay {
                 musicAlpha = com.krovex.client.features.DynamicHud.alphaFor("music-widget",
                         playing.map(t -> java.util.Objects.hash(t.title(), t.isPlaying())).orElse(0), now);
             }
+            if (bounds == null) musicAlpha *= TabFade.alpha("music-widget");
             if (musicAlpha > .01f) {
                 com.krovex.client.features.HudAlpha.set(musicAlpha);
                 try { renderMusicWidget(context, profile, theme, client, bounds); }
@@ -148,12 +156,14 @@ public final class KrovexHudOverlay {
             case "equipped-item-indicator" -> HudWidgets.heldItem(context, client, layout, editor, setting("equipped-item-indicator", 1) != 0);
             case "potion-timers" -> HudWidgets.potions(context, client, layout, editor);
             case "armor-status" -> HudWidgets.armor(context, client, layout, editor);
+            case "item-counter" -> HudWidgets.items(context, client, layout, editor);
             case "toggle-sprint" -> HudWidgets.sprint(context, layout, editor);
             case "fps-counter" -> HudWidgets.chip(context, layout, "fps-counter", HudWidgets.BOLT, Integer.toString(client.getCurrentFps()), "FPS");
             case "coordinates" -> client.player == null ? null : HudWidgets.chip(context, layout, "coordinates", HudWidgets.PIN,
                     Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ()), "XYZ");
             default -> null;
         };
+        TabFade.seen(def.id(), rectangle);
         if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
     }
     /** Each module's actual live value -- the rendering position above is shared, but the value each one shows is module-specific. */
@@ -238,6 +248,7 @@ public final class KrovexHudOverlay {
         HudElementLayout layout = profile.layoutFor("music-widget");
         if (!layout.visible()) return;            // "Music pill" switch / HUD Editor element list
         var rectangle = music.pill(context, client, layout, current, editor);
+        TabFade.seen("music-widget", rectangle);
         if (editor) bounds.put("music-widget", rectangle);
     }
 
@@ -260,6 +271,7 @@ public final class KrovexHudOverlay {
         long progress = sample ? System.currentTimeMillis() % 16_000 : track.get().progressMs();
         com.krovex.client.music.LrcLyrics lines = sample ? MusicHud.SAMPLE : lyrics.orElse(null);
         java.awt.Rectangle rectangle = music.card(context, layout, sample ? null : track.get(), lines, progress, sample);
+        TabFade.seen("hud-lyrics", rectangle);
         if (editor && rectangle != null) bounds.put("hud-lyrics", rectangle);
         return true;
     }

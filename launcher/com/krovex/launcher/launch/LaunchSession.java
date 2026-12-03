@@ -18,7 +18,9 @@ public final class LaunchSession {
 
     synchronized Process start(ProcessBuilder command) throws IOException, InterruptedException {
         if (stopping) throw new InterruptedException();
-        game = command.start();
+        // Outside the launcher's job object, so closing the launcher never closes the game; old way if that fails.
+        Process detached = DetachedProcess.start(command);
+        game = detached != null ? detached : command.start();
         preparation = null;
         return game;
     }

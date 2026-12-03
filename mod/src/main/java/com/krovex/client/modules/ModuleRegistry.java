@@ -61,7 +61,19 @@ public final class ModuleRegistry {
             new ModuleDefinition("hit-colour", "Hit Colour", ModuleCategory.RENDERING,
                     "Changes the red flash on a mob or player you hit to your theme colour, or another colour.", true),
             new ModuleDefinition("screenshot-tools", "Screenshot Tools", ModuleCategory.UTILITY,
-                    "After F2: a preview card, and Copy / Open / Delete / Folder buttons in chat.", true)
+                    "After F2: a preview card, and Copy / Open / Delete / Folder buttons in chat.", true),
+            new ModuleDefinition("waypoints", "Waypoints", ModuleCategory.UTILITY,
+                    "Press B to mark a spot; a Death point is added when you die. Shows the name and distance on screen.", true),
+            new ModuleDefinition("item-counter", "Item Counter", ModuleCategory.HUD,
+                    "How many pearls, wind charges, totems, golden apples, arrows and potions you have.", true),
+            new ModuleDefinition("better-tab", "Better Tab List", ModuleCategory.UTILITY,
+                    "Ping in milliseconds with colours in the Tab player list.", true),
+            new ModuleDefinition("scoreboard", "Scoreboard", ModuleCategory.HUD,
+                    "Resize and move the sidebar scoreboard, hide its red numbers and change its background.", true),
+            new ModuleDefinition("freelook", "Freelook", ModuleCategory.UTILITY,
+                    "Hold Left Alt to look around your player while you keep moving the same way. Some servers do not allow it.", true),
+            new ModuleDefinition("capes", "Krovex Capes", ModuleCategory.RENDERING,
+                    "Wear a Krovex cape. Other Krovex players see it too (needs a Microsoft account).", true)
     );
 
     private ModuleRegistry() {}

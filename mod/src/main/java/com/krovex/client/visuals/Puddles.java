@@ -77,6 +77,23 @@ public final class Puddles {
         captured = true;
     }
 
+    /**
+     * Projects a world position with the matrices of the last world frame. Writes the screen position as fractions of
+     * the window (0..1, y down) into {@code out} and returns false when the point is behind the camera.
+     */
+    public static boolean project(double x, double y, double z, float[] out) {
+        if (!captured) return false;
+        org.joml.Vector4f v = new org.joml.Vector4f((float) (x - cameraPos.x), (float) (y - cameraPos.y), (float) (z - cameraPos.z), 1f);
+        view.transform(v);
+        projection.transform(v);
+        if (v.w <= 0.05f) return false;
+        out[0] = (v.x / v.w) * .5f + .5f;
+        out[1] = 1f - ((v.y / v.w) * .5f + .5f);
+        return true;
+    }
+
+    public static Vec3d cameraPos() { return cameraPos; }
+
     /** True if the effect hit a graphics error and switched itself off for this session. */
     public static boolean failed() { return failed; }
 

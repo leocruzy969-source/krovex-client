@@ -32,5 +32,13 @@
   "key.krovex-client.module.chat-plus": "Toggle Better Chat",
   "key.krovex-client.module.own-nametag": "Toggle Own Nametag",
   "key.krovex-client.module.hit-colour": "Toggle Hit Colour",
-  "key.krovex-client.module.screenshot-tools": "Toggle Screenshot Tools"
+  "key.krovex-client.module.screenshot-tools": "Toggle Screenshot Tools",
+  "key.krovex-client.waypoint": "Add waypoint",
+  "key.krovex-client.freelook": "Freelook",
+  "key.krovex-client.module.waypoints": "Toggle Waypoints",
+  "key.krovex-client.module.item-counter": "Toggle Item Counter",
+  "key.krovex-client.module.better-tab": "Toggle Better Tab List",
+  "key.krovex-client.module.scoreboard": "Toggle Scoreboard",
+  "key.krovex-client.module.freelook": "Toggle Freelook module",
+  "key.krovex-client.module.capes": "Toggle Krovex Capes"
 }

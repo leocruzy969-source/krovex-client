@@ -53,6 +53,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         String q = query.trim().toLowerCase();
         List<ModuleDefinition> shown = new ArrayList<>();
         for (ModuleDefinition d : ModuleRegistry.all()) {
+            if (d.id().equals("capes")) continue;                   // capes live on the Cosmetics page
             if (!filter.equals("All") && !ModuleSpecs.category(d).equals(filter)) continue;
             if (!q.isEmpty() && !d.displayName().toLowerCase().contains(q)) continue;
             shown.add(d);

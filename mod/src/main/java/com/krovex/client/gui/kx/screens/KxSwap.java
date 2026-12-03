@@ -52,6 +52,7 @@ public final class KxSwap {
         Screen next = new KxTitleScreen();
         if (KxUpdateScreen.justUpdated()) next = new KxUpdateScreen(KxUpdateScreen.State.UPDATED, next);
         java.nio.file.Path crash = KxCrashScreen.pending();
+        if (crash != null && KxCrashScreen.shownByLauncher(crash)) crash = null;   // the launcher explained it when it happened
         return crash != null ? new KxCrashScreen(crash, next) : next;
     }
 

@@ -1,16 +1,17 @@
 {
-  "version": "0.1.83",
-  "date": "Nov 30, 2026",
+  "version": "0.1.123",
+  "date": "Dec 2, 2026",
   "new": [
-    "A new purple glass Krovex menu with a Profile page: your skin in 3D and your play stats, kept only on your PC",
-    "Settings profiles with share codes (KRX1-...), and a first-time setup for new installs",
-    "Krovex versions of the title, world list, server list, pause, options, controls, video settings and resource packs screens, with a Custom menu switch to go back to vanilla"
+    "Krovex Capes on the new Cosmetics page: 6 wavy capes that other Krovex players can see",
+    "Waypoints (press B) with a death point, and Freelook (hold Left Alt)",
+    "Item Counter and Scoreboard modules, plus kills and deaths on your Profile"
   ],
   "improved": [
-    "Every module has its own key bind, and shared keys are marked",
-    "Video Settings show Sodium's options in the same screen when Sodium is installed"
+    "The Tab list shows ping in ms, and HUD modules fade out under it",
+    "The launcher explains a crash the moment the game crashes",
+    "Play on the launcher's Home page starts the game without leaving Home"
   ],
   "fixed": [
-    "Back and Done always return to the screen you came from"
+    "Closing the launcher no longer closes the game"
   ]
 }

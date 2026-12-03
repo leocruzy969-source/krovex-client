@@ -140,6 +140,25 @@ final class ProfilePage implements Page {
             Kx.endEnter();
         }
         gy += th + 12;
+        // ---------------- this session + kills / deaths
+        int sk = KxStats.sessionKills(), sd = KxStats.sessionDeaths();
+        int tk = (int) num(d, "kills"), td = (int) num(d, "deaths");
+        String[][] combat = {
+                {"THIS SESSION", dur(KxStats.sessionSeconds()), "since you joined this world"},
+                {"KILLS", Integer.toString(sk), tk + " in total"},
+                {"DEATHS", Integer.toString(sd), td + " in total"},
+                {"K/D", kd(sk, sd), "all time: " + kd(tk, td)}};
+        float ch = 84;
+        for (int i = 0; i < 4; i++) {
+            float tx = x + i * (tw + 12);
+            Kx.enter(t - .07f * (i + 1) - .1f, .5f, 12, .97f, tx + tw / 2, gy + ch / 2);
+            Kx.glass(tx, gy, tw, ch, 22);
+            Ui.label(combat[i][0], tx + 16, gy + 12);
+            Kx.head(Kx.fit(combat[i][1], tw - 32, 22, 700), tx + 16, gy + 30, 22, 700, 0xFFFFFFFF);
+            Kx.text(Kx.fit(combat[i][2], tw - 32, Kx.sz(12), 500), tx + 16, gy + ch - 12 - 14, Kx.sz(12), 500, Kx.SUB);
+            Kx.endEnter();
+        }
+        gy += ch + 12;
         // ---------------- week bars + heatmap
         float hw = (w - 12) / 2, hh = Math.min(200, (y + h - gy - 12) / 2);
         Kx.enter(t - .28f, .5f, 12, .97f, x + hw / 2, gy + hh / 2);
@@ -271,6 +290,11 @@ final class ProfilePage implements Page {
         LocalDate dd = days.containsKey(today.toString()) ? today : today.minusDays(1);
         while (days.containsKey(dd.toString())) { cur++; dd = dd.minusDays(1); }
         return new int[] {cur, best};
+    }
+
+    private static String kd(int kills, int deaths) {
+        if (deaths == 0) return kills == 0 ? "-" : Integer.toString(kills);
+        return String.format(java.util.Locale.ROOT, "%.2f", kills / (double) deaths);
     }
 
     static String dur(double seconds) {

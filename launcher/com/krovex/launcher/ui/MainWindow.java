@@ -50,7 +50,11 @@ extends JFrame {
         this.accountStore = accountStore;
         this.themeStore = themeStore;
         this.accountManager = new AccountManager(krovexHome, com.krovex.launcher.auth.MicrosoftRegistration.clientId(krovexHome));
-        this.setDefaultCloseOperation(3);
+        // Closing the window must not cancel a launch that is still downloading/preparing: hide and finish it first.
+        this.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+        this.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosing(java.awt.event.WindowEvent event) { closeLauncher(); }
+        });
         try {
             primaryInstanceId = java.nio.file.Files.readString(krovexHome.resolve("primary-instance.txt")).strip();
         } catch (java.io.IOException ignored) { }
@@ -399,6 +403,15 @@ extends JFrame {
         setCenter(new javax.swing.JScrollPane(page));
     }
 
+    /** Exit now, or (while a launch is preparing) hide the window and exit once the game has started. */
+    private void closeLauncher() {
+        if (!InstancePage.anyLaunchPreparing()) { System.exit(0); return; }
+        setVisible(false);
+        new javax.swing.Timer(400, event -> {
+            if (!InstancePage.anyLaunchPreparing()) System.exit(0);
+        }).start();
+    }
+
     private void onAccountChanged() {
     }
 
@@ -413,10 +426,18 @@ extends JFrame {
         this.setCenter(library);
     }
 
+    /** Play from Home starts the game and stays on Home; only a launch that can't start (or fails) opens the instance. */
     private void playInstanceFromLibrary(Installation installation) {
-        this.openInstance(installation);
-        if (this.activeInstancePage != null) {
-            this.activeInstancePage.triggerPlay();
+        KrovexTheme theme = this.themeStore.getActiveTheme();
+        InstancePage hidden = new InstancePage(installation, theme, this.installationStore, this.themeStore, this.krovexHome,
+                () -> this.accountManager.activeAccount().orElse(null), this::refreshLibraryIfShown, deleted -> { }, preferences);
+        boolean started = hidden.playInBackground(this, message -> {
+            openInstance(installation);
+            if (activeInstancePage != null) activeInstancePage.showStatus(message);
+        });
+        if (!started) {
+            this.openInstance(installation);
+            if (this.activeInstancePage != null) this.activeInstancePage.triggerPlay();
         }
     }
 
