@@ -76,6 +76,9 @@ public final class ModUpdater {
 
             byte[] data = get(http, BASE + "downloads/Krovex-Client.jar");
             byte[] sig = get(http, BASE + "downloads/Krovex-Client.jar.sig");
+            // the .sig file is base64 text (publish-site writes it that way, like the launcher update signatures); raw bytes also work
+            String sigText = new String(sig, StandardCharsets.US_ASCII).trim();
+            if (sigText.matches("[A-Za-z0-9+/=\\s]+")) sig = Base64.getMimeDecoder().decode(sigText);
             Signature verifier = Signature.getInstance("SHA256withRSA");
             verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(PUBLIC_KEY))));
             verifier.update(data);

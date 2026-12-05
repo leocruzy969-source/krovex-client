@@ -1,18 +1,14 @@
 {
-  "version": "0.1.152",
+  "version": "0.1.153",
   "date": "Dec 5, 2026",
   "new": [
-    "Search box for key binds in Controls",
-    "Controls now names the other actions that share a key",
-    "Color Grading and the Storm Shader (fog and puddles) work with VulkanMod and Polydium"
+    "The mod updates itself again when installed by hand in another launcher"
   ],
   "improved": [
-    "Video Settings grows to fit many mod pages and its tab list scrolls",
-    "The Krovex menu sidebar scrolls when it does not fit",
-    "Puddle reflections no longer stretch into long lines at the screen edges"
+    "Item Counter starts above the keystrokes panel",
+    "Saturation starts above Armor Status"
   ],
   "fixed": [
-    "Black screen with Color Grading on some setups",
-    "Options buttons no longer jump between columns"
+    "Mod self-update was rejected by its own signature check"
   ]
 }

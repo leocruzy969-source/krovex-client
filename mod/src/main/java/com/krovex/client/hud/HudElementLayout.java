@@ -99,7 +99,7 @@ public final class HudElementLayout {
             case "coordinates" -> { offsetXFraction = 14f / 1280; offsetYFraction = 102f / 720; }
             case "compass" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.02f; }
             case "clock" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 146f / 720; }
-            case "saturation" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 186f / 720; }
+            case "saturation" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 384f / 720; }   // above Armor Status
             case "session-timer" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.16f; }
             case "player-ping" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 210f / 720; }
             case "potion-timers" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
@@ -108,7 +108,7 @@ public final class HudElementLayout {
             case "cps-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 196f / 1280; offsetYFraction = 14f / 720; }
             case "equipped-item-indicator" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 78f / 720; }
             case "armor-status" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 132f / 720; }
-            case "item-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 132f / 720; }
+            case "item-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 216f / 720; }   // above the keystrokes panel
             case "toggle-sprint" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
             case "hud-lyrics" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 14f / 720; }
             case "keybind-conflicts" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 0.17f; }
@@ -149,6 +149,9 @@ public final class HudElementLayout {
                     || (layout.anchor == Anchor.TOP_RIGHT && layout.offsetYFraction == .08f);
             default -> false;
         };
+        // 0.1.153: these defaults sat on top of the keystrokes panel / Armor Status; a layout still at the old default moves
+        if (layout.offsetXFraction == 14f / 1280 && ((elementId.equals("item-counter") && layout.anchor == Anchor.BOTTOM_RIGHT && layout.offsetYFraction == 132f / 720)
+                || (elementId.equals("saturation") && layout.anchor == Anchor.BOTTOM_LEFT && layout.offsetYFraction == 186f / 720))) oldDefault = true;
         if (oldDefault) {
             var defaults = new HudElementLayout(elementId);
             layout.anchor = defaults.anchor;
