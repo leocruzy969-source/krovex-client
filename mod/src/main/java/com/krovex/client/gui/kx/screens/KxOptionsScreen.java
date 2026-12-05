@@ -13,6 +13,7 @@ import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.option.GameOptions;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -42,7 +43,7 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
     @Override public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) { }
 
     private static final String[][] BUTTONS = {
-            {"options.online", "Online"}, {"options.skinCustomisation", "Skin Customization"}, {"options.sounds", "Music & Sounds"},
+            {"options.skinCustomisation", "Skin Customization"}, {"options.sounds", "Music & Sounds"},
             {"options.video", "Video Settings"}, {"options.controls", "Controls"}, {"options.language", "Language"},
             {"options.chat", "Chat Settings"}, {"options.resourcepack", "Resource Packs"}, {"options.accessibility", "Accessibility Settings"},
             {"options.telemetry", "Telemetry Data"}, {"options.credits_and_attribution", "Credits & Attribution"}};
@@ -56,7 +57,7 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
         } else KxHost.background(.45f);
         List<ClickableWidget> ws = KxHost.widgets(this);
         List<String[]> items = new ArrayList<>();
-        for (String[] b : BUTTONS) if (KxHost.find(ws, b[0]) != null) items.add(b);
+        items.addAll(Arrays.asList(BUTTONS));          // fixed order: a missing vanilla button shows greyed out, nothing shifts
         items.add(new String[] {"krovex", "Krovex Menu"});
         float px = 240 + KxHost.ox(), pw = 960, pad = 26, gap = 12, rowH = 52;
         int rows = (items.size() + 1) / 2;
@@ -82,8 +83,20 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
         if (Math.round(nf) != fov) opts.getFov().setValue(Math.round(nf));
         float dx = x + cw + gap;
         Kx.glass(dx, y, cw, 74, 16);
-        Kx.text("Difficulty", dx + 16, y + 27, 14, 800, 0xFFFFFFFF);
         ClickableWidget diff = KxHost.find(ws, "options.difficulty");
+        // vanilla puts "Online..." in THIS slot when no world is loaded: show it here too, never in the grid, so the
+        // grid order (and which column each button is in) never changes when it comes and goes
+        ClickableWidget online = diff == null ? KxHost.find(ws, "options.online") : null;
+        if (online != null) {
+            Kx.text("Online", dx + 16, y + 27, 14, 800, 0xFFFFFFFF);
+            if (KxHost.btn("opt-online", "Online...", dx + cw - 16 - 150, y + 15, 150, 44, false, KxHost.active(online))) KxHost.press(online);
+            y += 74 + 16;
+            grid(items, ws, x, y, cw, gap, rowH);
+            Kx.endEnter();
+            KxCorner.draw(this);
+            return;
+        }
+        Kx.text("Difficulty", dx + 16, y + 27, 14, 800, 0xFFFFFFFF);
         LockButtonWidget lock = null;
         for (ClickableWidget c : ws) if (c instanceof LockButtonWidget l) lock = l;
         float lockW = lock != null ? 54 : 0;
@@ -98,7 +111,12 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
             if (Kx.hover("opt-lock#t", dx + cw - 64, y + 15, 48, 44)) Kx.tip(locked ? "Difficulty is locked for this world" : "Lock the difficulty of this world", dx + cw - 64, y, false);
         }
         y += 74 + 16;
+        grid(items, ws, x, y, cw, gap, rowH);
+        Kx.endEnter();
+        KxCorner.draw(this);
+    }
 
+    private void grid(List<String[]> items, List<ClickableWidget> ws, float x, float y, float cw, float gap, float rowH) {
         for (int i = 0; i < items.size(); i++) {
             String[] it = items.get(i);
             float bx = x + (i % 2) * (cw + gap), by = y + (i / 2) * (rowH + gap);
@@ -110,8 +128,6 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
             ClickableWidget b = KxHost.find(ws, it[0]);
             if (KxHost.btn("opt-" + it[0], it[1], bx, by, cw, rowH, false, KxHost.active(b))) KxHost.press(b);
         }
-        Kx.endEnter();
-        KxCorner.draw(this);
     }
 
     @Override

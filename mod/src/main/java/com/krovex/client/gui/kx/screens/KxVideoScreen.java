@@ -123,7 +123,12 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
             Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xCC12072B);
             Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9);
         } else KxHost.background(.45f);
-        float px = 160 + KxHost.ox(), py = 56, pw = 1120, ph = 744, pad = 24;
+        // many mods with video pages (Sodium, Iris, ...): use most of the screen so the lists have room
+        int tabCount = 0;
+        for (Group g : backend.groups()) tabCount += g.tabs.size();
+        boolean wide = backend.groups().size() > 1 || tabCount > 6;
+        float pw = wide ? Math.min(Kx.W - 48, 1480) : 1120, ph = wide ? Kx.H - 100 : 744;   // bottom stays clear of the Custom menu corner switch (H - 70)
+        float px = (Kx.W - pw) / 2, py = wide ? 20 : 56, pad = 24;
         Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
@@ -133,34 +138,43 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
         y += 54 + 14;
         float bodyH = ph - 2 * pad - 54 - 14 - 48 - 14;
 
-        // ---- left: tab groups
-        float lw = 200;
+        // ---- left: tab groups (scrolls when there are more than fit)
+        float lw = wide ? 250 : 200;
         Kx.glass(x, y, lw, bodyH, 24);
-        float ty = y + 12;
+        float tabH = wide ? 38 : 44, tabStep = tabH + (wide ? 4 : 6), headH = wide ? 26 : 30;
+        float navH = 12;
+        for (Group g : backend.groups()) navH += headH + g.tabs.size() * tabStep + 6;
+        float vy = y + 4, vh = bodyH - 8;
+        float navOff = Kx.beginScroll("video-tabs", x, vy, lw, vh, navH);
+        float ty = y + 12 - navOff;
         Tab current = null;
         boolean searching = !query.isBlank();
         for (Group g : backend.groups()) {
-            Kx.text(g.name.toUpperCase(Locale.ROOT), x + 26, ty + 10, 11, 700, 0xFFC9BCF2);
-            ty += 30;
+            if (ty + headH > vy && ty < vy + vh) Kx.text(Kx.fit(g.name.toUpperCase(Locale.ROOT), lw - 52, 11, 700), x + 26, ty + 10, 11, 700, 0xFFC9BCF2);
+            ty += headH;
             for (Tab tb : g.tabs) {
                 String key = g.name + "/" + tb.name;
                 boolean on = !searching && key.equals(tab);
                 if (on) current = tb;
+                if (ty + tabH < vy || ty > vy + vh) { ty += tabStep; continue; }
                 String id = "video-tab-" + key;
-                boolean over = Kx.hover(id, x + 12, ty, lw - 24, 44);
+                boolean over = Kx.hover(id, x + 12, ty, lw - 24, tabH);
                 float hv = Kx.fade(id + "#h", over, .15f);
-                if (on) Kx.rect(x + 12, ty, lw - 24, 44, 14, Kx.on());
-                else if (hv > 0) Kx.rect(x + 12, ty, lw - 24, 44, 14, (Math.round(hv * 0x1E) << 24) | 0xFFFFFF);
-                Kx.text(Kx.fit(tb.name, lw - 64, 14, 700), x + 26, ty + 13, 14, 700, 0xFFFFFFFF);
+                if (on) Kx.rect(x + 12, ty, lw - 24, tabH, 14, Kx.on());
+                else if (hv > 0) Kx.rect(x + 12, ty, lw - 24, tabH, 14, (Math.round(hv * 0x1E) << 24) | 0xFFFFFF);
                 String count = tb.external != null ? "↗" : String.valueOf(tb.opts.size());
-                Kx.chip(count, x + lw - 26 - Kx.chipW(count, 11), ty + 11);
-                if (Kx.area(id, x + 12, ty, lw - 24, 44)) {
+                float cw = Kx.chipW(count, 11);
+                Kx.text(Kx.fit(tb.name, lw - 58 - cw, 14, 700), x + 26, ty + (tabH - 18) / 2 + (wide ? 2 : 0), 14, 700, 0xFFFFFFFF);
+                Kx.chip(count, x + lw - 26 - cw, ty + (tabH - 22) / 2);
+                if (over && Kx.area(id, x + 12, ty, lw - 24, tabH)) {
                     if (tb.external != null) { Screen self = this; KxHost.later(() -> tb.external.accept(self)); }
                     else { tab = key; query = ""; hover = tb.opts.isEmpty() ? null : tb.opts.get(0).id(); Kx.scrollTo("video-list", 0); }
                 }
-                ty += 50;
+                ty += tabStep;
             }
+            ty += 6;
         }
+        Kx.endScroll();
         if (current == null && !searching) {
             for (Group g : backend.groups()) for (Tab tb : g.tabs) if (current == null && tb.external == null) current = tb;
         }

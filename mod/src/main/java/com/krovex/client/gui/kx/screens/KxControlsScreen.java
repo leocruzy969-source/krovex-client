@@ -33,6 +33,7 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
     private final long openedAt = System.nanoTime();
     private KeyBinding capturing;
     private long captureStarted;
+    private String query = "";
 
     public KxControlsScreen(Screen parent, GameOptions options) {
         super(parent, options);
@@ -65,6 +66,9 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
             ClickableWidget done = KxHost.find(KxVideoScreen.deep(this), "gui.done");
             if (done != null) KxHost.press(done); else KxHost.later(this::close);
         }
+        String before = query;
+        query = Kx.field("ctl-search", query, "Search key binds", x + w - 140 - 14 - 300, y + 5, 300, 44, 22, null, 64);
+        if (!query.equals(before)) Kx.scrollTo("ctl-keys", 0);
         y += 54 + 14;
         float bodyH = py + ph - pad - y;
 
@@ -107,10 +111,17 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
         for (KeyBinding k : keys) if (!k.isUnbound()) uses.merge(k.getBoundKeyTranslationKey(), 1, Integer::sum);
         List<Object> rows = new ArrayList<>();
         KeyBinding.Category last = null;
+        String q = query.trim().toLowerCase(java.util.Locale.ROOT);
         for (KeyBinding k : keys) {
-            if (k.getCategory() != last) { last = k.getCategory(); rows.add(last.getLabel().getString()); }
+            String cat = k.getCategory().getLabel().getString();
+            // search matches the action, its key ("Left Shift", "R") or its category
+            if (!q.isEmpty() && !(net.minecraft.text.Text.translatable(k.getId()).getString().toLowerCase(java.util.Locale.ROOT).contains(q)
+                    || KxBind.name(k).toLowerCase(java.util.Locale.ROOT).contains(q)
+                    || cat.toLowerCase(java.util.Locale.ROOT).contains(q))) continue;
+            if (k.getCategory() != last) { last = k.getCategory(); rows.add(cat); }
             rows.add(k);
         }
+        if (rows.isEmpty()) Kx.text("No key binds match \"" + query.trim() + "\".", rx + 4, listY + 8, 13, 500, 0xFFD6CCF7);
         float content = 0;
         for (Object r : rows) content += r instanceof String ? 30 : 54;
         float off = Kx.beginScroll("ctl-keys", rx, listY, rw, listH, content);
@@ -135,7 +146,13 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
         Kx.glass(x, y, w, 46, 14);
         if (shared) Kx.outline(x, y, w, 46, 14, 2, 0xFFF59E0B);
         String name = net.minecraft.text.Text.translatable(k.getId()).getString();
-        Kx.text(Kx.fit(name, w - 220, 14, 700), x + 14, y + 14, 14, 700, 0xFFFFFFFF);
+        String others = shared ? sharedWith(k) : "";
+        if (others.isEmpty()) Kx.text(Kx.fit(name, w - 220, 14, 700), x + 14, y + 14, 14, 700, 0xFFFFFFFF);
+        else {
+            // say WHICH actions share the key, right on the row
+            Kx.text(Kx.fit(name, w - 220, 14, 700), x + 14, y + 6, 14, 700, 0xFFFFFFFF);
+            Kx.text(Kx.fit("Also used by: " + others, w - 220, 11, 600), x + 14, y + 26, 11, 600, 0xFFFBBF24);
+        }
         boolean listening = capturing == k;
         String key = listening ? "> press a key <" : KxBind.name(k);
         if (shared && !listening) key = (com.krovex.client.gui.kx.KxPrefs.get().colourBlind ? "⚠ " : "") + key;
@@ -151,7 +168,17 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
         Kx.textC("Reset", x + w - 8 - rw / 2, y + 7 + 9, 11, 700, 0xFFFFFFFF, Kx.Font.BODY);
         Kx.popAlpha();
         if (!def && Kx.area(id + "-r", x + w - 8 - rw, y + 7, rw, 32)) bind(k, k.getDefaultKey());
-        if (shared && Kx.hover(id + "-tip", x, y, w - rw - kw - 30, 46)) Kx.tip("This key is used by more than one action", x + 14, y, false);
+        if (shared && Kx.hover(id + "-tip", x, y, w - rw - kw - 30, 46)) Kx.tip(KxBind.name(k) + " is also used by: " + others, x + 14, y, false);
+    }
+
+    /** Names of the other actions bound to the same key as {@code k}, comma separated. */
+    private String sharedWith(KeyBinding k) {
+        List<String> names = new ArrayList<>();
+        String code = k.getBoundKeyTranslationKey();
+        for (KeyBinding o : opts.allKeys)
+            if (o != k && !o.isUnbound() && o.getBoundKeyTranslationKey().equals(code))
+                names.add(net.minecraft.text.Text.translatable(o.getId()).getString());
+        return String.join(", ", names);
     }
 
     private void bind(KeyBinding k, InputUtil.Key key) {

@@ -188,10 +188,18 @@ public final class KxMenuScreen extends KxScreen {
         int count = NAV_MAIN.size() + navMore().size();
         float fixedH = (cy - ny) + (wide ? 28 : 6) + (compact ? 30 + 6 + 42 : 50) + 16 + 10;
         float itemH = Math.max(compact ? 26 : 28, Math.min(compact ? 34 : 36, (nh - fixedH) / count - 3));
+        // the list sits between here and the Profile card; when it still does not fit at the smallest size it scrolls
+        float listTop = cy, listBottom = ny + nh - 16 - (compact ? 30 + 6 + 42 : 50) - 8;
+        float listH = count * (itemH + 3) + (wide ? 28 : 6);
+        boolean scroll = listH > listBottom - listTop + 1;
+        float navOff = 0;
+        if (scroll) navOff = Kx.beginScroll("nav-list", nx, listTop, navW, listBottom - listTop, listH);
+        cy -= navOff;
         for (String n : NAV_MAIN) { navItem(n, nx + padX, cy, navW - 2 * padX, itemH, compact); cy += itemH + 3; }
         if (wide) { Kx.text("GAME & MORE", nx + padX + 14, cy + 8, 11, 700, Kx.SUB2); cy += 25 + 3; }
         else cy += 6;
         for (String n : navMore()) { navItem(n, nx + padX, cy, navW - 2 * padX, itemH, compact); cy += itemH + 3; }
+        if (scroll) Kx.endScroll();
 
         // Profile card + collapse button (bottom-left)
         float bottom = ny + nh - 16;
@@ -262,7 +270,7 @@ public final class KxMenuScreen extends KxScreen {
         Kx.icon(ICONS.get(n), ix, y + (h - 18) / 2, 18, 0xFFFFFFFF);
         if (!compact) Kx.text(n, x + 14 + 18 + 12, y + (h - 14) / 2, 14, 600, 0xFFFFFFFF);
         if (compact && over) Kx.tip(n, x + w + 12, y + h / 2, true);
-        if (Kx.area(id, x, y, w, h)) go(n);
+        if (over && Kx.area(id, x, y, w, h)) go(n);
     }
 
     private void profileCard(float x, float y, float w, float h, boolean compact) {

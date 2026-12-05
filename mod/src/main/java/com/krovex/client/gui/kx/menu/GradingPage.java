@@ -74,7 +74,8 @@ final class GradingPage implements Page {
         Kx.enter(t - .07f, .5f, 12, .97f, rx + rw / 2, y + h / 2);
         Kx.glass(rx, y, rw, 60, 16);
         Kx.text("Color Grading", rx + 14, y + 12, 14, 800, 0xFFFFFFFF);
-        Kx.text("Tone and tint the whole world", rx + 14, y + 32, Kx.sz(12), 500, Kx.SUB);
+        String sub = com.krovex.client.visuals.ColorGrade.failed() ? "Switched off after a graphics problem" : "Tone and tint the whole world";
+        Kx.text(sub, rx + 14, y + 32, Kx.sz(12), 500, sub.startsWith("Tone") ? Kx.SUB : 0xFFFBBF24);
         boolean nv = Kx.toggle("cg-on", rx + rw - 14 - 56, y + 8, cg.enabled());
         if (nv != cg.enabled()) { cg.setEnabled(nv); cg.save(); }
         float sy = y + 60 + 10, sh = y + h - 44 - 10 - sy;

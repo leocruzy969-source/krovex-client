@@ -44,7 +44,7 @@ public final class ColorGrade {
                     .withoutBlend()
                     .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                     .withCull(false)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.QUADS)
+                    .withVertexFormat(VertexFormats.EMPTY, FrameCopy.MODE)
                     .build();
         }
         return pipeline;
@@ -92,7 +92,7 @@ public final class ColorGrade {
                 if (before == null || previewW != w || previewH != h) {
                     releasePreview();
                     var fmt = target.getColorAttachment().getFormat();
-                    before = device.createTexture("Krovex grade preview before", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, fmt, w, h, 1, 1);
+                    before = device.createTexture("Krovex grade preview before", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, fmt, w, h, 1, 1);
                     after = device.createTexture("Krovex grade preview after", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, fmt, w, h, 1, 1);
                     beforeView = device.createTextureView(before);
                     afterView = device.createTextureView(after);
@@ -105,7 +105,7 @@ public final class ColorGrade {
                 }
                 configFor(store, device);
                 var enc = device.createCommandEncoder();
-                enc.copyTextureToTexture(target.getColorAttachment(), before, 0, 0, 0, 0, 0, w, h);
+                FrameCopy.copy(enc, target.getColorAttachmentView(), beforeView);
                 try (var pass = enc.createRenderPass(() -> "Krovex grade preview", afterView, OptionalInt.empty())) {
                     pass.setPipeline(pipeline());
                     pass.bindTexture("InSampler", beforeView, RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
@@ -117,25 +117,55 @@ public final class ColorGrade {
             if (!grading) return;
             if (copy == null || copyWidth != w || copyHeight != h) {
                 release();
-                copy = device.createTexture("Krovex grade copy", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                copy = device.createTexture("Krovex grade copy", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
                         target.getColorAttachment().getFormat(), w, h, 1, 1);
                 copyView = device.createTextureView(copy);
                 copyWidth = w;
                 copyHeight = h;
                 checkState = 0;     // new size: check the output again
             }
+            if (target.getColorAttachment().getFormat().pixelSize() != 4) {
+                // another mod switched the main picture to a format the black-screen check cannot read: grading off
+                failed = true;
+                release();
+                org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Color grading disabled: unsupported picture format {}", target.getColorAttachment().getFormat());
+                return;
+            }
+            if (checkState == 2 && System.currentTimeMillis() >= nextCheckAt) checkState = 0;   // keep checking every few seconds
             configFor(store, device);
             var encoder = device.createCommandEncoder();
-            boolean check = checkState == 0 && System.currentTimeMillis() >= nextCheckAt && target.getColorAttachment().getFormat().pixelSize() == 4;
+            boolean check = checkState == 0 && System.currentTimeMillis() >= nextCheckAt;
             GpuBuffer probeBefore = null, probeAfter = null;
+            GpuTexture texBefore = null, texAfter = null;
             int pw = Math.min(PROBE, w), ph = Math.min(PROBE, h), px = (w - pw) / 2, py = (h - ph) / 2;
             if (check) {
-                long size = (long) pw * ph * target.getColorAttachment().getFormat().pixelSize();
-                probeBefore = device.createBuffer(() -> "Krovex grade check before", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
-                probeAfter = device.createBuffer(() -> "Krovex grade check after", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
-                encoder.copyTextureToBuffer(target.getColorAttachment(), probeBefore, 0, () -> { }, 0, px, py, pw, ph);
+                try {
+                    // copyTextureToBuffer checks the buffer against the WHOLE texture size, so the centre is first copied
+                    // into small textures of its own and those are read back whole
+                    var fmt = target.getColorAttachment().getFormat();
+                    long size = (long) pw * ph * fmt.pixelSize();
+                    int usage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC;
+                    texBefore = device.createTexture("Krovex grade check before", usage, fmt, pw, ph, 1, 1);
+                    texAfter = device.createTexture("Krovex grade check after", usage, fmt, pw, ph, 1, 1);
+                    probeBefore = device.createBuffer(() -> "Krovex grade check before", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+                    probeAfter = device.createBuffer(() -> "Krovex grade check after", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+                    encoder.copyTextureToTexture(target.getColorAttachment(), texBefore, 0, 0, 0, px, py, pw, ph);
+                    encoder.copyTextureToBuffer(texBefore, probeBefore, 0, () -> { }, 0);
+                } catch (RuntimeException e) {
+                    // the check itself must never switch grading off: skip it
+                    if (probeBefore != null) probeBefore.close();
+                    if (probeAfter != null) probeAfter.close();
+                    if (texBefore != null) texBefore.close();
+                    if (texAfter != null) texAfter.close();
+                    texBefore = texAfter = null;
+                    probeBefore = probeAfter = null;
+                    check = false;
+                    checkState = 2;
+                    nextCheckAt = Long.MAX_VALUE;
+                    org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Color grading check skipped: {}", e.toString());
+                }
             }
-            encoder.copyTextureToTexture(target.getColorAttachment(), copy, 0, 0, 0, 0, 0, w, h);
+            FrameCopy.copy(encoder, target.getColorAttachmentView(), copyView);   // drawn, not copyTextureToTexture (a no-op on VulkanMod)
             try (var pass = encoder.createRenderPass(() -> "Krovex color grade", target.getColorAttachmentView(), OptionalInt.empty())) {
                 pass.setPipeline(pipeline());
                 pass.bindTexture("InSampler", copyView, RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
@@ -145,8 +175,20 @@ public final class ColorGrade {
             if (check) {
                 checkState = 1;
                 final GpuBuffer a = probeBefore, b = probeAfter;
+                final GpuTexture ta = texBefore, tb = texAfter;
                 final int bpp = target.getColorAttachment().getFormat().pixelSize();
-                encoder.copyTextureToBuffer(target.getColorAttachment(), b, 0, () -> verify(device, a, b, bpp), 0, px, py, pw, ph);
+                try {
+                    encoder.copyTextureToTexture(target.getColorAttachment(), tb, 0, 0, 0, px, py, pw, ph);
+                    encoder.copyTextureToBuffer(tb, b, 0, () -> { verify(device, a, b, bpp); ta.close(); tb.close(); }, 0);
+                } catch (RuntimeException e) {
+                    a.close();
+                    b.close();
+                    ta.close();
+                    tb.close();
+                    checkState = 2;
+                    nextCheckAt = Long.MAX_VALUE;
+                    org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Color grading check skipped: {}", e.toString());
+                }
             }
         } catch (RuntimeException e) {
             failed = true;      // a graphics problem must never crash the game: switch the effect off for this session
@@ -160,7 +202,7 @@ public final class ColorGrade {
     // grading was switched off). So the first graded frame (and the first after a resize) reads back the centre of
     // the screen before and after the grade; if the world was visible before and is black after, grading switches
     // itself off for this session. If the centre was dark anyway (a cave, night), the check is tried again later.
-    private static final int PROBE = 32;
+    private static final int PROBE = 64;   // 64 px x 4 bytes = 256-byte rows (read-backs want aligned rows)
     private static volatile int checkState;    // 0 = not checked, 1 = waiting for the read-back, 2 = output is fine
     private static volatile long nextCheckAt;
     private static int checkTries;
@@ -168,19 +210,21 @@ public final class ColorGrade {
     private static void verify(com.mojang.blaze3d.systems.GpuDevice device, GpuBuffer before, GpuBuffer after, int bpp) {
         try {
             float in = average(device, before, bpp), out = average(device, after, bpp);
-            if (in > .06f && out < .012f) {
+            if (in > .06f && (out < .012f || out < in * .12f)) {
                 failed = true;
                 release();
                 org.slf4j.LoggerFactory.getLogger("krovex-client").warn(
                         "Color grading disabled: the graded picture came out black on this graphics card (before {} after {})", in, out);
             } else if (in > .06f || ++checkTries >= 40) {
                 checkState = 2;
+                nextCheckAt = System.currentTimeMillis() + 3000;   // checked again later (other mods can change the picture mid-game)
             } else {
                 checkState = 0;
                 nextCheckAt = System.currentTimeMillis() + 1500;
             }
         } catch (RuntimeException e) {
             checkState = 2;     // could not read back: leave grading as it is
+            nextCheckAt = Long.MAX_VALUE;
         } finally {
             before.close();
             after.close();

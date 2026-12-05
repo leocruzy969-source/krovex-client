@@ -1,7 +1,7 @@
 #version 330
 
-// Krovex override of vanilla's entity-outline blur (the last two passes of the Glowing outline).
-// With Radius == 2.0 exactly (Player Outline off) this is vanilla's shader, unchanged.
+// Krovex override of vanillas entity-outline blur (the last two passes of the Glowing outline).
+// With Radius == 2.0 exactly (Player Outline off) this is vanillas shader, unchanged.
 // Otherwise (Player Outline on) it draws a thin crisp line on the silhouette plus a soft glow that fades outward:
 //  - Radius is the reach of the glow (set by the Thickness slider through OutlineThickness.java)
 //  - the colour is kept as one flat hue (rgb / max channel); only the opacity changes, so the line and glow are one colour

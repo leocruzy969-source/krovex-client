@@ -37,6 +37,9 @@ public final class Puddles {
     private static RenderPipeline pipeline;
     private static GpuTexture copy;
     private static GpuTextureView copyView;
+    /** VulkanMod only: the pass draws here (not onto the screen, which would re-attach the depth it reads), then this is copied onto the screen. */
+    private static GpuTexture out;
+    private static GpuTextureView outView;
     private static int copyWidth, copyHeight;
     private static final GpuBuffer[] configs = new GpuBuffer[2];
     private static boolean failed;
@@ -63,7 +66,7 @@ public final class Puddles {
                     .withoutBlend()
                     .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                     .withCull(false)
-                    .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.QUADS)
+                    .withVertexFormat(VertexFormats.EMPTY, FrameCopy.MODE)
                     .build();
         }
         return pipeline;
@@ -164,7 +167,7 @@ public final class Puddles {
         float target = 0f;
         if (storm > 0f && client.player != null && client.player.isOnGround()) target = puddleMaskAt(client.player.getX(), client.player.getZ(), coverage);
         standing += (target - standing) * .12f;                       // eased, so stepping in and out is gradual
-        draw(client, 0f);
+        if (!VkCompat.depthMissing()) draw(client, 0f);
     }
 
     /**
@@ -182,18 +185,44 @@ public final class Puddles {
         return fog <= .01f ? 1.0e6f : Math.min(1.0e6f, 110f / fog);
     }
 
+    private static com.mojang.blaze3d.textures.GpuTexture ownDepthTexture;
+    private static com.mojang.blaze3d.textures.GpuTextureView ownDepthView;
+
+    /**
+     * The view of the depth buffer the world was really drawn with. VulkanMod overrides getDepthAttachment() to return
+     * its own depth image but leaves getDepthAttachmentView() pointing at an unused, empty texture (puddles and fog
+     * then never showed), so when the two disagree a view of the real one is made here.
+     */
+    private static com.mojang.blaze3d.textures.GpuTextureView depthView(net.minecraft.client.gl.Framebuffer target, com.mojang.blaze3d.systems.GpuDevice device) {
+        var texture = target.getDepthAttachment();
+        var view = target.getDepthAttachmentView();
+        if (texture == null || (view != null && view.texture() == texture)) return view;
+        if (ownDepthTexture != texture || ownDepthView == null || ownDepthView.isClosed()) {
+            if (ownDepthView != null && !ownDepthView.isClosed()) ownDepthView.close();
+            ownDepthView = device.createTextureView(texture);
+            ownDepthTexture = texture;
+        }
+        return ownDepthView;
+    }
+
     /** One full-screen pass of the storm shader. mode 0 = the world pass (needs depth), 1 = the colour grade. */
     private static void draw(MinecraftClient client, float mode) {
         try {
             var target = client.getFramebuffer();
-            if (target.getDepthAttachmentView() == null) return;
             int w = target.textureWidth, h = target.textureHeight;
             var device = RenderSystem.getDevice();
+            var depthView = depthView(target, device);
+            if (depthView == null) return;
             if (copy == null || copyWidth != w || copyHeight != h) {
                 releaseCopy();
-                copy = device.createTexture("Krovex storm copy", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                copy = device.createTexture("Krovex storm copy", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
                         target.getColorAttachment().getFormat(), w, h, 1, 1);
                 copyView = device.createTextureView(copy);
+                if (VkCompat.ACTIVE) {
+                    out = device.createTexture("Krovex storm out", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
+                            target.getColorAttachment().getFormat(), w, h, 1, 1);
+                    outView = device.createTextureView(out);
+                }
                 copyWidth = w;
                 copyHeight = h;
             }
@@ -206,10 +235,15 @@ public final class Puddles {
             boolean grading = Features.flag(ID, "grade", true);
             int tint = 0xFF3E6F86;       // a fixed cold storm blue: the theme colour must never tint the game
             int[] sky = skyColours(client);
-            var viewProjection = new Matrix4f(projection).mul(view);
+            // VulkanMod builds every projection with a 0..1 depth range (zZeroToOne); the shader expects OpenGL's -1..1
+            // (z = depth * 2 - 1), so there the clip z is remapped (z' = 2z - w), which keeps distances and fog right
+            var viewProjection = VkCompat.ACTIVE
+                    ? new Matrix4f().m22(2f).m32(-1f).mul(projection).mul(view)
+                    : new Matrix4f(projection).mul(view);
             var inverse = new Matrix4f(viewProjection).invert();
             float time = (float) ((System.nanoTime() / 1e9) % 3600.0);
 
+            boolean vkRoute = VkCompat.usable() && outView != null;   // VulkanMod: draw into out, depth sampled upside down (Extra.w = 2)
             var encoder = device.createCommandEncoder();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 var data = Std140Builder.onStack(stack, 256)
@@ -224,18 +258,28 @@ public final class Puddles {
                         .putVec4(grading ? (float) Features.value(ID, "saturation", .65) : 1f, grading ? (float) Features.value(ID, "brightness", .95) : 1f,
                                 grading ? (float) Features.value(ID, "contrast", 1.05) : 1f, grading ? (float) Features.value(ID, "tint", .30) : 0f)
                         .putVec4((tint >> 16 & 255) / 255f, (tint >> 8 & 255) / 255f, (tint & 255) / 255f, mode)
-                        .putVec4(standing, puddleRange(), fogOpen, 0f)
+                        .putVec4(standing, puddleRange(), fogOpen, VkCompat.depthMissing() ? 1f : vkRoute ? 2f : 0f)
                         .get();
                 encoder.writeToBuffer(configs[slot].slice(), data);
             }
-            encoder.copyTextureToTexture(target.getColorAttachment(), copy, 0, 0, 0, 0, 0, w, h);
-            try (var pass = encoder.createRenderPass(() -> "Krovex storm", target.getColorAttachmentView(), OptionalInt.empty())) {
+            FrameCopy.copy(encoder, target.getColorAttachmentView(), copyView);   // drawn, not copyTextureToTexture (a no-op on VulkanMod)
+            GpuTextureView dest = target.getColorAttachmentView();
+            boolean viaOut = vkRoute;
+            if (viaOut) {
+                if (!VkCompat.makeReadable(depthView.texture(), copy)) return;
+                var depthOnly = VkCompat.depthOnlyView(depthView.texture());
+                if (VkCompat.depthMissing()) return;
+                if (depthOnly != null) depthView = depthOnly;
+                dest = outView;
+            }
+            try (var pass = encoder.createRenderPass(() -> "Krovex storm", dest, OptionalInt.empty())) {
                 pass.setPipeline(pipeline());
                 pass.bindTexture("InSampler", copyView, RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
-                pass.bindTexture("DepthSampler", target.getDepthAttachmentView(), RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
+                pass.bindTexture("DepthSampler", depthView, RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
                 pass.setUniform("PuddleConfig", configs[slot]);
                 pass.draw(0, 3);
             }
+            if (viaOut) FrameCopy.copy(encoder, outView, target.getColorAttachmentView(), true);   // the third draw of the chain: flip it back
         } catch (RuntimeException e) {
             failed = true;      // a graphics problem must never crash the game: switch the effect off for this session
             storm = 0f;
@@ -268,5 +312,9 @@ public final class Puddles {
         if (copy != null) copy.close();
         copyView = null;
         copy = null;
+        if (outView != null) outView.close();
+        if (out != null) out.close();
+        outView = null;
+        out = null;
     }
 }
