@@ -40,6 +40,7 @@
     "KrovexOutlineItemMixin",
     "KrovexQuitWaitMixin",
     "KrovexZoomMixin",
+    "KrovexWorldEffectsMixin",
     "KrovexCrosshairMixin",
     "KrovexOwnNametagMixin",
     "KrovexOwnNametagStyleMixin",

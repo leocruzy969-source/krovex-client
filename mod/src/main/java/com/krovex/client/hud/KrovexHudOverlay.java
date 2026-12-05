@@ -40,12 +40,45 @@ public final class KrovexHudOverlay {
         HudClicks.register();
     }
 
+    private static boolean effectsHooked;
+    /** Gnetum draws HUD callbacks into its own cached layer; the effects are safe only through KrovexWorldEffectsMixin. */
+    private static final boolean HUD_CACHE_MOD = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("gnetum");
+    private static boolean effectsPauseShown;
+
+    /**
+     * Safety net: the GameRenderer hook did not run (another mod changed that call), and Gnetum is installed, so running
+     * the effects from the HUD would black out the screen. Krovex skips only its own effects and says why, once.
+     */
+    private static void pauseEffectsForHudCache(MinecraftClient client) {
+        if (effectsPauseShown || client.player == null) return;
+        if (!com.krovex.client.visuals.ColorGradeStore.get().enabled() && !com.krovex.client.features.Features.on("puddles")) return;
+        effectsPauseShown = true;
+        org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Color Grading / Storm Shader paused: incompatible with Gnetum in this setup (GameRenderer hook missing)");
+        net.minecraft.client.toast.SystemToast.show(client.getToastManager(), net.minecraft.client.toast.SystemToast.Type.PERIODIC_NOTIFICATION,
+                net.minecraft.text.Text.literal("Color Grading and Storm Shader paused"),
+                net.minecraft.text.Text.literal("Incompatible with Gnetum here. Remove Gnetum to use them."));
+    }
+
+    /** Color Grading + the Storm Shader's grade, over the world and hand, before any HUD. Called right before InGameHud.render. */
+    public static void worldEffects() {
+        effectsHooked = true;
+        runEffects(MinecraftClient.getInstance());
+    }
+
+    private static void runEffects(MinecraftClient client) {
+        if (client.player == null) return;
+        com.krovex.client.visuals.Puddles.grade(client);    // the Storm shader's colour grade (hand included), before any HUD
+        com.krovex.client.visuals.ColorGrade.apply(client); // colour grading over the world, before any HUD is drawn
+    }
+
     private void onHudRender(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null) {
-            com.krovex.client.visuals.Puddles.grade(client);    // the Storm shader's colour grade (hand included), before any HUD
-            com.krovex.client.visuals.ColorGrade.apply(client); // colour grading over the world, before any HUD is drawn
+        // normally run from GameRenderer (KrovexWorldEffectsMixin); this is the fallback if that hook is missing
+        if (!effectsHooked) {
+            if (HUD_CACHE_MOD) pauseEffectsForHudCache(client);   // would turn the screen black inside Gnetum's cached layer
+            else runEffects(client);
         }
+        effectsHooked = false;
         if (client.player == null || client.options.hudHidden || client.currentScreen instanceof HudEditScreen) return;
         HudClicks.frame();
         TabFade.frame(client, context.getScaledWindowWidth());

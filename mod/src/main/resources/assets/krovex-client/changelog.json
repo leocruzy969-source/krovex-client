@@ -1,14 +1,15 @@
 {
-  "version": "0.1.153",
+  "version": "0.1.155",
   "date": "Dec 5, 2026",
   "new": [
-    "The mod updates itself again when installed by hand in another launcher"
+    "Color Grading and Storm Shaders work together with Gnetum"
   ],
   "improved": [
-    "Item Counter starts above the keystrokes panel",
-    "Saturation starts above Armor Status"
+    "If another mod ever blocks the effects, Krovex pauses them with a message instead of a black screen",
+    "Item Counter and Saturation start in free spots on the HUD"
   ],
   "fixed": [
+    "Black screen with Color Grading or Storm Shaders when Gnetum is installed",
     "Mod self-update was rejected by its own signature check"
   ]
 }
