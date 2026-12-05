@@ -405,6 +405,11 @@ extends JPanel {
         statusLabel.setText(text);
     }
 
+    /** True while this instance is launching or running (its Play button is greyed out then). */
+    public static boolean launchActive(String installationId) {
+        return ACTIVE_LAUNCHES.containsKey(installationId);
+    }
+
     /** True while any instance is still preparing (downloads, Java, files): closing the launcher then would cancel it. */
     public static boolean anyLaunchPreparing() {
         for (ActiveLaunch launch : ACTIVE_LAUNCHES.values()) {

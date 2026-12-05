@@ -73,7 +73,20 @@ public final class ModuleRegistry {
             new ModuleDefinition("freelook", "Freelook", ModuleCategory.UTILITY,
                     "Hold Left Alt to look around your player while you keep moving the same way. Some servers do not allow it.", true),
             new ModuleDefinition("capes", "Krovex Capes", ModuleCategory.RENDERING,
-                    "Wear a Krovex cape. Other Krovex players see it too (needs a Microsoft account).", true)
+                    "Wear a Krovex cape. Other Krovex players see it too (needs a Microsoft account).", true),
+            new ModuleDefinition("low-fire", "Low Fire", ModuleCategory.RENDERING,
+                    "Lowers the fire on your screen while you burn, so you can still see. Height and see-through amount.", true),
+            new ModuleDefinition("shield-size", "Shield Size", ModuleCategory.RENDERING,
+                    "Makes the shield in your hand smaller or bigger, also while you block.", true),
+            new ModuleDefinition("totem-size", "Totem Size", ModuleCategory.RENDERING,
+                    "Makes the totem that pops up on your screen when one saves you smaller or bigger.", true),
+            new ModuleDefinition("hitboxes", "Coloured Hitboxes", ModuleCategory.RENDERING,
+                    "Shows the hitboxes of players, mobs and items in your theme colour or another colour.", true),
+            new ModuleDefinition("clock", "Clock", ModuleCategory.HUD, "The real time on your HUD, 24-hour or 12-hour.", true),
+            new ModuleDefinition("saturation", "Saturation", ModuleCategory.HUD,
+                    "Your hidden food saturation as a yellow outline on the hunger bar, or as a HUD chip.", true),
+            new ModuleDefinition("borderless-fullscreen", "Borderless Fullscreen", ModuleCategory.UTILITY,
+                    "Fullscreen (F11) as a window without a frame: the mouse stays visible with overlays like Medal, and alt-tab is instant.", true)
     );
 
     private ModuleRegistry() {}

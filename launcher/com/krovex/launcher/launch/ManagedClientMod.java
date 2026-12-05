@@ -13,7 +13,7 @@ import java.util.zip.ZipFile;
 
 public final class ManagedClientMod {
     private static final String VERSION = "1.21.11";
-    private static final String KROVEX = "Krovex-Client-1.21.11-0.1.123.jar";
+    private static final String KROVEX = "Krovex-Client-1.21.11-0.1.140.jar";
     private static final String FABRIC_API = "fabric-api-0.141.6+1.21.11.jar";
 
     private ManagedClientMod() {}
@@ -34,6 +34,24 @@ public final class ManagedClientMod {
         if (!existing.contains("fabric-api")) managed.add(extract(cache, FABRIC_API));
         return managed;
     }
+
+    /** The update notes of the bundled mod build (its assets/krovex-client/changelog.json), or null. Read on any thread. */
+    public static java.util.Map<String, Object> bundledChangelog() {
+        try (var resource = ManagedClientMod.class.getResourceAsStream("/assets/managed-mods/" + KROVEX)) {
+            if (resource == null) return null;
+            try (var zip = new java.util.zip.ZipInputStream(resource)) {
+                for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                    if (!e.getName().equals("assets/krovex-client/changelog.json")) continue;
+                    byte[] bytes = zip.readNBytes(65_536);
+                    return Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
+                }
+            }
+        } catch (IOException | RuntimeException ignored) { }
+        return null;
+    }
+
+    /** Version of the Krovex mod this launcher carries. */
+    public static String bundledModVersion() { return bundledVersion(); }
 
     /** Version of the build this launcher carries, taken from the bundled file name. */
     private static String bundledVersion() {

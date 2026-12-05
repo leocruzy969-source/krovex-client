@@ -158,6 +158,8 @@ public final class KrovexHudOverlay {
             case "armor-status" -> HudWidgets.armor(context, client, layout, editor);
             case "item-counter" -> HudWidgets.items(context, client, layout, editor);
             case "toggle-sprint" -> HudWidgets.sprint(context, layout, editor);
+            case "clock" -> HudWidgets.clock(context, layout);
+            case "saturation" -> HudWidgets.saturation(context, client, layout, editor);
             case "fps-counter" -> HudWidgets.chip(context, layout, "fps-counter", HudWidgets.BOLT, Integer.toString(client.getCurrentFps()), "FPS");
             case "coordinates" -> client.player == null ? null : HudWidgets.chip(context, layout, "coordinates", HudWidgets.PIN,
                     Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ()), "XYZ");

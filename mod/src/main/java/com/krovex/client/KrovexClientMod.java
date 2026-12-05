@@ -193,6 +193,9 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.Freelook.tick(client);
         com.krovex.client.stats.CombatTracker.tick(client);
         com.krovex.client.features.CapeSync.tick(client);
+        com.krovex.client.features.Friends.tick(client);
+        com.krovex.client.features.Borderless.tick(client);
+        com.krovex.client.features.CursorGuard.tick(client);
         com.krovex.client.features.ToggleSprint.tick(client);
         com.krovex.client.features.HitColour.tick(client);
         com.krovex.client.features.ScreenshotTools.tick(client);

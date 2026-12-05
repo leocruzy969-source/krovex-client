@@ -30,7 +30,15 @@ public final class Waypoints {
     public static final String ID = "waypoints";
     public static KeyBinding KEY;
 
-    public record Point(String name, int x, int y, int z, String dim, boolean death) {}
+    /** colour = 0 for the theme colour, else 0xRRGGBB. */
+    public record Point(String name, int x, int y, int z, String dim, boolean death, int colour) {
+        public Point(String name, int x, int y, int z, String dim, boolean death) { this(name, x, y, z, dim, death, 0); }
+        Point withName(String n) { return new Point(n, x, y, z, dim, death, colour); }
+        Point withColour(int c) { return new Point(name, x, y, z, dim, death, c); }
+    }
+
+    /** The colours a waypoint can have (0 = theme colour). */
+    public static final int[] COLOURS = {0, 0xFF5A5A, 0xFFA24C, 0xFFE15A, 0x6EE77A, 0x4FD8E8, 0x5A8CFF, 0xC77DFF, 0xFF7AC8, 0xFFFFFF};
 
     private static Map<String, List<Point>> all;
     private static boolean wasDead;
@@ -50,6 +58,8 @@ public final class Waypoints {
         return entry == null ? "mp:unknown" : "mp:" + entry.address.toLowerCase(java.util.Locale.ROOT);
     }
 
+    public static String currentDim() { return dim(); }
+
     private static String dim() {
         MinecraftClient mc = MinecraftClient.getInstance();
         return mc.world == null ? "" : mc.world.getRegistryKey().getValue().toString();
@@ -67,7 +77,7 @@ public final class Waypoints {
                     if (e.getValue() instanceof List<?> l) for (Object o : l) if (o instanceof Map<?, ?> m) {
                         Map<String, Object> p = (Map<String, Object>) m;
                         list.add(new Point(String.valueOf(p.getOrDefault("name", "Waypoint")), num(p, "x"), num(p, "y"), num(p, "z"),
-                                String.valueOf(p.getOrDefault("dim", "minecraft:overworld")), Boolean.TRUE.equals(p.get("death"))));
+                                String.valueOf(p.getOrDefault("dim", "minecraft:overworld")), Boolean.TRUE.equals(p.get("death")), num(p, "colour")));
                     }
                     all.put(e.getKey(), list);
                 }
@@ -86,6 +96,7 @@ public final class Waypoints {
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("name", p.name()); m.put("x", p.x()); m.put("y", p.y()); m.put("z", p.z()); m.put("dim", p.dim());
                 if (p.death()) m.put("death", true);
+                if (p.colour() != 0) m.put("colour", p.colour());
                 l.add(m);
             }
             out.put(e.getKey(), l);
@@ -121,6 +132,34 @@ public final class Waypoints {
         if (!death) mc.inGameHud.setOverlayMessage(Text.literal("Added " + name + " at " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
     }
 
+    /** Renames the i-th waypoint of this world (blank names are kept as they were). */
+    public static void rename(int i, String name) {
+        List<Point> list = here();
+        if (i < 0 || i >= list.size() || name == null || name.isBlank() || name.equals(list.get(i).name())) return;
+        list.set(i, list.get(i).withName(name.strip()));
+        save();
+    }
+
+    public static void setColour(int i, int colour) {
+        List<Point> list = here();
+        if (i < 0 || i >= list.size()) return;
+        list.set(i, list.get(i).withColour(colour));
+        save();
+    }
+
+    public static void delete(int i) {
+        List<Point> list = here();
+        if (i < 0 || i >= list.size()) return;
+        list.remove(i);
+        save();
+    }
+
+    /** The colour a point is drawn in (0xRRGGBB). */
+    public static int colourOf(Point p) {
+        if (p.colour() != 0) return p.colour();
+        return p.death() ? 0xFF5A5A : Features.accentBright() & 0xFFFFFF;
+    }
+
     public static void deleteNearest() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null) return;
@@ -146,7 +185,7 @@ public final class Waypoints {
     public static void tick(MinecraftClient mc) {
         if (mc.player == null) { wasDead = false; return; }
         boolean on = Features.on(ID);
-        while (KEY != null && KEY.wasPressed()) if (on && mc.currentScreen == null) addHere(null, false);
+        while (KEY != null && KEY.wasPressed()) if (on && mc.currentScreen == null) mc.setScreen(new com.krovex.client.gui.kx.screens.KxWaypointsScreen(null));
         boolean dead = mc.player.isDead() || mc.player.getHealth() <= 0;
         if (dead && !wasDead && on && Features.flag(ID, "death", true)) addHere("Death", true);
         wasDead = dead;
@@ -161,7 +200,6 @@ public final class Waypoints {
         int sw = ctx.getScaledWindowWidth(), sh = ctx.getScaledWindowHeight();
         double max = Features.value(ID, "range", 0);
         boolean showDist = Features.flag(ID, "distance", true);
-        int accent = Features.accentBright() & 0xFFFFFF;
         float[] s = new float[2];
         var cam = Puddles.cameraPos();
         String dim = dim();
@@ -178,7 +216,7 @@ public final class Waypoints {
             if (x < -50 || y < -20 || x > sw + 50 || y > sh + 20) continue;
             String label = p.name() + (showDist ? "  " + (dist < 1000 ? Math.round(dist) + "m" : String.format(java.util.Locale.ROOT, "%.1fkm", dist / 1000)) : "");
             int tw = mc.textRenderer.getWidth(label);
-            int colour = p.death() ? 0xFF5A5A : accent;
+            int colour = colourOf(p);
             // diamond marker
             for (int i = 0; i < 4; i++) ctx.fill(x - i, y - 7 + i, x + i + 1, y - 6 + i, 0xFF000000 | colour);
             for (int i = 0; i < 3; i++) ctx.fill(x - (2 - i), y - 3 + i, x + (2 - i) + 1, y - 2 + i, 0xFF000000 | colour);

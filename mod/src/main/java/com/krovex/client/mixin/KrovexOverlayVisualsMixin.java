@@ -1,0 +1,35 @@
+package com.krovex.client.mixin;
+
+import com.krovex.client.features.CombatVisuals;
+import net.minecraft.client.gui.hud.InGameOverlayRenderer;
+import net.minecraft.client.util.math.MatrixStack;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
+import org.spongepowered.asm.mixin.injection.Redirect;
+
+/**
+ * Low Fire and Totem Size. method_23070 = InGameOverlayRenderer.renderFireOverlay (static; each fire picture is moved by
+ * translate(.., -0.3, 0) and drawn with alpha 0.9); method_70939 = renderFloatingItem (the totem pop, one
+ * MatrixStack.scale = class_4587.method_22905).
+ */
+@Mixin(InGameOverlayRenderer.class)
+abstract class KrovexOverlayVisualsMixin {
+    @ModifyConstant(method = "method_23070", constant = @Constant(floatValue = -0.3f), remap = false, require = 0)
+    private static float krovexLowFire(float y) {
+        return y - CombatVisuals.fireDrop();
+    }
+
+    @ModifyConstant(method = "method_23070", constant = @Constant(floatValue = 0.9f), remap = false, require = 0)
+    private static float krovexFireAlpha(float a) {
+        return CombatVisuals.fireAlpha(a);
+    }
+
+    @Redirect(method = "method_70939", remap = false, require = 0,
+            at = @At(value = "INVOKE", remap = false, target = "Lnet/minecraft/class_4587;method_22905(FFF)V"))
+    private void krovexTotemSize(MatrixStack matrices, float x, float y, float z) {
+        float s = CombatVisuals.totemScale();
+        matrices.scale(x * s, y * s, z * s);
+    }
+}

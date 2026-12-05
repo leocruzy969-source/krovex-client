@@ -257,6 +257,40 @@ final class HudWidgets {
         });
     }
 
+    // ------------------------------------------------------------------ clock and saturation
+
+    static final String CLOCK = "M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1ZM7.2 3.5h1.6v4.2l2.8 1.7-.8 1.4-3.6-2.2Z";
+    static final String DROP = "M8 1C8 1 3 7 3 10A5 5 0 0 0 13 10C13 7 8 1 8 1Z";
+
+    /** The real time: "14:32" + TIME, or "2:32" + PM (12-hour); optional seconds. */
+    static Rectangle clock(DrawContext c, HudElementLayout layout) {
+        var now = java.time.LocalTime.now();
+        boolean twelve = com.krovex.client.features.Features.value("clock", "format", 0) >= .5;
+        boolean seconds = com.krovex.client.features.Features.flag("clock", "seconds", false);
+        int h = now.getHour();
+        String value = (twelve ? Integer.toString(h % 12 == 0 ? 12 : h % 12) : String.format("%02d", h))
+                + String.format(":%02d", now.getMinute()) + (seconds ? String.format(":%02d", now.getSecond()) : "");
+        return chip(c, layout, "clock", CLOCK, value, twelve ? (h < 12 ? "AM" : "PM") : "TIME");
+    }
+
+    /** Food saturation (and optionally the hunger bar) of your player. */
+    static Rectangle saturation(DrawContext c, net.minecraft.client.MinecraftClient client, HudElementLayout layout, boolean editor) {
+        if (com.krovex.client.features.Features.value("saturation", "style", 0) < .5) return null;   // "Hunger bar" look: drawn on the hunger bar instead
+        float sat;
+        int food;
+        if (client.player == null) {
+            if (!editor) return null;
+            sat = 5.6f;
+            food = 18;
+        } else {
+            sat = client.player.getHungerManager().getSaturationLevel();
+            food = client.player.getHungerManager().getFoodLevel();
+        }
+        boolean hunger = com.krovex.client.features.Features.flag("saturation", "hunger", false);
+        String value = String.format(java.util.Locale.ROOT, "%.1f", sat) + (hunger ? " \u00B7 " + food : "");
+        return chip(c, layout, "saturation", DROP, value, hunger ? "SAT \u00B7 FOOD" : "SATURATION");
+    }
+
     // ------------------------------------------------------------------ toggle sprint label
 
     static final String RUN = "M3 3h4l5 5-5 5H3l5-5z";

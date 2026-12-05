@@ -2,6 +2,7 @@ package com.krovex.client.gui.kx.menu;
 
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.features.Capes;
+import com.krovex.client.features.Outfits;
 import com.krovex.client.gui.kx.Kx;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.util.Identifier;
@@ -18,15 +19,20 @@ final class CosmeticsPage implements Page {
         if (store == null) return;
         var s = store.stateFor("capes");
 
+        float total = 236 + 16 + 230 + 18 + 186 + 16 + 60;
+        float scroll = Kx.beginScroll("cos-scroll", x - 4, y - 4, w + 8, h + 8, total);
+        y -= scroll;
         Kx.enter(t, .5f, 12, .97f, x + w / 2, y + 60);
         float top = 236;
         Kx.glass(x, y, w, top, 22);
         Kx.head("Capes", x + 22, y + 20, 15, 500, 0xFFFFFFFF);
         float rw = Ui.pillW("Reset to default");
         if (Ui.smallPill("cos-reset", "Reset to default", x + w / 2 - rw / 2, y + 10, rw, 36))
-            Kx.confirmReset("Your cape settings go back to default: no cape, sharing on, wavy on at 100%.", () -> {
+            Kx.confirmReset("Your cosmetics go back to default: no cape, no wings, no hat, sharing on, wavy on at 100%.", () -> {
                 s.setEnabled(false);
                 s.setValue("cape", 0);
+                s.setValue("wings", 0);
+                s.setValue("hat", 0);
                 s.setFlag("online", true);
                 s.setFlag("wavy", true);
                 s.setValue("wave", 1);
@@ -74,11 +80,32 @@ final class CosmeticsPage implements Page {
                 store.save();
             }
         }
-        float ny = cy + ch + 18;
-        Kx.para("Other Krovex players see your cape while sharing is on (you sign in once per game start through Mojang; "
-                + "the cape server only keeps your Minecraft ID and the cape you picked). Players without Krovex see your normal cape.",
+        Kx.endEnter();
+
+        // wings and hats: chip rows, picked index stored as module values "wings" / "hat"
+        float oy = cy + ch + 18;
+        Kx.enter(t - .12f, .5f, 12, .97f, x + w / 2, oy + 90);
+        Kx.glass(x, oy, w, 186, 22);
+        Kx.head("Wings and hats", x + 22, oy + 20, 15, 500, 0xFFFFFFFF);
+        int wings = Outfits.myWings(), hat = Outfits.myHat();
+        Kx.text("Wings", x + 22, oy + 74, Kx.sz(13), 600, 0xFFFFFFFF);
+        float px = x + 110;
+        for (int i = 0; i < Outfits.WING_NAMES.length; i++) {
+            if (Ui.tabPill("cos-wing-" + i, Outfits.WING_NAMES[i], px, oy + 62, 40, wings == i)) { s.setValue("wings", i); store.save(); }
+            px += Ui.pillW(Outfits.WING_NAMES[i]) + 8;
+        }
+        Kx.text("Hat", x + 22, oy + 130, Kx.sz(13), 600, 0xFFFFFFFF);
+        px = x + 110;
+        for (int i = 0; i < Outfits.HAT_NAMES.length; i++) {
+            if (Ui.tabPill("cos-hat-" + i, Outfits.HAT_NAMES[i], px, oy + 118, 40, hat == i)) { s.setValue("hat", i); store.save(); }
+            px += Ui.pillW(Outfits.HAT_NAMES[i]) + 8;
+        }
+        float ny = oy + 186 + 16;
+        Kx.para("Other Krovex players see your cape, wings and hat while sharing is on (you sign in once per game start through Mojang; "
+                + "the cape server only keeps your Minecraft ID and what you picked). Players without Krovex see your normal cape.",
                 x + 4, ny, w - 8, Kx.sz(12), 500, Kx.SUB, 1.5f);
         Kx.endEnter();
+        Kx.endScroll();
     }
 
     /** The outside face of the cape texture (10 x 16 at 1,1, what players behind you see) scaled into (x, y, w, h). */

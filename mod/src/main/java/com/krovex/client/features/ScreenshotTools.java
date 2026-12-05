@@ -83,7 +83,7 @@ public final class ScreenshotTools {
         return out;
     }
 
-    private static Text button(String label, Formatting colour, ClickEvent click, String hover) {
+    static Text button(String label, Formatting colour, ClickEvent click, String hover) {
         return Text.literal("[" + label + "]").formatted(colour)
                 .styled(s -> s.withClickEvent(click).withHoverEvent(new HoverEvent.ShowText(Text.literal(hover))))
                 .append(Text.literal(" ").styled(s -> s.withClickEvent(null).withHoverEvent(null)));

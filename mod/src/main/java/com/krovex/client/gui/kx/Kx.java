@@ -225,6 +225,7 @@ public final class Kx {
     public static void key(int keyCode, int modifiers) { KEYS.add(new int[] {keyCode, modifiers}); }
     public static void typed(String s) { TYPED.append(s); }
     public static boolean hasFocus() { return focus != null; }
+    public static boolean focused(String id) { return id.equals(focus); }
     public static void clearFocus() { focus = null; }
     /** True when this frame holds a press that no widget claimed so far (screens use it for "click outside"). */
     public static boolean pressedOutside() { return pressPending && active == null; }

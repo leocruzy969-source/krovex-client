@@ -1,17 +1,17 @@
 {
-  "version": "0.1.123",
-  "date": "Dec 2, 2026",
+  "version": "0.1.140",
+  "date": "Dec 4, 2026",
   "new": [
-    "Krovex Capes on the new Cosmetics page: 6 wavy capes that other Krovex players can see",
-    "Waypoints (press B) with a death point, and Freelook (hold Left Alt)",
-    "Item Counter and Scoreboard modules, plus kills and deaths on your Profile"
+    "Friends page, plus wings and hats on the Cosmetics page",
+    "Waypoints menu (press B): name, colour and manage your waypoints",
+    "Custom shield and totem size with a live preview, Low Fire, Clock, Saturation and Coloured Hitboxes"
   ],
   "improved": [
-    "The Tab list shows ping in ms, and HUD modules fade out under it",
-    "The launcher explains a crash the moment the game crashes",
-    "Play on the launcher's Home page starts the game without leaving Home"
+    "Borderless fullscreen (on by default) and particle switches",
+    "Better crash screen, and friends online pop-ups",
+    "Player Ping Display: choose how long it shows"
   ],
   "fixed": [
-    "Closing the launcher no longer closes the game"
+    "Shield size now works with other held-item mods"
   ]
 }

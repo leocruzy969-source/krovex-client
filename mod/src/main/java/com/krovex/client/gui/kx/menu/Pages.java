@@ -22,6 +22,8 @@ public final class Pages {
             case "Profile" -> new ProfilePage();
             case "Cosmetics" -> new CosmeticsPage();
             case "Textures" -> new TexturesPage();
+            case "Shaders" -> new ShadersPage();
+            case "Friends" -> new FriendsPage();
             case "Pack Maker" -> new PackMakerPage();
             case "Mods" -> new ModsPage();
             case "Screenshots" -> new ScreenshotsPage();

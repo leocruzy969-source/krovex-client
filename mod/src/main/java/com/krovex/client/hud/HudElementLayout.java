@@ -98,7 +98,8 @@ public final class HudElementLayout {
             case "ping" -> { offsetXFraction = 14f / 1280; offsetYFraction = 58f / 720; }
             case "coordinates" -> { offsetXFraction = 14f / 1280; offsetYFraction = 102f / 720; }
             case "compass" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.02f; }
-            case "clock" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.09f; }
+            case "clock" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 146f / 720; }
+            case "saturation" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 186f / 720; }
             case "session-timer" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.16f; }
             case "player-ping" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 210f / 720; }
             case "potion-timers" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }

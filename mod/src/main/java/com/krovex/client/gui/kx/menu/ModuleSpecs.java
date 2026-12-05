@@ -19,7 +19,7 @@ final class ModuleSpecs {
 
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
     static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
-            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter");
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
 
     /** The design's three filters (HUD / Visual / Performance) mapped onto the real modules. */
@@ -30,7 +30,7 @@ final class ModuleSpecs {
     }
 
     /** One control on a module's settings page. */
-    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice, Pick {}
+    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice, Pick, WaypointList {}
 
     record Slider(String label, String key, double min, double max, double def, double step, DoubleFunction<String> fmt) implements Control {}
     record Flag(String label, String key, boolean def) implements Control {}
@@ -40,6 +40,8 @@ final class ModuleSpecs {
     record Opacity() implements Control {}
     record Buttons(String[] labels, Runnable[] actions) implements Control {}
     record Conflicts() implements Control {}
+    /** The waypoints of the world you are in: rename, colour, delete. */
+    record WaypointList() implements Control {}
     /** Pick one of a few named options; stored as the option's index in the module value {@code key}. */
     record Choice(String label, String key, String[] options) implements Control {}
     /** Like Choice, for many options: the pills wrap onto as many rows as they need under the label. */
@@ -52,9 +54,47 @@ final class ModuleSpecs {
         List<Control> l = new ArrayList<>();
         if (HUD.contains(id)) { l.add(new Scale()); l.add(new Opacity()); }
         switch (id) {
+            case "player-ping" -> l.add(new Slider("Show for", "duration", 1, 12, 6, .5,
+                    v -> (v == Math.rint(v) ? String.valueOf((int) v) : String.format(Locale.ROOT, "%.1f", v)) + " s"));
             case "equipped-item-indicator" -> l.add(new Setting("Show attack readiness", 0, 1, 1, 1, true));
             case "keystrokes" -> l.add(new Choice("Layout", "layout", new String[] {"Compact", "Full"}));
-            case "particle-controls" -> l.add(new Setting("Burst limit", 32, 256, 128, 32, false));
+            case "particle-controls" -> {
+                l.add(new Flag("Explosion particles", "explosion", true));
+                l.add(new Flag("Wind charge particles", "wind", true));
+                l.add(new Flag("Mace smash particles", "mace", true));
+                l.add(new Flag("Totem particles", "totem", true));
+                l.add(new Setting("Burst limit", 32, 256, 128, 32, false));
+            }
+            case "low-fire" -> {
+                l.add(new Slider("Fire height", "height", 0, 1, .4, .05, v -> v >= .995 ? "Vanilla" : pct(v)));
+                l.add(new Slider("Fire opacity", "opacity", .1, 1, .9, .05, ModuleSpecs::pct));
+            }
+            case "shield-size" -> {
+                l.add(new Slider("Shield size", "size", .2, 1.5, .7, .05, v -> pct(v) + (Math.abs(v - 1) < .01 ? " (vanilla)" : "")));
+                l.add(new Buttons(new String[] {"Preview in game"}, new Runnable[] {() -> sizePreview(com.krovex.client.features.CombatVisuals.SHIELD, false)}));
+            }
+            case "totem-size" -> {
+                l.add(new Slider("Totem size (in your hand)", "held", .2, 1.5, 1, .05, v -> pct(v) + (Math.abs(v - 1) < .01 ? " (vanilla)" : "")));
+                l.add(new Slider("Totem pop size", "size", .1, 1.5, .5, .05, v -> pct(v) + (Math.abs(v - 1) < .01 ? " (vanilla)" : "")));
+                l.add(new Buttons(new String[] {"Preview in game", "Test pop"}, new Runnable[] {
+                        () -> sizePreview(com.krovex.client.features.CombatVisuals.TOTEM, false),
+                        () -> sizePreview(com.krovex.client.features.CombatVisuals.TOTEM, true)}));
+            }
+            case "hitboxes" -> {
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
+                l.add(new Flag("Players", "players", true));
+                l.add(new Flag("Mobs and animals", "mobs", true));
+                l.add(new Flag("Items, arrows and other things", "other", true));
+                l.add(new Flag("Eye line and look direction", "look", false));
+            }
+            case "clock" -> {
+                l.add(new Choice("Format", "format", new String[] {"24-hour", "12-hour"}));
+                l.add(new Flag("Show seconds", "seconds", false));
+            }
+            case "saturation" -> {
+                l.add(new Choice("Show", "style", new String[] {"Hunger bar", "HUD chip", "Both"}));
+                l.add(new Flag("Chip: also show hunger", "hunger", false));
+            }
             case "motion-controls" -> {
                 l.add(new Flag("Turn off camera bob", "bob", true));
                 l.add(new Flag("Turn off hurt shake", "shake", true));
@@ -135,10 +175,11 @@ final class ModuleSpecs {
                 l.add(new Flag("Hide items you have none of", "hidezero", true));
             }
             case "waypoints" -> {
-                l.add(new Buttons(new String[] {"Add waypoint here", "Delete nearest", "Delete all in this world"}, new Runnable[] {
+                l.add(new Buttons(new String[] {"Open waypoints menu", "Add waypoint here", "Delete nearest"}, new Runnable[] {
+                        ModuleSpecs::openWaypoints,
                         () -> com.krovex.client.features.Waypoints.addHere(null, false),
-                        com.krovex.client.features.Waypoints::deleteNearest,
-                        com.krovex.client.features.Waypoints::clearWorld}));
+                        com.krovex.client.features.Waypoints::deleteNearest}));
+                l.add(new WaypointList());
                 l.add(new Flag("Add a Death point when you die", "death", true));
                 l.add(new Flag("Show distance", "distance", true));
                 l.add(new Slider("Hide farther than", "range", 0, 5000, 0, 50, v -> v <= 0 ? "Never" : Math.round(v) + " m"));
@@ -197,7 +238,11 @@ final class ModuleSpecs {
             case "player-outline" -> "Colour follows your theme accent. Only your own model is outlined.";
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
-            case "particle-controls" -> "Not a HUD element, so it has no position to edit.";
+            case "particle-controls" -> "Switch off the particles you don't want to see. Only changes what you see.";
+            case "low-fire" -> "Only the fire on your own screen. Other players still see you burning.";
+            case "shield-size" -> "Only your own first-person view. Blocking still works the same. Preview in game shows it live in your hand.";
+            case "totem-size" -> "Two sizes: the totem in your hand, and the one that flies up when a totem saves you. Test pop plays it at your size.";
+            case "hitboxes" -> "Like F3+B, always on while this module is on. Also recolours F3+B.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
             case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
             case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it.";
@@ -205,7 +250,7 @@ final class ModuleSpecs {
             case "chat-plus" -> "Right-click copies the whole message to your clipboard.";
             case "own-nametag" -> "Only you see it. Shown in third person (F5).";
             case "hit-colour" -> "Changes the flash on anything you hit, for you only.";
-            case "screenshot-tools" -> "Open chat (T) to click Copy, Open, Delete or Folder after a screenshot.";
+            case "screenshot-tools" -> "F7 turns it on or off. Open chat (T) to click Copy, Open, Delete or Folder after a screenshot.";
             case "discord-rpc" -> "Needs the Discord app open. While on, Essential's own Discord status is switched off (next game start). Medal: turn its Discord status off in Medal's settings.";
             default -> HUD.contains(id) ? "Position is set in the HUD Editor." : "";
         };
@@ -238,5 +283,23 @@ final class ModuleSpecs {
     private static void play(net.minecraft.sound.SoundEvent e) {
         var mc = net.minecraft.client.MinecraftClient.getInstance();
         mc.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.ambient(e, 1f, 1f));
+    }
+
+    /** Opens the Waypoints menu (list, add with a name, rename, colour, delete); Done goes back here. */
+    private static void openWaypoints() {
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        mc.setScreen(new com.krovex.client.gui.kx.screens.KxWaypointsScreen(mc.currentScreen));
+    }
+
+    /** Opens the live in-game size preview (needs a world); {@code pop} = play a test totem pop right away. */
+    static void openSizePreview(String id, boolean pop) { sizePreview(id, pop); }
+
+    private static void sizePreview(String id, boolean pop) {
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        if (mc.world == null || mc.player == null) {
+            com.krovex.client.gui.kx.Kx.toast("Join a world to preview this in game");
+            return;
+        }
+        mc.setScreen(new com.krovex.client.gui.kx.screens.KxSizePreviewScreen(mc.currentScreen, id, pop));
     }
 }

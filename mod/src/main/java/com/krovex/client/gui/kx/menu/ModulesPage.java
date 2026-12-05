@@ -233,6 +233,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             case ModuleSpecs.Pick pk -> 48 + pickRows(pk.options(), 400 - 28) * 44;
             case ModuleSpecs.Buttons b -> 44;
             case ModuleSpecs.Conflicts cf -> 150;
+            case ModuleSpecs.WaypointList wl -> 48 + Math.max(1, com.krovex.client.features.Waypoints.here().size()) * 52;
         };
     }
 
@@ -309,6 +310,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
                 for (int i = 0; i < b.labels().length; i++)
                     if (Kx.pill(id + "b" + i, b.labels()[i], x + i * (bw + 8), y, bw, 44, Pill.GLASS)) b.actions()[i].run();
             }
+            case ModuleSpecs.WaypointList wl -> waypointList(x, y, w, h);
             case ModuleSpecs.Conflicts cf -> {
                 row(x, y, w, h);
                 var list = KeybindConflicts.current();
@@ -324,6 +326,48 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
                     }
                 }
             }
+        }
+    }
+
+    private final java.util.Map<Integer, String> wpNames = new java.util.HashMap<>();
+
+    /** Waypoints of this world: colour dot (click = next colour), name field (saved when you leave it), coordinates, delete. */
+    private void waypointList(float x, float y, float w, float h) {
+        row(x, y, w, h);
+        var list = com.krovex.client.features.Waypoints.here();
+        Kx.text("Waypoints in this world", x + 14, y + 14, 14, 800, 0xFFFFFFFF);
+        if (list.isEmpty()) {
+            Kx.text(net.minecraft.client.MinecraftClient.getInstance().world == null ? "Join a world to see its waypoints." : "None yet: press B to add one where you stand.",
+                    x + 14, y + 46, Kx.sz(12), 500, Kx.SUB);
+            return;
+        }
+        float ry = y + 44;
+        for (int i = 0; i < list.size(); i++) {
+            var p = list.get(i);
+            int col = com.krovex.client.features.Waypoints.colourOf(p);
+            float dot = 28;
+            Kx.rectRaw(x + 14, ry + 8, dot, dot, 14, Kx.solid(0xFF000000 | col));
+            Kx.outline(x + 14, ry + 8, dot, dot, 14, 1, 0x66FFFFFF);
+            if (Kx.area("wp-col-" + i, x + 14, ry + 8, dot, dot)) {
+                int[] cs = com.krovex.client.features.Waypoints.COLOURS;
+                int at = 0;
+                for (int k = 0; k < cs.length; k++) if (cs[k] == p.colour()) at = k;
+                com.krovex.client.features.Waypoints.setColour(i, cs[(at + 1) % cs.length]);
+            }
+            String fid = "wp-name-" + i;
+            String cur = wpNames.getOrDefault(i, p.name());
+            float fw = w - 14 - dot - 10 - 120 - 44 - 14;
+            String nv = Kx.field(fid, cur, "Name", x + 14 + dot + 10, ry + 2, fw, 40, 20, null, 32);
+            if (Kx.focused(fid)) wpNames.put(i, nv);
+            else if (wpNames.containsKey(i)) { com.krovex.client.features.Waypoints.rename(i, wpNames.remove(i)); }
+            String where = p.x() + " " + p.y() + " " + p.z();
+            Kx.text(Kx.fit(where, 116, Kx.sz(11), 500), x + w - 14 - 44 - 120 + 6, ry + 15, Kx.sz(11), 500, Kx.SUB);
+            if (Kx.pill("wp-del-" + i, "✕", x + w - 14 - 40, ry + 4, 40, 36, Pill.GLASS)) {
+                wpNames.clear();
+                com.krovex.client.features.Waypoints.delete(i);
+                break;
+            }
+            ry += 52;
         }
     }
 
@@ -388,6 +432,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             m.popMatrix();
             return;
         }
+        if (VisualPreviews.draw(d.id(), s, cx, cy, previewMaxW, previewMaxH)) return;
         String text;
         float scale = 1, alpha = 1, border = 1;
         int borderColor = 0x4DFFFFFF;
@@ -403,7 +448,14 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             case "player-outline" -> { text = "You"; border = (float) s.value("thickness", 4); borderColor = 0xFFC4B5FD; }
             case "block-outline" -> { text = "Block"; border = (float) s.value("thickness", 4); borderColor = 0xFFC4B5FD; }
             case "puddles" -> text = "Wet world";
-            case "particle-controls" -> text = "Up to " + s.setting(128) + " particles per burst";
+            case "particle-controls" -> {
+                java.util.List<String> off = new java.util.ArrayList<>();
+                if (!s.flag("explosion", true)) off.add("explosions");
+                if (!s.flag("wind", true)) off.add("wind charges");
+                if (!s.flag("mace", true)) off.add("mace smash");
+                if (!s.flag("totem", true)) off.add("totems");
+                text = off.isEmpty() ? "Up to " + s.setting(128) + " particles per burst" : "Hiding " + String.join(", ", off);
+            }
             case "background-fps" -> text = "Capped at " + Math.round(s.value("fps", 15)) + " FPS in the background";
             default -> text = d.displayName();
         }

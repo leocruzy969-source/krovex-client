@@ -26,7 +26,8 @@ public final class KxKeys {
             if (d.id().equals("puddles")) continue;          // has its own key (PUDDLES_KEY) since 0.1.45
             if (d.id().equals("zoom")) continue;             // its key is the hold-to-zoom key (Zoom.KEY, U)
             KEYS.put(d.id(), KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                    "key.krovex-client.module." + d.id(), InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, category)));
+                    "key.krovex-client.module." + d.id(), InputUtil.Type.KEYSYM,
+                    d.id().equals("screenshot-tools") ? GLFW.GLFW_KEY_F7 : GLFW.GLFW_KEY_UNKNOWN, category)));
         }
     }
 

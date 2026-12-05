@@ -105,6 +105,20 @@ final class LauncherHome extends JScrollPane {
                 true, featured == null ? create : () -> play.accept(featured));
         if (featured != null) heroButton.setIcon(MockupChrome.icon("play", 16));
         heroButton.setIconTextGap(10);
+        if (featured != null) {
+            // greyed out like the instance page's Play button while this instance is launching or running
+            heroButton.setDisabledIcon(heroButton.getIcon());
+            heroButton.setEnabled(!com.krovex.launcher.ui.screens.InstancePage.launchActive(featured.id()));
+            boolean[] shown = {false};
+            Timer launchWatch = new Timer(250, null);
+            launchWatch.addActionListener(e -> {
+                if (!heroButton.isDisplayable()) { if (shown[0]) launchWatch.stop(); return; }
+                shown[0] = true;
+                boolean free = !com.krovex.launcher.ui.screens.InstancePage.launchActive(featured.id());
+                if (heroButton.isEnabled() != free) heroButton.setEnabled(free);
+            });
+            launchWatch.start();
+        }
         heroButton.setFont(Glass.body(true, 16));
         heroButton.setPreferredSize(new Dimension(Math.max(190, heroButton.getPreferredSize().width), 54));
         JPanel launchActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
@@ -121,6 +135,13 @@ final class LauncherHome extends JScrollPane {
         welcome.add(heroText, BorderLayout.CENTER);
         page.add(welcome);
         page.add(Box.createVerticalStrut(18));
+
+        // what's new: the update notes of the bundled Krovex build (the same list the game shows after an update)
+        JPanel news = newsCard(compact);
+        if (news != null) {
+            page.add(news);
+            page.add(Box.createVerticalStrut(18));
+        }
 
         // recently played
         List<Installation> recent = instances.stream().filter(i -> i.lastPlayedEpochMs() > 0)
@@ -221,6 +242,66 @@ final class LauncherHome extends JScrollPane {
                             getViewport().getHeight()));
             search.requestFocusInWindow();
         });
+    }
+
+    private static java.util.Map<String, Object> changelog;
+    private static boolean changelogRead;
+
+    /** "What's new in Krovex X": the bundled mod's changelog.json (New / Improved / Fixed), or null when it has none. */
+    @SuppressWarnings("unchecked")
+    private static JPanel newsCard(boolean compact) {
+        if (!changelogRead) { changelog = com.krovex.launcher.launch.ManagedClientMod.bundledChangelog(); changelogRead = true; }
+        if (changelog == null) return null;
+        JPanel card = new JPanel() {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                Glass.glass(g, 0, 0, getWidth(), getHeight(), 22, false, false);
+                g.dispose();
+            }
+        };
+        card.setOpaque(false);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        JPanel head = new JPanel(new BorderLayout(12, 0));
+        head.setOpaque(false);
+        head.setAlignmentX(LEFT_ALIGNMENT);
+        head.add(LauncherStyle.text("What's new in Krovex " + com.krovex.launcher.launch.ManagedClientMod.bundledModVersion(), 16, true, Glass.ink()), BorderLayout.WEST);
+        if (changelog.get("date") instanceof String d) head.add(LauncherStyle.text(d, 12, false, Glass.sub()), BorderLayout.EAST);
+        head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        card.add(head);
+        String[][] sections = {{"new", "New"}, {"improved", "Improved"}, {"fixed", "Fixed"}};
+        JPanel cols = new JPanel(new GridLayout(1, 0, 18, 0));
+        if (compact) cols.setLayout(new GridLayout(0, 1, 0, 10));
+        cols.setOpaque(false);
+        cols.setAlignmentX(LEFT_ALIGNMENT);
+        int lines = 0;
+        for (String[] s : sections) {
+            if (!(changelog.get(s[0]) instanceof List<?> items) || items.isEmpty()) continue;
+            StringBuilder html = new StringBuilder("<html><div style='width:100%'>");
+            for (Object o : items) html.append("<p style='margin-top:5px'>&bull;&nbsp;").append(escape(String.valueOf(o))).append("</p>");
+            html.append("</div></html>");
+            JPanel col = new JPanel(new BorderLayout(0, 4));
+            col.setOpaque(false);
+            col.add(LauncherStyle.text(s[1].toUpperCase(Locale.ROOT), 11, true, Glass.c(Glass.ACCENT_PALE)), BorderLayout.NORTH);
+            JLabel body = LauncherStyle.text(html.toString(), 12, false, Glass.sub());
+            body.setVerticalAlignment(SwingConstants.TOP);
+            col.add(body, BorderLayout.CENTER);
+            cols.add(col);
+            lines = compact ? lines + items.size() + 1 : Math.max(lines, items.size());
+        }
+        if (cols.getComponentCount() == 0) return null;
+        card.add(Box.createVerticalStrut(10));
+        card.add(cols);
+        // HTML labels report a one-line height, so the card gets a fixed height for about two wrapped lines per item
+        int height = 66 + lines * (compact ? 36 : 52);
+        card.setPreferredSize(new Dimension(400, height));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
+        return card;
+    }
+
+    private static String escape(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     /** A glass card with a hover lift that opens the instance on click. */
