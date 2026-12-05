@@ -122,9 +122,19 @@ public final class ColorGrade {
                 copyView = device.createTextureView(copy);
                 copyWidth = w;
                 copyHeight = h;
+                checkState = 0;     // new size: check the output again
             }
             configFor(store, device);
             var encoder = device.createCommandEncoder();
+            boolean check = checkState == 0 && System.currentTimeMillis() >= nextCheckAt && target.getColorAttachment().getFormat().pixelSize() == 4;
+            GpuBuffer probeBefore = null, probeAfter = null;
+            int pw = Math.min(PROBE, w), ph = Math.min(PROBE, h), px = (w - pw) / 2, py = (h - ph) / 2;
+            if (check) {
+                long size = (long) pw * ph * target.getColorAttachment().getFormat().pixelSize();
+                probeBefore = device.createBuffer(() -> "Krovex grade check before", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+                probeAfter = device.createBuffer(() -> "Krovex grade check after", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+                encoder.copyTextureToBuffer(target.getColorAttachment(), probeBefore, 0, () -> { }, 0, px, py, pw, ph);
+            }
             encoder.copyTextureToTexture(target.getColorAttachment(), copy, 0, 0, 0, 0, 0, w, h);
             try (var pass = encoder.createRenderPass(() -> "Krovex color grade", target.getColorAttachmentView(), OptionalInt.empty())) {
                 pass.setPipeline(pipeline());
@@ -132,10 +142,62 @@ public final class ColorGrade {
                 pass.setUniform("GradeConfig", config);
                 pass.draw(0, 3);
             }
+            if (check) {
+                checkState = 1;
+                final GpuBuffer a = probeBefore, b = probeAfter;
+                final int bpp = target.getColorAttachment().getFormat().pixelSize();
+                encoder.copyTextureToBuffer(target.getColorAttachment(), b, 0, () -> verify(device, a, b, bpp), 0, px, py, pw, ph);
+            }
         } catch (RuntimeException e) {
             failed = true;      // a graphics problem must never crash the game: switch the effect off for this session
             release();
             org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Color grading disabled: {}", e.toString());
+        }
+    }
+
+    // ---------------------------------------------------------------- self-check
+    // Some graphics drivers give a BLACK picture from this pass without any error (a tester's screen went black until
+    // grading was switched off). So the first graded frame (and the first after a resize) reads back the centre of
+    // the screen before and after the grade; if the world was visible before and is black after, grading switches
+    // itself off for this session. If the centre was dark anyway (a cave, night), the check is tried again later.
+    private static final int PROBE = 32;
+    private static volatile int checkState;    // 0 = not checked, 1 = waiting for the read-back, 2 = output is fine
+    private static volatile long nextCheckAt;
+    private static int checkTries;
+
+    private static void verify(com.mojang.blaze3d.systems.GpuDevice device, GpuBuffer before, GpuBuffer after, int bpp) {
+        try {
+            float in = average(device, before, bpp), out = average(device, after, bpp);
+            if (in > .06f && out < .012f) {
+                failed = true;
+                release();
+                org.slf4j.LoggerFactory.getLogger("krovex-client").warn(
+                        "Color grading disabled: the graded picture came out black on this graphics card (before {} after {})", in, out);
+            } else if (in > .06f || ++checkTries >= 40) {
+                checkState = 2;
+            } else {
+                checkState = 0;
+                nextCheckAt = System.currentTimeMillis() + 1500;
+            }
+        } catch (RuntimeException e) {
+            checkState = 2;     // could not read back: leave grading as it is
+        } finally {
+            before.close();
+            after.close();
+        }
+    }
+
+    /** Mean of the first three channels of an RGBA8-style read-back, 0..1. */
+    private static float average(com.mojang.blaze3d.systems.GpuDevice device, GpuBuffer buffer, int bpp) {
+        try (var view = device.createCommandEncoder().mapBuffer(buffer, true, false)) {
+            var data = view.data();
+            long sum = 0;
+            int n = 0;
+            for (int i = 0; i + 2 < data.limit(); i += Math.max(4, bpp)) {
+                sum += (data.get(i) & 255) + (data.get(i + 1) & 255) + (data.get(i + 2) & 255);
+                n++;
+            }
+            return n == 0 ? 1f : sum / (n * 3f * 255f);
         }
     }
 

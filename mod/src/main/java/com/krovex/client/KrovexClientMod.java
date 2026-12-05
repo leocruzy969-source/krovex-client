@@ -187,6 +187,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.gui.kx.KxPerfTest.tick(client);
         com.krovex.client.visuals.SmallHeldItems.tick(client);
         com.krovex.client.features.DiscordPresence.tick(client);
+        com.krovex.client.features.ModUpdater.tick(client);
         com.krovex.client.gui.kx.DefaultSetup.tick(client);
         com.krovex.client.features.Zoom.tick(client);
         com.krovex.client.features.Waypoints.tick(client);

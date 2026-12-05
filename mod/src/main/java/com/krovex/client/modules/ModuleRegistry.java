@@ -44,6 +44,8 @@ public final class ModuleRegistry {
                     "Smaller held items and tools in your hand. Switching it on or off reloads resources once.", false),
             new ModuleDefinition("background-fps", "Background FPS Limit", ModuleCategory.RENDERING,
                     "Caps the frame rate while the game window is not in focus.", true),
+            new ModuleDefinition("auto-update", "Auto-update", ModuleCategory.UTILITY,
+                    "Keeps a Krovex mod jar you installed yourself up to date: a signed new version is downloaded and installs when you close the game.", false),
             new ModuleDefinition("discord-rpc", "Discord Rich Presence", ModuleCategory.UTILITY,
                     "Shows Krovex Client with the purple K logo on your Discord profile while you play.", true),
             new ModuleDefinition("zoom", "Zoom", ModuleCategory.UTILITY,

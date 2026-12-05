@@ -31,6 +31,7 @@ public final class ModuleState {
             Map.entry("background-fps", new Preset(true, 100, Map.of())),
             Map.entry("small-held-items", new Preset(false, 100, Map.of())),
             Map.entry("discord-rpc", new Preset(true, 100, Map.of())),
+            Map.entry("auto-update", new Preset(true, 100, Map.of())),
             Map.entry("zoom", new Preset(true, 100, Map.of())),
             Map.entry("custom-crosshair", new Preset(false, 100, Map.of())),
             Map.entry("armor-status", new Preset(false, 40, Map.of())),

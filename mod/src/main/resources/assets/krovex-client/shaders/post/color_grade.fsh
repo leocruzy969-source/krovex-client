@@ -14,6 +14,8 @@ out vec4 fragColor;
 
 void main() {
     vec3 c = texture(InSampler, texCoord).rgb;
+    // Tint.w is always 1 when the settings buffer arrived; if a driver hands us zeros, leave the picture alone
+    if (Tint.w < 0.5) { fragColor = vec4(c, 1.0); return; }
     float saturation = Params.x, contrast = Params.y, warmth = Params.z, shadows = Params.w;
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float dark = 1.0 - smoothstep(0.0, 0.55, luma);          // 1 in the shadows, 0 in the lights
