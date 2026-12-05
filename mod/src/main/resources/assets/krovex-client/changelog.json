@@ -1,15 +1,15 @@
 {
-  "version": "0.1.141",
+  "version": "0.1.142",
   "date": "Dec 4, 2026",
   "new": [
+    "New chat look: a slim typing bar at the bottom, like vanilla, that never covers your messages",
     "Auto-update: a Krovex mod jar you installed yourself now updates itself when you close the game",
-    "Friends page, plus wings and hats on the Cosmetics page",
-    "Waypoints menu (press B): name, colour and manage your waypoints"
+    "Friends page, plus wings and hats on the Cosmetics page"
   ],
   "improved": [
-    "Custom shield and totem size with a live preview, Low Fire, Clock, Saturation and Coloured Hitboxes",
-    "Borderless fullscreen (on by default) and particle switches",
-    "Better crash screen, and friends online pop-ups"
+    "Chat messages sit on one clean panel, and the Krovex chat switch is now inside the typing bar",
+    "Waypoints menu (press B): name, colour and manage your waypoints",
+    "Custom shield and totem size with a live preview, Low Fire, Clock and Saturation"
   ],
   "fixed": [
     "Black screen with Color Grading on some graphics cards: it now switches itself off"

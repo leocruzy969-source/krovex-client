@@ -10,6 +10,11 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 abstract class KrovexChatTintMixin {
     @ModifyVariable(method = "method_75809", at = @At("HEAD"), argsOnly = true, ordinal = 4, remap = false, require = 0)
     private int krovexTint(int colour) {
-        try { return ChatPlus.background(colour); } catch (RuntimeException e) { return colour; }
+        try {
+            // the Krovex chat screen draws one panel behind all lines, so vanilla's black line boxes go away there
+            // (only plain black ones: the scroll bar and message indicators keep their colours)
+            if ((colour & 0xFFFFFF) == 0 && com.krovex.client.gui.kx.screens.KxChatStyle.active()) return 0;
+            return ChatPlus.background(colour);
+        } catch (RuntimeException e) { return colour; }
     }
 }

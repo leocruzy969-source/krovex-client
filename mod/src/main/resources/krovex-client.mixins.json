@@ -53,6 +53,7 @@
     "KrovexWavyCapeMixin",
     "KrovexChatPlusMixin",
     "KrovexChatTintMixin",
+    "KrovexChatTintOpenMixin",
     "ChatHudAccess",
     "KrovexScreenshotMixin"
   ],

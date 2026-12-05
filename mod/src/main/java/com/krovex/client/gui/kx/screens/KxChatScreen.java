@@ -16,7 +16,8 @@ import java.util.List;
  * Krovex chat (design/new-gui/Chat.dc.html), shown when Custom chat is ON (its own setting, not Custom menu). It IS
  * vanilla's ChatScreen: the same text field, history (Up/Down), command suggestions, click / hover / copy on messages,
  * and anything other mods add to ChatScreen keep working; Krovex only changes the look (glass message panel and input
- * bar) and moves the input row so the Custom chat corner switch fits next to it.
+ * bar in vanilla's own place at the very bottom, so it never covers the newest lines); the Custom chat switch sits
+ * inside the bar at its right end, away from the messages.
  */
 public final class KxChatScreen extends ChatScreen {
     private final long openedAt = System.nanoTime();
@@ -36,10 +37,19 @@ public final class KxChatScreen extends ChatScreen {
         return new KxChatScreen(text == null ? "" : text, d);
     }
 
-    /** Bar geometry in design units (left 32, 52 high, bottom aligned with the corner switch). */
-    private static final float BAR_X = 32, BAR_H = 52;
+    private static float cornerX, cornerY, cornerW, cornerH;   // the in-bar switch, design units
 
-    private float barW() { return Math.min(900, Kx.W - 40 - 360 - 24 - BAR_X); }
+    /** Input bar in GUI pixels, where vanilla puts its own: 2 px from the sides, the bottom 15 px of the screen. */
+    private static final int BAR_TOP = 15, BAR_BOTTOM = 1, FIELD_X = 16;
+    private static final String HINT = "Enter to send";
+
+    private static final String SWITCH = "Krovex chat";
+
+    /** Right end of the bar (hint, divider, "Krovex chat" switch), in GUI pixels. */
+    private int hintGui() {
+        if (textRenderer == null) return 130;
+        return 8 + textRenderer.getWidth(HINT) + 8 + 1 + 8 + textRenderer.getWidth(SWITCH) + 5 + 16 + 6;
+    }
 
     @Override
     protected void init() {
@@ -53,21 +63,12 @@ public final class KxChatScreen extends ChatScreen {
         placeField();
     }
 
-    /** Moves vanilla's text field into the glass bar (design units -> gui pixels). */
+    /** Vanilla's text field sits inside the bar, after the prompt mark, before the hint (same row as vanilla). */
     private void placeField() {
-        if (chatField == null || client == null) return;
-        float gs = (float) client.getWindow().getScaleFactor();
-        float u = client.getWindow().getFramebufferHeight() / 900f;            // same mapping as Kx.begin(…, 900)
-        float toGui = u / gs;
-        float W = client.getWindow().getFramebufferWidth() / u, H = 900f;
-        float bw = Math.min(900, W - 40 - 360 - 24 - BAR_X);
-        float chipW = 120;
-        int x = Math.round((BAR_X + 16) * toGui);
-        int y = Math.round((H - 14 - BAR_H / 2) * toGui - 6);
-        int w = Math.max(40, Math.round((bw - 16 - chipW - 12) * toGui));
-        chatField.setX(x);
-        chatField.setY(y);
-        chatField.setWidth(w);
+        if (chatField == null) return;
+        chatField.setX(FIELD_X);
+        chatField.setY(height - 12);
+        chatField.setWidth(Math.max(40, width - FIELD_X - 4 - hintGui()));
     }
 
     @Override
@@ -77,33 +78,68 @@ public final class KxChatScreen extends ChatScreen {
         Kx.begin(context, mouseX, mouseY, 900f);
         try {
             float t = (System.nanoTime() - openedAt) / 1e9f;
-            Kx.pushAlpha(Kx.reduced() ? 1 : Math.clamp(t / .25f, 0f, 1f));
+            float in = Kx.reduced() ? 1 : Kx.easeOut(Math.clamp(t / .2f, 0f, 1f));
+            Kx.pushAlpha(in);
+            float k = (float) client.getWindow().getScaleFactor() / Kx.u;    // gui px -> design units
+            int accent = Kx.col(0xFFC4B5FD);
+            // messages: a soft dark panel with an accent edge, ending well above the input bar (vanilla's spot)
             int lines = Math.min(hud.getVisibleLineCount(), visibleLines(hud));
             if (lines > 0) {
-                float gs = (float) client.getWindow().getScaleFactor();
                 double scale = client.options.getChatScale().getValue();
                 double spacing = client.options.getChatLineSpacing().getValue();
                 float lineGui = (float) (9 * (spacing + 1) * scale);
                 float bottomGui = height - 40;
                 float topGui = bottomGui - lines * lineGui;
-                float widthGui = (float) (ChatHud.getWidth(client.options.getChatWidth().getValue()) * scale) + 12;
-                float k = gs / Kx.u;                                          // gui px -> design units
-                Kx.glass(4 * k - 6, topGui * k - 14, widthGui * k + 12, (bottomGui - topGui) * k + 26, 22, Kx.grad(160, 0x9928125A, 0xAD160934));
+                float widthGui = (float) (ChatHud.getWidth(client.options.getChatWidth().getValue()) * scale) + 10;
+                float px = 1 * k, py = (topGui - 4) * k, pw = widthGui * k, ph = (bottomGui - topGui + 7) * k;
+                Kx.shadow(px, py, pw, ph, 8 * k, 4 * k, 16 * k, 0x660A021E);
+                Kx.box(px, py, pw, ph, 5 * k, Kx.grad(180, 0x8C1A0E36, 0xA60E0820), 1, 0x26FFFFFF);
+                Kx.rect(px + 1.5f * k, py + 4 * k, 1.5f * k, ph - 8 * k, .75f * k, Kx.on());
             }
-            float bw = barW(), by = Kx.H - 14 - BAR_H;
-            Kx.glass(BAR_X, by, bw, BAR_H, 18, Kx.grad(160, 0x9928125A, 0xAD160934));
-            Kx.chip("ENTER to send", BAR_X + bw - 8 - Kx.chipW("ENTER to send", 11), by + BAR_H / 2 - 11);
+            // input bar: vanilla's place and size, Krovex look
+            float bx = 2 * k, by = Kx.H - BAR_TOP * k, bw = Kx.W - 4 * k, bh = (BAR_TOP - BAR_BOTTOM) * k;
+            float focus = Kx.approach("chat-bar-focus", chatField.isFocused() && !chatField.getText().isEmpty() ? 1 : 0, .15f);
+            Kx.shadow(bx, by, bw, bh, 5 * k, 3 * k, 14 * k, 0x800A021E);
+            Kx.box(bx, by, bw, bh, 5 * k, Kx.grad(180, 0xF5201238, 0xF7120A24), 1,
+                    mix(0x40FFFFFF, Kx.col(0xB3C4B5FD), focus));
+            // prompt mark, placeholder, hint
+            float ts = 8 * k;
+            String mark = chatField.getText().startsWith("/") ? "/" : ">";
+            Kx.textRaw(mark, bx + 5 * k, by + (bh - ts) / 2 - .5f * k, ts, 800, accent);
             if (chatField.getText().isEmpty())
-                Kx.text("Type a message or /command", BAR_X + 26, by + BAR_H / 2 - 9, 15, 500, 0x99E6DEFB);
+                Kx.textRaw("Type a message or /command", FIELD_X * k, by + (bh - ts) / 2, ts, 500, 0x80E6DEFB);
+            // right end: "Enter to send" | Krovex chat [switch]   (the switch lives in the bar, never over the messages)
+            float sw = 16 * k, sh = 9 * k, sx = bx + bw - 6 * k - sw, sy = by + (bh - sh) / 2;
+            float lw = textRenderer.getWidth(SWITCH) * k, lx = sx - 5 * k - lw;
+            float dx = lx - 8 * k;
+            float hw = textRenderer.getWidth(HINT) * k;
+            Kx.textRaw(HINT, dx - 8 * k - hw, by + (bh - ts) / 2, ts, 600, 0x66E6DEFB);
+            Kx.rect(dx, by + 3 * k, Math.max(1, k * .5f), bh - 6 * k, 0, 0x33FFFFFF);
+            cornerX = lx - 3 * k; cornerY = by; cornerW = sx + sw + 3 * k - cornerX; cornerH = bh;
+            boolean on = KxPrefs.get().customChat;
+            boolean hot = Kx.hover("chat-switch", cornerX, cornerY, cornerW, cornerH);
+            if (Kx.clicked("chat-switch", cornerX, cornerY, cornerW, cornerH)) { Kx.blip(); setCustomChat(!on, this); }
+            Kx.textRaw(SWITCH, lx, by + (bh - ts) / 2, ts, 700, hot ? 0xFFFFFFFF : 0xB3E6DEFB);
+            float knob = Kx.approach("chat-switch#k", on ? 1 : 0, .15f);
+            Kx.rect(sx, sy, sw, sh, sh / 2, on ? Kx.on() : Kx.solid(0x4DFFFFFF));
+            float kd = sh - 2 * k;
+            Kx.rect(sx + k + (sw - kd - 2 * k) * knob, sy + k, kd, kd, kd / 2, 0xFFFFFFFF);
             Kx.popAlpha();
-            corner();             // same pass as the glass (one Kx frame per render, so its click is seen); no chat text sits there
         } finally { Kx.end(); }
 
         hud.render(context, textRenderer, client.inGameHud.getTicks(), mouseX, mouseY, true, false);
         chatField.render(context, mouseX, mouseY, delta);
         ChatInputSuggestor suggestor = KxHost.field(this, ChatInputSuggestor.class);
         if (suggestor != null) suggestor.render(context, mouseX, mouseY);
+    }
 
+    private static int mix(int a, int b, float t) {
+        int r = 0;
+        for (int sh = 0; sh < 32; sh += 8) {
+            int x = a >>> sh & 255, y = b >>> sh & 255;
+            r |= Math.round(x + (y - x) * t) << sh;
+        }
+        return r;
     }
 
     private int visibleLines(ChatHud hud) {
@@ -116,19 +152,6 @@ public final class KxChatScreen extends ChatScreen {
             } catch (ReflectiveOperationException | RuntimeException ignored) { }
         }
         return 0;
-    }
-
-    /** "Custom chat" switch (bottom right), the chat's own setting. */
-    private void corner() {
-        boolean on = KxPrefs.get().customChat;
-        String sub = on ? "Krovex chat is on. Turn off for the vanilla chat." : "Off. Showing the vanilla chat.";
-        float w = 16 + Math.max(Kx.textW("Custom chat", 13, 800), Kx.textW(sub, 12, 500)) + 14 + 56 + 12, h = 56;
-        float x = Kx.W - 40 - w, y = Kx.H - 14 - h;
-        Kx.glass(x, y, w, h, 20, Kx.grad(160, 0xE628125A, 0xF0160934));
-        Kx.text("Custom chat", x + 16, y + 12, 13, 800, 0xFFFFFFFF);
-        Kx.text(sub, x + 16, y + 30, 12, 500, 0xFFE6DEFB);
-        boolean nv = Kx.toggle("corner-chat", x + w - 12 - 56, y + 6, on);
-        if (nv != on) setCustomChat(nv, this);
     }
 
     /** Changes Custom chat and swaps the open chat to the other version, keeping what was typed. */
@@ -195,6 +218,6 @@ public final class KxChatScreen extends ChatScreen {
 
     private boolean overCorner(double gx, double gy) {
         float x = (float) (gx * Kx.guiScale() / Kx.u), y = (float) (gy * Kx.guiScale() / Kx.u);
-        return x >= Kx.W - 40 - 360 && y >= Kx.H - 14 - 56 && x < Kx.W - 40 && y < Kx.H - 14;
+        return x >= cornerX && y >= cornerY && x < cornerX + cornerW && y < cornerY + cornerH;
     }
 }
