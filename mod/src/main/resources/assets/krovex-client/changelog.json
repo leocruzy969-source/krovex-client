@@ -1,15 +1,14 @@
 {
-  "version": "0.1.155",
+  "version": "0.1.157",
   "date": "Dec 5, 2026",
   "new": [
-    "Color Grading and Storm Shaders work together with Gnetum"
+    "Krovex keeps a small cursor log to track down the disappearing mouse"
   ],
   "improved": [
-    "If another mod ever blocks the effects, Krovex pauses them with a message instead of a black screen",
-    "Item Counter and Saturation start in free spots on the HUD"
+    "Below the horizon, Krovex skies fade into the fog colour",
+    "A hidden mouse pointer is shown again in menus"
   ],
   "fixed": [
-    "Black screen with Color Grading or Storm Shaders when Gnetum is installed",
-    "Mod self-update was rejected by its own signature check"
+    "With a Krovex sky, the world looked like a round disc from above (Polydium deferred sky)"
   ]
 }

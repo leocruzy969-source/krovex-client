@@ -138,11 +138,16 @@ public final class SkyRenderer implements AutoCloseable {
         double aspect = Math.max(1.0, client.getWindow().getFramebufferWidth() / (double) Math.max(1, client.getWindow().getFramebufferHeight()));
         double halfV = Math.min(Math.toRadians(client.options.getFov().getValue() / 2.0 + 18.0), Math.toRadians(80));
         double halfDiag = Math.atan(Math.tan(halfV) * Math.sqrt(1 + aspect * aspect));
+        // The mesh is a sphere of radius R (85 blocks) and the pipeline depth-tests. Vanilla draws the sky before terrain, but
+        // some mods (Polydium "deferred sky") draw the sky pass AFTER terrain, where a depth test at 85 blocks would paint the
+        // sky over every block further away (a sharp circle around you). So the sphere is scaled out to half the far plane,
+        // which is always behind the loaded terrain and still inside the far plane: correct in both orders.
+        float farScale = Math.max(1f, client.gameRenderer.getFarPlaneDistance() * .5f / R);
         for (Layer layer : layers) {
             float level = layer.pulse() == null ? 1f : layer.pulse().at(seconds);
             if (level <= .004f) continue;
             float turn = rotation * layer.spin() + (layer.drift() == null ? 0f : layer.drift().at(seconds));
-            var matrix = new Matrix4f(RenderSystem.getModelViewMatrix());
+            var matrix = new Matrix4f(RenderSystem.getModelViewMatrix()).scale(farScale);
             if (layer.rise() != null) matrix.translate(0f, layer.rise().at(seconds), 0f);   // falling snow, rising embers ...
             matrix.rotateY(turn);
             int[] draws;
@@ -315,6 +320,9 @@ public final class SkyRenderer implements AutoCloseable {
             case BROODING -> buildBrooding(m, next.primary(), next.secondary());
             default -> throw new IllegalArgumentException("No mesh for " + next.kind());
         }
+        m.mark = m.count;          // anything a builder left outside a layer was never drawn: keep it that way
+        buildSkirt(m, pal);
+        m.layer(layers, 0f, null, null, null, true);
         return m;
     }
 
@@ -352,7 +360,26 @@ public final class SkyRenderer implements AutoCloseable {
             float t = smooth(0f, 1.3f, el);
             return t < .4f ? mix(p.horizon(), p.mid(), t / .4f) : mix(p.mid(), p.zenith(), (t - .4f) / .6f);
         }
-        return mix(p.horizon(), p.zenith(), smooth(0f, 1.1f, -el) * .9f);
+        // below the horizon: exactly the fog colour (KrovexFogMixin), so far terrain seen from above melts into it with no ring
+        return p.horizon();
+    }
+
+    /**
+     * Drawn last for every preset: covers everything below the horizon (detail layers included) in the fog colour, fading in
+     * just under the horizon line, so the edge of the loaded world blends into the sky from any height.
+     */
+    private static void buildSkirt(Mesh m, Palette p) {
+        float[] rings = {.03f, 0f, -.03f, -.07f, -.35f, -HALF_PI};
+        float[] alphas = {0f, 90f, 200f, 255f, 255f, 255f};
+        int segments = 32;
+        for (int i = 0; i + 1 < rings.length; i++) {
+            int lower = alpha(p.horizon(), alphas[i + 1]), upper = alpha(p.horizon(), alphas[i]);
+            for (int j = 0; j < segments; j++) {
+                float a0 = j * TAU / segments, a1 = (j + 1) * TAU / segments;
+                m.ae(a0, rings[i + 1], lower); m.ae(a1, rings[i + 1], lower);
+                m.ae(a1, rings[i], upper); m.ae(a0, rings[i], upper);
+            }
+        }
     }
 
     /** The solid sky: a whole sphere of gradient quads (nothing of vanilla's sky shows through). */
