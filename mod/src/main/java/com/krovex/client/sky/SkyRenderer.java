@@ -140,9 +140,16 @@ public final class SkyRenderer implements AutoCloseable {
         double halfDiag = Math.atan(Math.tan(halfV) * Math.sqrt(1 + aspect * aspect));
         // The mesh is a sphere of radius R (85 blocks) and the pipeline depth-tests. Vanilla draws the sky before terrain, but
         // some mods (Polydium "deferred sky") draw the sky pass AFTER terrain, where a depth test at 85 blocks would paint the
-        // sky over every block further away (a sharp circle around you). So the sphere is scaled out to half the far plane,
-        // which is always behind the loaded terrain and still inside the far plane: correct in both orders.
-        float farScale = Math.max(1f, client.gameRenderer.getFarPlaneDistance() * .5f / R);
+        // sky over every block further away (a sharp circle around you). So the sphere is scaled out behind the loaded terrain
+        // while staying well inside the far plane: correct in both orders.
+        // Sized from the render distance, NOT from getFarPlaneDistance(): mods disagree about the far plane (Smooth Skies
+        // makes getFarPlaneDistance() return 2048 while Rescale builds the real projection with renderDistance*64), and a
+        // sphere on the true far plane gets clipped where it is deepest, i.e. a hole around the crosshair. So: just past
+        // the loaded terrain (incl. looking down from high up), and never beyond 45% of the smallest far plane in use.
+        float terrain = client.options.getClampedViewDistance() * 16f;
+        float skyReach = (float) Math.hypot(terrain + 32f, 320f) * 1.05f;
+        float safeFar = .45f * Math.min(client.gameRenderer.getFarPlaneDistance(), terrain * 4f);
+        float farScale = Math.max(R, Math.min(skyReach, safeFar)) / R;
         for (Layer layer : layers) {
             float level = layer.pulse() == null ? 1f : layer.pulse().at(seconds);
             if (level <= .004f) continue;
