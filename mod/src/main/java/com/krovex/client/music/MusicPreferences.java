@@ -21,7 +21,7 @@ public final class MusicPreferences {
 
     public enum WidgetCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
-    private boolean enabled = false;  // shipped default: the music widget is off until the player turns it on (Spotify is still picked up automatically when it is on)
+    private boolean enabled = true;   // music detection on by default (the Music module switch still hides the pill)
     private WidgetCorner widgetCorner = WidgetCorner.TOP_LEFT;
     private float widgetScale = 1.1122448f;        // "widget size" (the author's setting)
     private float backgroundOpacity = 0.6f;
@@ -101,6 +101,7 @@ public final class MusicPreferences {
         m.put("skyScale", (double) skyScale);
         m.put("skyLetterSpacing", (double) skyLetterSpacing);
         m.put("skyDefaultsV2", true);
+        m.put("musicOnV2", true);
         m.put("mediaKeysInitialised", mediaKeysInitialised);
         m.put("lyricsFilePath", lyricsFilePath);
         return m;
@@ -112,6 +113,9 @@ public final class MusicPreferences {
         // configs written before auto-detect existed have no "autoSpotify" key and say "off" only because that
         // was the old default: switch them on once
         prefs.enabled = m.containsKey("autoSpotify") ? boolOr(m, "enabled", true) : true;
+        // 0.1.69-0.1.158 shipped music OFF, and the only switch was hidden on the Music page, so players thought
+        // music was broken: turn it on once for every existing config
+        if (!boolOr(m, "musicOnV2", false)) prefs.enabled = true;
         try {
             prefs.widgetCorner = WidgetCorner.valueOf((String) m.getOrDefault("widgetCorner", "TOP_LEFT"));
         } catch (IllegalArgumentException ignored) { /* keep default */ }

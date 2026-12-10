@@ -1,15 +1,15 @@
 {
-  "version": "0.1.158",
-  "date": "Dec 7, 2026",
+  "version": "0.1.159",
+  "date": "Dec 9, 2026",
   "new": [
-    "Krovex keeps a small cursor log to track down the disappearing mouse"
+    "Music is on by default: your Spotify song shows without any setup"
   ],
   "improved": [
-    "Below the horizon, Krovex skies fade into the fog colour",
-    "Krovex skies size themselves from your render distance"
+    "Krovex skies size themselves from your render distance",
+    "Below the horizon, Krovex skies fade into the fog colour"
   ],
   "fixed": [
-    "A dark hole spun around the crosshair in Krovex skies (Rescale + Smooth Skies)",
-    "With a Krovex sky, the world looked like a round disc from above"
+    "Music looked broken because it shipped switched off",
+    "A dark hole spun around the crosshair in Krovex skies (Rescale + Smooth Skies)"
   ]
 }
