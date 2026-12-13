@@ -51,6 +51,7 @@ public final class ModuleState {
             Map.entry("projectile-trails", new Preset(false, 100, Map.of())),
             Map.entry("custom-hotbar", new Preset(false, 100, Map.of())),
             Map.entry("chat-heads", new Preset(false, 100, Map.of())),
+            Map.entry("crosshair-indicator", new Preset(false, 100, Map.of())),
             Map.entry("glint-colour", new Preset(false, 100, Map.of())),
             Map.entry("motion-blur", new Preset(false, 100, Map.of())),
             Map.entry("boss-titles", new Preset(false, 100, Map.of())),
@@ -107,7 +108,7 @@ public final class ModuleState {
                 "low-fire", "shield-size", "totem-size", "hitboxes", "clock", "saturation",
                 "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "hit-particles", "block-overlay", "item-physics",
                 "time-changer", "boss-titles", "kill-effects", "glint-colour", "motion-blur",
-                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads").contains(moduleId);
+                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads", "crosshair-indicator").contains(moduleId);
         s.backgroundOpacity = 100;
         s.values.clear();
         return s;

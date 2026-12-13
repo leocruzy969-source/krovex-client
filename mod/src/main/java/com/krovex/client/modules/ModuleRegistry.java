@@ -78,6 +78,8 @@ public final class ModuleRegistry {
                     "A particle trail behind your pearls, arrows, tridents and wind charges. Only you see it.", true),
             new ModuleDefinition("custom-hotbar", "Custom Hotbar", ModuleCategory.HUD,
                     "A glass hotbar in the Krovex look, with your theme colour on the selected slot.", true),
+            new ModuleDefinition("crosshair-indicator", "Crosshair Indicator", ModuleCategory.COMBAT,
+                    "Your crosshair changes shape and colour while you aim at a player you can hit.", true),
             new ModuleDefinition("chat-heads", "Chat Heads", ModuleCategory.HUD,
                     "Player faces in front of their chat messages.", true),
             new ModuleDefinition("kill-effects", "Kill Effects", ModuleCategory.COMBAT,

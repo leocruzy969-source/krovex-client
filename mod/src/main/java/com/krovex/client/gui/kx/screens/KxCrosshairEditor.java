@@ -25,7 +25,7 @@ public final class KxCrosshairEditor extends Screen {
     private final long openedAt = System.nanoTime();
     private final boolean[] grid;
     private final Deque<boolean[]> undo = new ArrayDeque<>();
-    private boolean mirror = true;
+    private boolean mirror = false;        // off: one click paints one square
     private int held = -1;                 // mouse button held over the grid (0 paint, 1 erase), -1 none
     private float gridX, gridY, cell;
     private int mouseX, mouseY;

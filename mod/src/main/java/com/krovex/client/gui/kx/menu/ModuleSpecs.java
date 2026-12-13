@@ -184,6 +184,16 @@ final class ModuleSpecs {
                 l.add(new Flag("Slower mouse while zoomed", "lowsens", true));
                 l.add(new Flag("Cinematic camera while zoomed", "cinematic", false));
             }
+            case "crosshair-indicator" -> {
+                l.add(new Pick("Shape", "shape", com.krovex.client.features.Crosshair.IND_SHAPES));
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.IND_COLOURS));
+                l.add(new Slider("Size", "size", 1, 20, 6, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Thickness", "thickness", 1, 6, 2, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Gap", "gap", 0, 12, 3, 1, v -> Math.round(v) + " px"));
+                l.add(new Slider("Opacity", "opacity", .1, 1, 1, .05, ModuleSpecs::pct));
+                l.add(new Flag("Dark outline", "outline", true));
+                l.add(new Flag("Also when aiming at mobs", "mobs", false));
+            }
             case "custom-crosshair" -> {
                 l.add(new Buttons(new String[] {"Draw your own crosshair"}, new Runnable[] {() -> {
                     var mc = net.minecraft.client.MinecraftClient.getInstance();
@@ -341,6 +351,7 @@ final class ModuleSpecs {
             case "hitboxes" -> "Like F3+B, always on while this module is on. Also recolours F3+B.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
             case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
+            case "crosshair-indicator" -> "Works with or without Custom Crosshair. Replaces the Crosshair Indicator mod's corners while it is on. Drawn uses your drawn crosshair.";
             case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it.";
             case "toggle-sprint" -> "If the game's own Sprint: Toggle option is on, that one is used instead.";
             case "chat-plus" -> "Right-click copies the whole message to your clipboard.";

@@ -425,6 +425,21 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
                 return;
             }
         }
+        if (d.id().equals(com.krovex.client.features.Crosshair.INDICATOR)) {      // the indicator crosshair, enlarged
+            var cm = com.krovex.client.features.Crosshair.indicatorMask();
+            int pixel = com.krovex.client.features.Crosshair.indicatorPixel();
+            int k = Math.max(1, Math.round(Math.min(previewMaxW, previewMaxH) * Kx.guiScale() * .5f / Math.max(1, cm.n() * pixel)));
+            k = Math.min(k, 5) * pixel;
+            var m = Kx.c.getMatrices();
+            m.pushMatrix();
+            m.translate(Kx.px(cx), Kx.px(cy));
+            m.scale(1f / Kx.guiScale(), 1f / Kx.guiScale());
+            int size = cm.n() * k;
+            com.krovex.client.features.Crosshair.paint(Kx.c, cm, -size / 2, -size / 2, k, com.krovex.client.features.Crosshair.indicatorColour(),
+                    (float) s.value("opacity", 1), s.flag("outline", true));
+            m.popMatrix();
+            return;
+        }
         if (d.id().equals(com.krovex.client.features.Crosshair.ID)) {      // the real crosshair, 4x
             var cm = com.krovex.client.features.Crosshair.mask();
             int pixel = com.krovex.client.features.Crosshair.style() == com.krovex.client.features.Crosshair.DRAWN

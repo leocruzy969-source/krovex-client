@@ -67,6 +67,77 @@ public final class Crosshair {
         cacheKey = null;
     }
 
+    // ------------------------------------------------------------------ Crosshair Indicator (module + the mod of that name)
+
+    /** Krovex's own Crosshair Indicator module: another crosshair while you aim at a player you can hit. */
+    public static final String INDICATOR = "crosshair-indicator";
+    /** Mod id of the separate "Crosshair Indicator" mod, which draws four corners over the crosshair. */
+    public static final String OTHER_MOD = "crosshairindicator";
+    public static final String[] IND_SHAPES = {"Corners", "Corners + dot", "Circle", "Circle + dot", "X", "X + dot", "Plus", "Dot", "Square", "Brackets", "Drawn"};
+    private static final int[] IND_STYLE = {12, 13, 3, 4, 5, 11, 0, 2, 8, 9, DRAWN};
+    public static final String[] IND_COLOURS = {"Red", "Theme", "White", "Green", "Cyan", "Yellow", "Pink", "Black"};
+    private static final int[] IND_RGB = {0xFF3B3B, -1, 0xFFFFFF, 0x3BFF6E, 0x3BE8FF, 0xFFE03B, 0xFF6EC7, 0x000000};
+    private static Boolean otherMod;
+    private static String indKey;
+    private static Mask indCache;
+
+    public static boolean indicatorOn() { return Features.on(INDICATOR); }
+
+    public static boolean otherIndicatorMod() {
+        if (otherMod == null) otherMod = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(OTHER_MOD);
+        return otherMod;
+    }
+
+    /** True while the game's own crosshair target is a player (or, with {@code mobs}, any living thing). */
+    public static boolean aiming(boolean mobs) {
+        var target = MinecraftClient.getInstance().targetedEntity;
+        if (target instanceof net.minecraft.entity.player.PlayerEntity) return true;
+        return mobs && target instanceof net.minecraft.entity.LivingEntity;
+    }
+
+    /** With the Krovex module on, the other mod's corner picture is not drawn (ours takes its place). */
+    public static boolean hidesSprite(net.minecraft.util.Identifier id) {
+        return id != null && OTHER_MOD.equals(id.getNamespace()) && indicatorOn();
+    }
+
+    private static int indicatorStyle() {
+        return IND_STYLE[(int) Math.clamp(Math.round(Features.value(INDICATOR, "shape", 0)), 0, IND_STYLE.length - 1)];
+    }
+
+    public static int indicatorPixel() {
+        return indicatorStyle() == DRAWN ? (int) Math.clamp(Math.round(Features.value(ID, "pixel", 2)), 1, 6) : 1;
+    }
+
+    public static int indicatorColour() {
+        int i = (int) Math.clamp(Math.round(Features.value(INDICATOR, "colour", 0)), 0, IND_RGB.length - 1);
+        return IND_RGB[i] < 0 ? Features.accent() & 0xFFFFFF : IND_RGB[i];
+    }
+
+    public static Mask indicatorMask() {
+        int style = indicatorStyle();
+        int size = (int) Math.round(Features.value(INDICATOR, "size", 6));
+        int thick = (int) Math.round(Features.value(INDICATOR, "thickness", 2));
+        int gap = (int) Math.round(Features.value(INDICATOR, "gap", 3));
+        StringBuilder key = new StringBuilder().append(style).append('/').append(size).append('/').append(thick).append('/').append(gap);
+        if (style == DRAWN) for (int y = 0; y < GRID; y++) key.append('/').append(Math.round(Features.value(ID, "r" + y, 0)));
+        String k = key.toString();
+        if (!k.equals(indKey)) { indCache = build(style, size, thick, gap, style == DRAWN ? drawnGrid() : null); indKey = k; }
+        return indCache;
+    }
+
+    private static void drawCentred(DrawContext context, Mask mask, int pixel, int rgb, float opacity, boolean outline) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        float gs = (float) mc.getWindow().getScaleFactor();
+        int fw = mc.getWindow().getFramebufferWidth(), fh = mc.getWindow().getFramebufferHeight();
+        context.createNewRootLayer();
+        var mx = context.getMatrices();
+        mx.pushMatrix();
+        mx.scale(1f / gs, 1f / gs);
+        int ox = fw / 2 - (mask.n() / 2) * pixel - pixel / 2, oy = fh / 2 - (mask.n() / 2) * pixel - pixel / 2;
+        paint(context, mask, ox, oy, pixel, rgb, opacity, outline);
+        mx.popMatrix();
+    }
+
     // ------------------------------------------------------------------ masks
 
     /** The mask for the current settings (cached until a setting changes). */
@@ -182,6 +253,18 @@ public final class Crosshair {
      * Draws the crosshair at the screen centre in real pixels. Returns false (vanilla draws its own) when the module is off.
      */
     public static boolean draw(DrawContext context) {
+        boolean indicator = indicatorOn();
+        if (indicator && aiming(Features.flag(INDICATOR, "mobs", false))) {
+            try {
+                drawCentred(context, indicatorMask(), indicatorPixel(), indicatorColour(),
+                        (float) Features.value(INDICATOR, "opacity", 1), Features.flag(INDICATOR, "outline", true));
+                return true;
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+        // the Crosshair Indicator mod draws its own crosshair right after this one: ours steps aside so only that one shows
+        if (!indicator && on() && otherIndicatorMod() && aiming(false)) return true;
         if (!on()) return false;
         try {
             MinecraftClient mc = MinecraftClient.getInstance();

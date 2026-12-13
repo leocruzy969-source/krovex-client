@@ -42,6 +42,7 @@
     "KrovexZoomMixin",
     "KrovexWorldEffectsMixin",
     "KrovexCrosshairMixin",
+    "KrovexIndicatorSpriteMixin",
     "KrovexOwnNametagMixin",
     "KrovexOwnNametagStyleMixin",
     "KrovexArmorHitMixin",
