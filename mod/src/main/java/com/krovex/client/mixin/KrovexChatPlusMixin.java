@@ -10,6 +10,7 @@ import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -28,7 +29,14 @@ abstract class KrovexChatPlusMixin {
     // method_44811 = addMessage(Text, MessageSignatureData, MessageIndicator)
     @ModifyVariable(method = "method_44811", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 0)
     private Text krovexIncoming(Text message) {
-        if (!ChatPlus.on() || message == null) return message;
+        if (message == null) return null;
+        // Chat Heads goes on last, so the face is the first thing on the line (before a timestamp)
+        return com.krovex.client.features.ChatHeads.decorate(krovexBetterChat(message), message);
+    }
+
+    @Unique
+    private Text krovexBetterChat(Text message) {
+        if (!ChatPlus.on()) return message;
         try {
             String plain = message.getString();
             int count = 1;

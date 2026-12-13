@@ -90,7 +90,7 @@ final class AccountAvatar {
         int target = opening ? expandedHeight : 0;
         panel.setVisible(true);
         long started = System.nanoTime();
-        Timer timer = new Timer(15, event -> {
+        Timer timer = new com.krovex.launcher.ui.FrameTimer(event -> {
             double elapsed = Math.min(1, (System.nanoTime() - started) / 165_000_000.0);
             double progress = 1 - Math.pow(1 - elapsed, 3);
             panel.setMaximumSize(new Dimension(Integer.MAX_VALUE,

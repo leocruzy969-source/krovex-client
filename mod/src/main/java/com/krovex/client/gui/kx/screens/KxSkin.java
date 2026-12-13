@@ -199,7 +199,8 @@ public final class KxSkin {
         }
         Kx.rect(cx - 277, y + 3, 554 * f, 12, 6, Kx.grad(90, 0xFFC4B5FD, 0xFFFFFFFF));
         y += 18 + 22;
-        String tip = "Tip: Right Shift opens the Krovex menu";
+        String menuKey = com.krovex.client.gui.kx.KxBind.menuKey();
+        String tip = menuKey.isEmpty() ? "Tip: set a key for the Krovex menu in Controls" : "Tip: " + menuKey + " opens the Krovex menu";
         Kx.chip(tip, cx - Kx.chipW(tip, 12) / 2, y, Kx.CHIP, 12);
         Kx.endEnter();
     }

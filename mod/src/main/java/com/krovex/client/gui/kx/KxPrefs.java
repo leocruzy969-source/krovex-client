@@ -31,6 +31,9 @@ public final class KxPrefs {
     public int menuScale = 100;         // 80..130 step 5
     public int backgroundOpacity = 100; // menu panel opacity, 0..100
     public boolean sidebarCompact;
+    /** Outline of HUD modules whose background is at 0%: width in tenths of a design px (10..60) and white or theme colour. */
+    public int hudOutlineWidth = 25;
+    public boolean hudOutlineTheme;
     public boolean setupDone;
     public String lastVersion = "";     // the Krovex version that last ran here (the "Updated" screen shows once)
     public long lastNativeCrashSeen;    // newest hs_err_pid*.log (hard Java crash) already shown; 0 = not started yet
@@ -72,6 +75,8 @@ public final class KxPrefs {
             p.menuScale = Math.clamp(Math.round(num(m, "menuScale", 100) / 5f) * 5, 80, 130);
             p.backgroundOpacity = Math.clamp(num(m, "backgroundOpacity", 100), 0, 100);
             p.sidebarCompact = bool(m, "sidebarCompact", false);
+            p.hudOutlineWidth = Math.clamp(num(m, "hudOutlineWidth", 25), 10, 60);
+            p.hudOutlineTheme = bool(m, "hudOutlineTheme", false);
             p.setupDone = bool(m, "setupDone", false);
             p.lastVersion = m.get("lastVersion") instanceof String s ? s : "";
             p.previousVersion = m.get("previousVersion") instanceof String s ? s : "";
@@ -103,6 +108,8 @@ public final class KxPrefs {
         m.put("menuScale", menuScale);
         m.put("backgroundOpacity", backgroundOpacity);
         m.put("sidebarCompact", sidebarCompact);
+        m.put("hudOutlineWidth", hudOutlineWidth);
+        m.put("hudOutlineTheme", hudOutlineTheme);
         m.put("setupDone", setupDone);
         m.put("lastVersion", lastVersion);
         m.put("previousVersion", previousVersion);

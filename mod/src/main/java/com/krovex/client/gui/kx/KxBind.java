@@ -60,4 +60,21 @@ public final class KxBind {
         if (b == null || b.isUnbound()) return "No key";
         return b.getBoundKeyLocalizedText().getString();
     }
+
+    /** The Krovex menu key as words for hints ("Right Shift" by default), or "" when no key is set. */
+    public static String menuKey() {
+        KeyBinding b = com.krovex.client.KrovexClientMod.KROVEX_MENU_KEY;
+        return b == null || b.isUnbound() ? "" : name(b);
+    }
+
+    /** Short label of the Krovex menu key for the small key chips: "R-SHIFT" for the default key. */
+    public static String menuChip() {
+        KeyBinding b = com.krovex.client.KrovexClientMod.KROVEX_MENU_KEY;
+        if (b == null || b.isUnbound()) return "NO KEY";
+        String id = b.getBoundKeyTranslationKey();
+        if ("key.keyboard.right.shift".equals(id)) return "R-SHIFT";
+        if ("key.keyboard.left.shift".equals(id)) return "L-SHIFT";
+        String label = name(b).toUpperCase(java.util.Locale.ROOT);
+        return label.length() > 10 ? label.substring(0, 10) : label;
+    }
 }

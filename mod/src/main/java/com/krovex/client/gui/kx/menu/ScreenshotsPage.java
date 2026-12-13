@@ -29,6 +29,7 @@ final class ScreenshotsPage implements Page {
     private final Map<Path, int[]> sizes = new ConcurrentHashMap<>();
     private final Map<Path, Boolean> loading = new ConcurrentHashMap<>();
     private int counter;
+    private int seenSaves = com.krovex.client.gui.kx.screens.KxScreenshotEditor.saves();
 
     private static Path dir() { return MinecraftClient.getInstance().runDirectory.toPath().resolve("screenshots"); }
 
@@ -43,6 +44,8 @@ final class ScreenshotsPage implements Page {
 
     @Override
     public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
+        int saves = com.krovex.client.gui.kx.screens.KxScreenshotEditor.saves();
+        if (saves != seenSaves) { seenSaves = saves; shown(); }      // the editor saved a copy: list the folder again
         if (files.isEmpty()) {
             if (Ui.state("shots-empty", "Screenshots · empty", false, "No screenshots yet",
                     "Press F2 in game to take one. They appear here automatically.", "Open screenshots folder", x + w / 2, y + h * .4f, 420))
@@ -84,6 +87,10 @@ final class ScreenshotsPage implements Page {
             }
             if (Kx.fade("shot-" + i + "#h", over, .15f) > 0) Kx.outline(cx, cy, cw, ch, 18, 2, 0xCCFFFFFF);
             if (over) Kx.tip(p.getFileName().toString(), cx + 12, cy, false);
+            // Edit (crop / blur) sits on the tile while it is hovered; it takes the click before the tile does
+            if ((over || Kx.isActive("shot-edit-" + i)) && id != null
+                    && Kx.pill("shot-edit-" + i, "Edit", cx + cw - 10 - 76, cy + ch - 10 - 34, 76, 34, Kx.Pill.DARK))
+                com.krovex.client.gui.kx.screens.KxScreenshotEditor.open(menu, p.toFile());
             if (Kx.area("shot-" + i, cx, cy, cw, ch)) {
                 try { net.minecraft.util.Util.getOperatingSystem().open(p); } catch (Exception e) { Kx.toast("Could not open the picture"); }
             }

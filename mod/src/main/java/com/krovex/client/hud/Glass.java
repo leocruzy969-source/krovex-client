@@ -92,8 +92,15 @@ final class Glass {
 
     /** The .g glass: top-lit gradient over a dark translucent fill, 1px light border, inset top light, drop shadow, accent ring. */
     static void panel(float x, float y, float w, float h, float r) {
-        if (k <= 0f) return;
         r = Math.min(r, Math.min(w, h) / 2);
+        if (k <= 0f) {                 // opacity 0: no background at all, but the outline stays
+            // a clear light line (reads well over the world with nothing behind it); width and colour: Theme page
+            var prefs = com.krovex.client.gui.kx.KxPrefs.get();
+            float ow = prefs.hudOutlineWidth / 10f;
+            int oc = prefs.hudOutlineTheme ? alpha(accent, .85f) : alpha(0xFFFFFFFF, .5f);
+            KxPaint.rrect(Kx.c, px(x), px(y), px(w), px(h), px(r), null, null, Math.max(1f, px(ow)), oc, 0, 0);
+            return;
+        }
         KxPaint.shadow(Kx.c, px(x), px(y + 10), px(w), px(h), px(r), px(28), alpha(0xFF000000, .38f * k));
         KxPaint.rrect(Kx.c, px(x - 1), px(y - 1), px(w + 2), px(h + 2), px(r + 1), null, null,
                 Math.max(1f, px(1)), alpha(accent, .14f * k), 0, 0);

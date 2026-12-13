@@ -52,6 +52,10 @@ public final class KxSnapshot {
         KxPrefs p = KxPrefs.get();
         theme.put("menu", p.theme);
         theme.put("hue", p.hue);
+        theme.put("outlineWidth", p.hudOutlineWidth);
+        theme.put("outlineTheme", p.hudOutlineTheme);
+        var music = KrovexClientMod.musicPreferences();
+        if (music != null) theme.put("musicBackground", (double) music.hudBackground());
         var style = KrovexClientMod.stylePreference();
         if (style != null) { theme.put("rainbow", style.rainbow()); theme.put("rainbowSpeed", (double) style.rainbowSpeed()); theme.put("bubbly", style.bubbly()); }
         var ts = KrovexClientMod.themeStore();
@@ -102,6 +106,13 @@ public final class KxSnapshot {
             KxPrefs p = KxPrefs.get();
             if (theme.get("menu") instanceof String t && (t.equals(KxPrefs.PURPLE) || t.equals(KxPrefs.MONO) || t.equals(KxPrefs.CUSTOM))) p.theme = t;
             if (theme.get("hue") instanceof Number h) p.hue = Math.floorMod(h.intValue(), 360);
+            if (theme.get("outlineWidth") instanceof Number ow) p.hudOutlineWidth = Math.clamp(ow.intValue(), 10, 60);
+            if (theme.get("outlineTheme") instanceof Boolean ot) p.hudOutlineTheme = ot;
+            var music = KrovexClientMod.musicPreferences();
+            if (music != null && theme.get("musicBackground") instanceof Number mb) {
+                music.setHudBackground(mb.floatValue());
+                music.save(com.krovex.client.KrovexConfigPaths.musicPreferencesFile());
+            }
             p.save();
             var style = KrovexClientMod.stylePreference();
             if (style != null) {

@@ -39,7 +39,7 @@ public final class ChatClicks {
             ChatHudAccess acc = (ChatHudAccess) hud;
             String msg = ChatPlus.messageAt(hud, acc.krovex$visible(), acc.krovex$scrolled(), x, y);
             if (msg == null || msg.isEmpty()) return false;
-            mc.keyboard.setClipboard(msg);
+            mc.keyboard.setClipboard(ChatHeads.stripPlain(msg));
             mc.inGameHud.setOverlayMessage(Text.literal("Copied message"), false);
             return true;
         }
@@ -50,6 +50,7 @@ public final class ChatClicks {
             if (style != null && style.getClickEvent() instanceof ClickEvent.Custom custom
                     && "krovex".equals(custom.id().getNamespace())) {
                 String arg = custom.payload().flatMap(n -> n.asString()).orElse("");
+                if (FriendChat.click(custom.id().getPath(), arg)) return true;
                 ScreenshotTools.action(custom.id().getPath(), arg);
                 return true;
             }

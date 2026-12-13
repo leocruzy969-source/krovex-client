@@ -174,6 +174,8 @@ def main():
             write_json(f"{key}_{size}", provider(f"{key}_regular.ttf", size, OVERSAMPLE))
         for size in BOLD_SIZES:
             write_json(f"{key}_b{size}", provider(f"{key}_bold.ttf", size, OVERSAMPLE))
+        for over in (3, 4):   # open-chat text at GUI scale 3 / 4 (KxChatStyle): same size, finer raster
+            write_json(f"{key}_8x{over}", provider(f"{key}_regular.ttf", 8, over))
     print("generated:", ", ".join(sorted(p.name for p in OUT.glob("*.ttf"))))
 
 

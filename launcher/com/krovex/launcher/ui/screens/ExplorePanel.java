@@ -405,7 +405,7 @@ final class ExplorePanel extends JPanel {
         card.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
         card.setAlignmentX(LEFT_ALIGNMENT);
         JComponent mark = new JComponent() {
-            private final Timer spin = loading ? new Timer(40, event -> repaint()) : null;
+            private final Timer spin = loading ? new com.krovex.launcher.ui.FrameTimer(event -> repaint()) : null;
             @Override public void addNotify() { super.addNotify(); if (spin != null) spin.start(); }
             @Override public void removeNotify() { if (spin != null) spin.stop(); super.removeNotify(); }
             @Override protected void paintComponent(Graphics graphics) {
@@ -1091,9 +1091,9 @@ final class ExplorePanel extends JPanel {
         static final int INSTALL = 0, PAGE = 1, PAGE_CURRENT = 2;
         private final int kind;
         private float hover;
-        private final Timer fade = new Timer(16, event -> {
+        private final Timer fade = new com.krovex.launcher.ui.FrameTimer(event -> {
             float target = getModel().isRollover() && isEnabled() ? 1f : 0f;
-            hover += (target - hover) * .35f;
+            hover += (target - hover) * com.krovex.launcher.ui.FrameTimer.ease(.055);
             if (Math.abs(target - hover) < .02f) { hover = target; ((Timer) event.getSource()).stop(); }
             repaint();
         });

@@ -72,7 +72,7 @@ final class SettingsPage implements Page {
                 {"Reduce animations", "Turn off menu motion and fades"},
                 {"Reduce blur", "Solid panels instead of glass blur. Better FPS on slower PCs"},
                 {"Click sounds", "Soft sound on clicks and toggles"},
-                {"Quick popup", "Right Shift opens a small popup instead of the full menu"},
+                {"Quick popup", "The menu key opens a small popup instead of the full menu"},
                 {"Custom Pause Appearance", "Use the Krovex pause screen instead of the vanilla one"},
                 {"Play launch intro", "Show the Krovex logo animation when the game starts. Off goes straight to the title screen"},
                 {"Custom menu", "Use the Krovex screens everywhere. Off shows the normal Minecraft screens. This menu stays"},
@@ -125,6 +125,14 @@ final class SettingsPage implements Page {
         Kx.textC("Reset", x + cw - 18 - bw / 2, ry + (rh - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
         if (Kx.area("set-reset", x + cw - 18 - bw, ry + (rh - 44) / 2, bw, 44))
             Kx.confirmReset("Everything in Krovex goes back to default: modules, keys, sky, theme and HUD.", () -> { ResetAll.run(); menu.settingsTab = "General"; });
+        // Auto-update: the "auto-update" module, shown here instead of on the Modules page
+        var mods = KrovexClientMod.moduleStateStore();
+        if (mods != null) {
+            var au = mods.stateFor("auto-update");
+            boolean auOn = au.enabled();
+            boolean auNew = Ui.toggleRow("set-autoupdate", "Auto-update", "Gets new Krovex versions by itself. They install when you close the game", mx, ry, cw, rh, auOn);
+            if (auNew != auOn) { au.setEnabled(auNew); mods.save(); }
+        }
         Kx.endScroll();
     }
 
@@ -261,7 +269,7 @@ final class SettingsPage implements Page {
         boolean export = "export".equals(share);
         Map<String, Object> snap = export ? KxSnapshot.capture(shareName.isEmpty() ? "My setup" : shareName, true) : null;
         String code = export ? KxSnapshot.encode(snap) : "";
-        String title = export ? "Share " + (shareName.isEmpty() ? "your setup" : shareName) : "Paste a share code";
+        String title = export ? "Share " + (shareName.isEmpty() || shareName.equals("My setup") ? "my setup" : shareName) : "Paste a share code";
         String sub = export ? "Post this code anywhere. It holds modules, keybinds, sky, theme and HUD layout, and nothing about your account."
                 : "Paste a code from a friend or Discord. It becomes a new profile, so your own settings are never overwritten.";
         float w = 620, pad = 26;

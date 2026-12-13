@@ -1,15 +1,18 @@
 {
-  "version": "0.1.159",
-  "date": "Dec 9, 2026",
+  "version": "0.1.183",
+  "date": "Dec 12, 2026",
   "new": [
-    "Music is on by default: your Spotify song shows without any setup"
+    "17 new modules, all off by default: Combo Counter, Time Changer, Kill Effects and more",
+    "Live HUD editor on the real game",
+    "Pets, trails, emotes, 7 more capes, friend messages"
   ],
   "improved": [
-    "Krovex skies size themselves from your render distance",
-    "Below the horizon, Krovex skies fade into the fog colour"
+    "Launcher: updates your mods from Modrinth, with Undo last update",
+    "Launcher: smoother animations and a tidier Content tab",
+    "Screenshot editor: crop and blur parts of a screenshot"
   ],
   "fixed": [
-    "Music looked broken because it shipped switched off",
-    "A dark hole spun around the crosshair in Krovex skies (Rescale + Smooth Skies)"
+    "Launcher text was cut off after moving to another monitor",
+    "Launcher Home was cut off in a narrow window"
   ]
 }

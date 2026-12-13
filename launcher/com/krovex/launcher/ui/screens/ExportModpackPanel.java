@@ -674,7 +674,7 @@ public final class ExportModpackPanel extends JPanel {
     private static final class ContentSwitch extends JToggleButton {
         private static final int TRACK_W = 56, TRACK_H = 30, PAD = 4;
         private double position;
-        private final Timer slide = new Timer(16, null);
+        private final Timer slide = new com.krovex.launcher.ui.FrameTimer(null);
         private long started;
         private double from;
 

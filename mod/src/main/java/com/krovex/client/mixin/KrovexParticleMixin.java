@@ -37,11 +37,13 @@ abstract class KrovexParticleMixin {
     /** method_3061 / method_3051 = addEmitter(Entity, ParticleEffect[, int]): the totem burst around a player. */
     @Inject(method="method_3061", at=@At("HEAD"), cancellable=true, remap=false, require=0)
     private void krovexHideEmitter(Entity entity, ParticleEffect effect, CallbackInfo ci) {
+        if (effect == net.minecraft.particle.ParticleTypes.TOTEM_OF_UNDYING) com.krovex.client.features.CombatHud.totemPop(entity);
         if (!CombatVisuals.particleAllowed(effect)) ci.cancel();
     }
 
     @Inject(method="method_3051", at=@At("HEAD"), cancellable=true, remap=false, require=0)
     private void krovexHideEmitterAged(Entity entity, ParticleEffect effect, int maxAge, CallbackInfo ci) {
+        if (effect == net.minecraft.particle.ParticleTypes.TOTEM_OF_UNDYING) com.krovex.client.features.CombatHud.totemPop(entity);
         if (!CombatVisuals.particleAllowed(effect)) ci.cancel();
     }
 }

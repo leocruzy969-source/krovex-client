@@ -135,9 +135,11 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.Zoom.register(krovexCategory);
         com.krovex.client.features.Waypoints.register(krovexCategory);
         com.krovex.client.features.Freelook.register(krovexCategory);
+        com.krovex.client.features.Emotes.register(krovexCategory);
         com.krovex.client.stats.CombatTracker.register();
         com.krovex.client.gui.kx.KxKeys.register(krovexCategory);
         com.krovex.client.features.ChatClicks.register();
+        com.krovex.client.features.FriendChat.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
         com.krovex.client.gui.kx.screens.KxVanillaCorner.add(net.minecraft.client.gui.screen.TitleScreen.class);
         com.krovex.client.gui.kx.screens.KxVanillaCorner.register();
@@ -163,6 +165,7 @@ public final class KrovexClientMod implements ClientModInitializer {
                                             return 1;
                                         })))));
         com.krovex.client.hud.PlayerPingTracker.register();
+        com.krovex.client.features.CombatHud.register();
     }
 
     private void onEndClientTick(MinecraftClient client) {
@@ -193,12 +196,18 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.Waypoints.tick(client);
         com.krovex.client.features.Freelook.tick(client);
         com.krovex.client.stats.CombatTracker.tick(client);
+        com.krovex.client.features.CombatHud.tick(client);
         com.krovex.client.features.CapeSync.tick(client);
+        com.krovex.client.features.Emotes.tick(client);
+        com.krovex.client.features.Trails.tick(client);
+        com.krovex.client.features.FriendChat.tickLauncherJoin(client);
         com.krovex.client.features.Friends.tick(client);
         com.krovex.client.features.Borderless.tick(client);
         com.krovex.client.features.CursorGuard.tick(client);
         com.krovex.client.features.ToggleSprint.tick(client);
         com.krovex.client.features.HitColour.tick(client);
+        com.krovex.client.features.GlintColour.tick(client);
+        com.krovex.client.features.ProjectileTrails.tick(client);
         com.krovex.client.features.ScreenshotTools.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();

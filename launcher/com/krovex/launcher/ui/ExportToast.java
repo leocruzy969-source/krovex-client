@@ -98,6 +98,40 @@ public final class ExportToast extends JPanel {
         return toast;
     }
 
+    /** The same card for other jobs (e.g. "Updating content"): {@code heading} replaces "Exporting modpack". */
+    public static ExportToast show(JFrame frame, String heading, String name) {
+        ExportToast toast = show(frame, name);
+        toast.title.setText(heading);
+        return toast;
+    }
+
+    /** A status line of the caller's own plus the bar position 0..1 (safe to call from any thread). */
+    public void step(String text, double fraction) {
+        SwingUtilities.invokeLater(() -> {
+            bar.set(Math.max(0, Math.min(1.0, fraction)));
+            status.setText(text);
+            status.setToolTipText(text);
+        });
+    }
+
+    /** Finished without a file to show: green heading, full bar, the given line; goes away by itself. */
+    public void done(String heading, String text) {
+        SwingUtilities.invokeLater(() -> {
+            title.setText(heading);
+            title.setForeground(Glass.c(Glass.ACCENT_PALE));
+            bar.set(1.0);
+            status.setText(text);
+            status.setToolTipText(text);
+            autoDismiss(10_000);
+        });
+    }
+
+    /** Like {@link #failed(String)} with the caller's own heading instead of "Export failed". */
+    public void failed(String heading, String message) {
+        failed(message);
+        SwingUtilities.invokeLater(() -> title.setText(heading));
+    }
+
     private static void reposition(JFrame frame) {
         int index = 0;
         for (ExportToast toast : ACTIVE) {
@@ -203,8 +237,8 @@ public final class ExportToast extends JPanel {
     private static final class Bar extends JComponent {
         private double fraction, shown;
         private boolean failed;
-        private final Timer ease = new Timer(16, event -> {
-            shown += (fraction - shown) * 0.25;
+        private final Timer ease = new FrameTimer(event -> {
+            shown += (fraction - shown) * FrameTimer.ease(.08);
             if (Math.abs(fraction - shown) < 0.002) { shown = fraction; ((Timer) event.getSource()).stop(); }
             repaint();
         });

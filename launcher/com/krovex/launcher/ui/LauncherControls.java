@@ -13,9 +13,9 @@ final class LauncherControls {
     static JToggleButton pillSwitch(boolean on) {
         JToggleButton toggle = new JToggleButton() {
             private float position = isSelected() ? 1f : 0f;
-            private final Timer slide = new Timer(14, event -> {
+            private final Timer slide = new FrameTimer(event -> {
                 float target = isSelected() ? 1f : 0f;
-                position += (target - position) * 0.35f;
+                position += (target - position) * FrameTimer.ease(.045);
                 if (Math.abs(target - position) < 0.02f) { position = target; ((Timer) event.getSource()).stop(); }
                 repaint();
             });
@@ -32,7 +32,7 @@ final class LauncherControls {
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 int w = getWidth(), h = getHeight();
                 // the design's .tk switch: accent gradient track when on, dark glass when off, white knob, glow when on
-                if (position > .01f) Glass.shadow(g, 0, 0, w - 1, h - 1, h / 2f, 0, 10, Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(180 * position) << 24);
+                if (position > .01f && Glass.roomAround(g, 0, 0, w - 1, h - 1)) Glass.shadow(g, 0, 0, w - 1, h - 1, h / 2f, 0, 10, Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(180 * position) << 24);
                 g.setColor(Glass.c(0x8C1A0B3D));
                 g.fillRoundRect(0, 0, w - 1, h - 1, h, h);
                 if (position > .01f) {

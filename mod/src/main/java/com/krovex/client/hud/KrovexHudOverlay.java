@@ -69,6 +69,7 @@ public final class KrovexHudOverlay {
         if (client.player == null) return;
         com.krovex.client.visuals.Puddles.grade(client);    // the Storm shader's colour grade (hand included), before any HUD
         com.krovex.client.visuals.ColorGrade.apply(client); // colour grading over the world, before any HUD is drawn
+        com.krovex.client.visuals.MotionBlur.apply(client); // last, so the trail is made of the finished picture
     }
 
     private void onHudRender(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter) {
@@ -193,6 +194,11 @@ public final class KrovexHudOverlay {
             case "toggle-sprint" -> HudWidgets.sprint(context, layout, editor);
             case "clock" -> HudWidgets.clock(context, layout);
             case "saturation" -> HudWidgets.saturation(context, client, layout, editor);
+            case "combo-counter" -> CombatWidgets.combo(context, layout, editor);
+            case "totem-pops" -> CombatWidgets.pops(context, layout, editor);
+            case "reach-display" -> CombatWidgets.reach(context, layout, editor);
+            case "direction-hud" -> CombatWidgets.direction(context, client, layout, editor);
+            case "server-info" -> CombatWidgets.server(context, client, layout, editor);
             case "fps-counter" -> HudWidgets.chip(context, layout, "fps-counter", HudWidgets.BOLT, Integer.toString(client.getCurrentFps()), "FPS");
             case "coordinates" -> client.player == null ? null : HudWidgets.chip(context, layout, "coordinates", HudWidgets.PIN,
                     Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ()), "XYZ");

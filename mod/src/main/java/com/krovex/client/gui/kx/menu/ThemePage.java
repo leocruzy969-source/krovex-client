@@ -28,7 +28,7 @@ final class ThemePage implements Page {
         KrovexTheme hud = store.getActiveTheme();
         List<String> fonts = KrovexFontRegistry.FAMILIES;
         float fontRows = fontRows(fonts, w - 36);
-        float contentH = 130 + 14 + 96 + 14 + (46 + fontRows * 44) + 14 + 76 + (style != null && style.rainbow() ? 64 : 0) + 14 + 76 + 14 + hudHeight(store, w);
+        float contentH = 130 + 14 + 96 + 14 + (46 + fontRows * 44) + 14 + 76 + (style != null && style.rainbow() ? 64 : 0) + 14 + 76 + 14 + (78 + 12 + 76 + 14) + hudHeight(store, w);
         float off = Kx.beginScroll("theme-page", x - 4, y - 4, w + 8, h + 8, contentH + 8);
         float cy = y - off;
         // ---------------- three themes
@@ -125,6 +125,15 @@ final class ThemePage implements Page {
             style.save(KrovexConfigPaths.stylePreferenceFile());
             if (nv) save(store, hud.toBuilder().fontFamily("Fredoka").glowEnabled(true).build());   // as before: Bubbly uses the rounded font
         }
+        cy += 76 + 14;
+        // ---------------- outline of HUD modules whose background is at 0%
+        String ow = String.format(java.util.Locale.ROOT, "%.1f px", p.hudOutlineWidth / 10f);
+        float nw = ModulesPage.sliderRow("theme-outline-w", "HUD outline thickness (modules at 0% background)", ow, x, cy, w, 1, 6, .5f, p.hudOutlineWidth / 10f);
+        if (Math.round(nw * 10) != p.hudOutlineWidth) p.hudOutlineWidth = Math.round(nw * 10);
+        if (ModulesPage.released("theme-outline-w")) p.save();
+        cy += 78 + 12;
+        nv = Ui.toggleRow("theme-outline-c", "HUD outline in your theme colour", "Off draws it white", x, cy, w, 76, p.hudOutlineTheme);
+        if (nv != p.hudOutlineTheme) { p.hudOutlineTheme = nv; p.save(); }
         cy += 76 + 14;
         // ---------------- HUD colours (the old theme editor, brought over)
         hudColours(store, hud, x, cy, w);

@@ -34,6 +34,26 @@ public final class Outfits {
     public static int myWings() { return (int) Math.clamp(Math.round(Features.value("capes", "wings", 0)), 0, WING_KEYS.length - 1); }
     public static int myHat() { return (int) Math.clamp(Math.round(Features.value("capes", "hat", 0)), 0, HAT_KEYS.length - 1); }
 
+    /**
+     * Shoulder pets, trails and emotes: the keys the cape server knows (same allow-lists in cape-server/src/index.js).
+     * Pets and trails: index 0 = "none"; your own are the "capes" module values "pet" / "trail" (indexes into these lists).
+     * Emotes have no "none": every entry is an emote.
+     */
+    public static final String[] PET_KEYS = {"none", "slime", "cat", "bird", "ghost", "robot", "minik", "dragon", "bee", "fox", "penguin"};
+    public static final String[] TRAIL_KEYS = {"none", "sparks", "hearts", "flames", "notes", "stars", "snow", "bubbles", "petals", "sparkle", "smoke"};
+    public static final String[] EMOTE_KEYS = {"wave", "clap", "dab", "salute", "cheer", "facepalm", "point", "shrug",
+            "tpose", "bow", "think", "flex", "laugh", "jacks"};
+
+    public static int myPet() { return (int) Math.clamp(Math.round(Features.value("capes", "pet", 0)), 0, PET_KEYS.length - 1); }
+    public static int myTrail() { return (int) Math.clamp(Math.round(Features.value("capes", "trail", 0)), 0, TRAIL_KEYS.length - 1); }
+
+    /** Index of an emote key in EMOTE_KEYS, -1 = not an emote. */
+    public static int emoteIndex(Object key) {
+        if (!(key instanceof String s)) return -1;
+        for (int i = 0; i < EMOTE_KEYS.length; i++) if (EMOTE_KEYS[i].equals(s)) return i;
+        return -1;
+    }
+
     public static int indexOf(String[] keys, Object key) {
         if (!(key instanceof String s)) return 0;
         for (int i = 1; i < keys.length; i++) if (keys[i].equals(s)) return i;
@@ -43,7 +63,7 @@ public final class Outfits {
     private static Identifier white;
 
     /** A small plain white texture: every box gets its colour from the vertex colour. */
-    private static Identifier white() {
+    static Identifier white() {
         if (white != null) return white;
         NativeImage img = new NativeImage(4, 4, true);
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) img.setColorArgb(x, y, 0xFFFFFFFF);
@@ -72,6 +92,8 @@ public final class Outfits {
     public static void render(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state,
                               BipedEntityModel<PlayerEntityRenderState> model, boolean elytra) {
         if (state.invisible) return;
+        // shoulder pets ride on the same hook (Pets draws them from boxes, like the wings and hats below)
+        try { Pets.render(matrices, queue, light, state, model); } catch (RuntimeException ignored) { }
         int[] w = worn(state);
         if (w[0] == 0 && w[1] == 0) return;
         Identifier tex;
@@ -110,11 +132,11 @@ public final class Outfits {
 
     // ------------------------------------------------------------------ shapes (pixels; y down, -z = face)
 
-    private static void box(List<float[]> out, float x0, float y0, float z0, float x1, float y1, float z1, int rgb) {
+    static void box(List<float[]> out, float x0, float y0, float z0, float x1, float y1, float z1, int rgb) {
         out.add(new float[] {x0, y0, z0, x1, y1, z1, Float.intBitsToFloat(0xFF000000 | rgb)});
     }
 
-    private static int mix(int a, int b, float t) {
+    static int mix(int a, int b, float t) {
         int r = Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
         int g = Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
         int bl = Math.round((a & 255) * (1 - t) + (b & 255) * t);
@@ -208,7 +230,7 @@ public final class Outfits {
 
     // ------------------------------------------------------------------ vertices
 
-    private static void emit(MatrixStack.Entry e, VertexConsumer vc, int light, List<float[]> boxes) {
+    static void emit(MatrixStack.Entry e, VertexConsumer vc, int light, List<float[]> boxes) {
         float s = 1 / 16f;
         for (float[] bx : boxes) {
             float x0 = bx[0] * s, y0 = bx[1] * s, z0 = bx[2] * s, x1 = bx[3] * s, y1 = bx[4] * s, z1 = bx[5] * s;

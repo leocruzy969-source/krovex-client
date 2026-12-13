@@ -1,24 +1,97 @@
 package com.krovex.client.gui.kx.menu;
 
 import com.krovex.client.KrovexClientMod;
+import com.krovex.client.features.CapeSync;
+import com.krovex.client.features.FriendChat;
 import com.krovex.client.features.Friends;
 import com.krovex.client.gui.kx.Kx;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
-import net.minecraft.client.network.ServerAddress;
-import net.minecraft.client.network.ServerInfo;
+import com.krovex.client.gui.kx.Kx.Pill;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Friends: Krovex players you added by name. Online status and server show only for MUTUAL friends (both added each
  * other); people who added you appear as requests. Settings sit on the "capes" module state (flags "friends",
- * "friendsServer"), see features/Friends.
+ * "friendsServer", "friendsNotify", "friendsChat"), see features/Friends and features/FriendChat.
+ * Clicking a mutual friend opens the conversation with them (bubbles, newest at the bottom, Enter sends).
  */
 final class FriendsPage implements Page {
+    private static final String MSG = "fr-msg", SCROLL = "fr-chat";
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
+    private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+
     private String addName = "";
 
+    // the open conversation (null = the list)
+    private String chat;
+    private String draft = "";
+    private boolean follow = true;
+    private long followUntil;
+
+    /** One laid-out chat entry (built when the conversation or the width changes, not per frame). */
+    private record Row(boolean mine, List<String> lines, float w, float h, String time) {}
+    private final List<Row> rows = new ArrayList<>();
+    private String rowsFor = "";
+    private int rowsSize = -1;
+    private long rowsLast = -1;
+    private float rowsMaxW, rowsTs, rowsH;
+
     @Override public void shown() { Friends.refresh(); }
+
+    @Override
+    public boolean escape() {
+        if (chat == null) return false;
+        closeChat();
+        return true;
+    }
+
+    private void openChat(String uuid) {
+        chat = uuid;
+        draft = "";
+        rowsFor = "";
+        follow = true;
+        followUntil = System.nanoTime() + 600_000_000L;
+        Kx.scrollTo(SCROLL, 1e6f);
+        Friends.markRead(uuid);
+    }
+
+    private void closeChat() {
+        chat = null;
+        draft = "";
+        Friends.setChatOpen((String) null);
+    }
+
+    /** The unread count on the Friends entry of the sidebar (KxMenuScreen.navItem). */
+    static void navBadge(float x, float y, float w, float h, boolean compact) {
+        int n = FriendChat.unread();
+        if (n <= 0) return;
+        float bw = badgeW(n);
+        badge(n, compact ? x + w - bw - 1 : x + w - 12 - bw, compact ? y + 1 : y + (h - 18) / 2);
+    }
+
+    private static float badgeW(int n) { return Math.max(18, Kx.textW(count(n), 11, 800) + 10); }
+
+    private static String count(int n) { return n > 99 ? "99+" : Integer.toString(n); }
+
+    private static void badge(int n, float x, float y) {
+        float bw = badgeW(n);
+        Kx.rectRaw(x, y, bw, 18, 9, 0xFFEF4444);
+        Kx.textC(count(n), x + bw / 2, y + 3.5f, 11, 800, 0xFFFFFFFF, Kx.Font.BODY);
+    }
+
+    /** A glass pill with 13px text that can be greyed out. */
+    private static boolean pill(String id, String label, float x, float y, float w, float h, boolean enabled) {
+        boolean hit = Kx.pill(id, "", x, y, w, h, Pill.GLASS, h / 2, enabled);
+        Kx.textC(label, x + w / 2, y + (h - Kx.sz(13)) / 2, Kx.sz(13), 700, enabled ? 0xFFFFFFFF : 0x73FFFFFF, Kx.Font.BODY);
+        return hit;
+    }
 
     @Override
     public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
@@ -26,8 +99,14 @@ final class FriendsPage implements Page {
         if (store == null) return;
         var s = store.stateFor("capes");
 
+        if (chat != null && Friends.on()) {
+            Friends.Friend f = Friends.friend(chat);
+            if (f != null) { drawChat(f, x, y, w, h, t); return; }
+            closeChat();
+        }
+
         Kx.enter(t, .5f, 12, .97f, x + w / 2, y + 60);
-        float top = Friends.on() ? 236 : 110;
+        float top = Friends.on() ? 276 : 110;
         Kx.glass(x, y, w, top, 22);
         Kx.head("Friends", x + 22, y + 20, 15, 500, 0xFFFFFFFF);
         Kx.text("Use Krovex friends", x + 22, y + 60, Kx.sz(13), 600, 0xFFFFFFFF);
@@ -35,38 +114,60 @@ final class FriendsPage implements Page {
         if (on != Friends.on()) { s.setFlag("friends", on); store.save(); if (on) Friends.refresh(); }
         if (!on) {
             Kx.endEnter();
-            Kx.para("Turn this on to add Krovex players by their Minecraft name and see when they are online and which server "
-                    + "they play on. You sign in through Mojang once per game start, like Krovex Capes.",
+            Kx.para("Turn this on to add Krovex players by their Minecraft name, see when they are online and which server "
+                    + "they play on, chat with them and invite them to your server. You sign in through Mojang once per game "
+                    + "start, like Krovex Capes.",
                     x + 4, y + top + 14, w - 8, Kx.sz(12), 500, Kx.SUB, 1.5f);
             return;
         }
         Kx.text("Show my server to my friends", x + 22, y + 100, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean share = Kx.toggle("fr-share", x + w - 22 - 56, y + 88, Friends.shareServer());
         if (share != Friends.shareServer()) { s.setFlag("friendsServer", share); store.save(); }
-        Kx.text("Tell me when a friend comes online", x + 22, y + 140, Kx.sz(13), 600, 0xFFFFFFFF);
+        Kx.text("Tell me when a friend comes online or writes to me", x + 22, y + 140, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean ping = Kx.toggle("fr-notify", x + w - 22 - 56, y + 128, Friends.notifyOnline());
         if (ping != Friends.notifyOnline()) { s.setFlag("friendsNotify", ping); store.save(); }
+        Kx.text("Show friend messages in chat", x + 22, y + 180, Kx.sz(13), 600, 0xFFFFFFFF);
+        boolean lines = Kx.toggle("fr-chatlines", x + w - 22 - 56, y + 168, FriendChat.chatLines());
+        if (lines != FriendChat.chatLines()) { s.setFlag("friendsChat", lines); store.save(); }
         float aw = Ui.pillW("Add friend");
-        addName = Kx.field("fr-add", addName, "Minecraft name", x + 22, y + 172, w - 44 - aw - 10, 44, 22, null, 16);
-        if (Ui.whitePill("fr-add-btn", "Add friend", x + w - 22 - aw, y + 172, aw, 44) && !addName.isBlank()) {
+        addName = Kx.field("fr-add", addName, "Minecraft name", x + 22, y + 212, w - 44 - aw - 10, 44, 22, null, 16);
+        if (Ui.whitePill("fr-add-btn", "Add friend", x + w - 22 - aw, y + 212, aw, 44) && !addName.isBlank()) {
             Friends.add(addName);
             addName = "";
         }
         Kx.endEnter();
         Friends.pageOpen();
-
-        float ly = y + top + 12;
-        String st = Friends.status();
-        if (!st.isEmpty()) { Kx.text(Kx.fit(st, w - 8, Kx.sz(13), 600), x + 4, ly, Kx.sz(13), 600, Kx.SUB); ly += 26; }
+        Friends.setChatOpen(true);
 
         List<Friends.Request> reqs = Friends.requests();
         List<Friends.Friend> fr = Friends.friends();
+        String address = Friends.inviteAddress();
+
+        float ly = y + top + 12;
+        String st = Friends.status();
+        String note = CapeSync.accountNote();
+        if (!note.isEmpty() && !note.equals(st)) { Kx.text(Kx.fit(note, w - 8, Kx.sz(13), 600), x + 4, ly, Kx.sz(13), 600, Kx.SUB); ly += 24; }
+        int onlineNow = 0;
+        for (int i = 0; i < fr.size(); i++) if (fr.get(i).mutual() && fr.get(i).online()) onlineNow++;
+        if (onlineNow > 0) {
+            float iw = Ui.pillW("Invite all online");
+            if (!st.isEmpty()) Kx.text(Kx.fit(st, w - 20 - iw, Kx.sz(13), 600), x + 4, ly + (40 - Kx.sz(13)) / 2, Kx.sz(13), 600, Kx.SUB);
+            if (Kx.hover("fr-inv-all#tip", x + w - iw, ly, iw, 40))
+                Kx.tip(address.isEmpty() ? "Join a multiplayer server first, then you can invite friends to it"
+                        : "Sends " + address + " to every friend who is online", x + w - iw, ly, false);
+            if (pill("fr-inv-all", "Invite all online", x + w - iw, ly, iw, 40, !address.isEmpty())) {
+                int n = Friends.inviteAllOnline(address);
+                Kx.toast(n == 0 ? "No friends are online" : "Invited " + n + (n == 1 ? " friend to " : " friends to ") + address);
+            }
+            ly += 50;
+        } else if (!st.isEmpty()) { Kx.text(Kx.fit(st, w - 8, Kx.sz(13), 600), x + 4, ly, Kx.sz(13), 600, Kx.SUB); ly += 26; }
+
         float rh = 64, gap = 10;
-        int rows = reqs.size() + fr.size();
+        int count = reqs.size() + fr.size();
         float lh = y + h - ly;
-        float off = Kx.beginScroll("fr-list", x - 4, ly - 4, w + 8, lh + 8, Math.max(1, rows) * (rh + gap) + 60);
+        float off = Kx.beginScroll("fr-list", x - 4, ly - 4, w + 8, lh + 8, Math.max(1, count) * (rh + gap) + 60);
         float ry = ly - off;
-        if (rows == 0) {
+        if (count == 0) {
             Kx.glass(x, ry, w, rh, 20);
             Kx.text(Friends.loaded() ? "No friends yet" : "Loading...", x + 18, ry + 14, 15, 800, 0xFFFFFFFF);
             Kx.text("Add a friend by name. They see you once they add you back.", x + 18, ry + 36, Kx.sz(13), 500, Kx.SUB);
@@ -76,46 +177,236 @@ final class FriendsPage implements Page {
             var r = reqs.get(i);
             Kx.glass(x, ry, w, rh, 20);
             Kx.text(Kx.fit(r.name(), w - 260, 15, 800), x + 18, ry + 14, 15, 800, 0xFFFFFFFF);
-            Kx.text("Added you. Add them back to see each other online.", x + 18, ry + 36, Kx.sz(13), 500, Kx.SUB);
+            Kx.text(r.offline() ? "Added you (offline account). Add them back to see each other online."
+                    : "Added you. Add them back to see each other online.", x + 18, ry + 36, Kx.sz(13), 500, Kx.SUB);
             float bw = Ui.pillW("Add back");
             if (Ui.whitePill("fr-req-" + i, "Add back", x + w - 18 - bw, ry + (rh - 40) / 2, bw, 40)) Friends.add(r.uuid());
             ry += rh + gap;
         }
+        String open = null;
         for (int i = 0; i < fr.size(); i++) {
             var f = fr.get(i);
+            if (ry + rh < ly - 8 || ry > y + h + 8) { ry += rh + gap; continue; }
             Kx.glass(x, ry, w, rh, 20);
-            int dot = !f.mutual() ? 0xFF6B6B80 : f.online() ? 0xFF4ADE80 : 0xFF8A8A99;
-            Kx.rectRaw(x + 18, ry + 18, 10, 10, 5, Kx.solid(dot));
-            Kx.text(Kx.fit(f.name(), w - 300, 15, 800), x + 36, ry + 14, 15, 800, 0xFFFFFFFF);
-            String line = !f.mutual() ? "Waiting for them to add you back"
-                    : !f.online() ? "Offline"
-                    : f.server().isEmpty() ? "Online" : "Playing on " + f.server();
-            Kx.text(Kx.fit(line, w - 300, Kx.sz(13), 500), x + 36, ry + 36, Kx.sz(13), 500, Kx.SUB);
+            float py = ry + (rh - 40) / 2;
             float rx = x + w - 18;
             float dw = Ui.pillW("Remove");
             rx -= dw;
-            if (Ui.smallPill("fr-rm-" + i, "Remove", rx, ry + (rh - 40) / 2, dw, 40)) Friends.remove(f.uuid());
-            if (f.mutual() && f.online() && joinable(f.server())) {
-                float jw = Ui.pillW("Join");
-                rx -= 8 + jw;
-                if (Ui.whitePill("fr-join-" + i, "Join", rx, ry + (rh - 40) / 2, jw, 40)) join(f.server());
+            if (Ui.smallPill("fr-rm-" + i, "Remove", rx, py, dw, 40)) {
+                String id = f.uuid(), name = f.name();
+                Kx.confirmDanger("Remove " + name + "?", "They can no longer message or invite you, and you stop seeing each other online.",
+                        "Yes, remove", () -> Friends.remove(id));
             }
+            if (f.mutual()) {
+                float cw = Ui.pillW("Chat");
+                rx -= 8 + cw;
+                if (Ui.smallPill("fr-chat-" + i, "Chat", rx, py, cw, 40)) open = f.uuid();
+                if (f.online()) {
+                    float iw = Ui.pillW("Invite");
+                    rx -= 8 + iw;
+                    if (address.isEmpty() && Kx.hover("fr-inv-" + i + "#tip", rx, py, iw, 40))
+                        Kx.tip("Join a multiplayer server first, then you can invite friends to it", rx, py, false);
+                    if (pill("fr-inv-" + i, "Invite", rx, py, iw, 40, !address.isEmpty())) {
+                        Friends.sendInvite(f.uuid(), address);
+                        Kx.toast("Inviting " + f.name() + " to " + address);
+                    }
+                }
+                Friends.Message inv = Friends.activeInvite(f.uuid());
+                if (inv != null && FriendChat.joinable(inv.text())) {
+                    String jl = Kx.fit("Join " + inv.text(), 230, Kx.sz(13), 700);
+                    float jw = Ui.pillW(jl);
+                    rx -= 8 + jw;
+                    if (Ui.whitePill("fr-join-" + i, jl, rx, py, jw, 40)) FriendChat.askJoin(inv.text(), f.name(), true);
+                } else if (f.online() && joinable(f.server())) {
+                    float jw = Ui.pillW("Join");
+                    rx -= 8 + jw;
+                    if (Ui.whitePill("fr-join-" + i, "Join", rx, py, jw, 40)) FriendChat.askJoin(f.server(), f.name(), false);
+                }
+            }
+            // the rest of the row opens the conversation (drawn after the buttons so they take their own clicks)
+            float tw = Math.max(60, rx - 12 - (x + 36));
+            if (f.mutual()) {
+                String id = "fr-open-" + i;
+                float hv = Kx.fade(id + "#h", Kx.hover(id, x, ry, rx - 8 - x, rh), .15f);
+                if (hv > 0) Kx.rect(x, ry, rx - 8 - x, rh, 20, (Math.round(hv * 0x18) << 24) | 0xFFFFFF);
+                if (Kx.area(id, x, ry, rx - 8 - x, rh)) open = f.uuid();
+            }
+            int dot = !f.mutual() ? 0xFF6B6B80 : f.online() ? 0xFF4ADE80 : 0xFF8A8A99;
+            Kx.rectRaw(x + 18, ry + 18, 10, 10, 5, Kx.solid(dot));
+            int unread = Friends.unread(f.uuid());
+            float extra = (unread > 0 ? badgeW(unread) + 8 : 0) + (f.offline() ? Kx.chipW("OFFLINE ACCOUNT", 10) + 8 : 0);
+            String name = Kx.fit(f.name(), Math.max(40, tw - extra), 15, 800);
+            Kx.text(name, x + 36, ry + 14, 15, 800, 0xFFFFFFFF);
+            float nx = x + 36 + Kx.textW(name, 15, 800) + 8;
+            if (unread > 0) { badge(unread, nx, ry + 13); nx += badgeW(unread) + 8; }
+            if (f.offline()) Kx.chip("OFFLINE ACCOUNT", nx, ry + 12, Kx.CHIP, 10);
+            String line = !f.mutual() ? "Waiting for them to add you back"
+                    : unread > 0 ? (unread == 1 ? "1 new message" : unread + " new messages")
+                    : !f.online() ? "Offline"
+                    : f.server().isEmpty() ? "Online" : "Playing on " + f.server();
+            Kx.text(Kx.fit(line, tw, Kx.sz(13), 500), x + 36, ry + 36, Kx.sz(13), 500, Kx.SUB);
             ry += rh + gap;
         }
-        Kx.para("Online status and servers show only for friends who added you back. Krovex keeps your Minecraft ID and name, "
-                + "your friends list, when you were last online and (if you share it) the server you are on.",
+        Kx.para("Online status, servers, messages and invites work only with friends who added you back. Krovex keeps your "
+                + "Minecraft ID and name, your friends list, when you were last online, (if you share it) the server you are on, "
+                + "and your messages for 7 days.",
                 x + 4, ry + 4, w - 8, Kx.sz(12), 500, Kx.SUB, 1.5f);
         Kx.endScroll();
+        if (open != null) openChat(open);
     }
 
     private static boolean joinable(String server) {
-        return !server.isEmpty() && !server.equals("Singleplayer") && !server.equals("Realms") && ServerAddress.isValid(server);
+        return !server.equals("Singleplayer") && !server.equals("Realms") && FriendChat.joinable(server);
     }
 
-    private static void join(String address) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world != null) { Kx.toast("Leave your world first, then press Join"); return; }
-        ConnectScreen.connect(mc.currentScreen, mc, ServerAddress.parse(address),
-                new ServerInfo(address, address, ServerInfo.ServerType.OTHER), false, null);
+    // ------------------------------------------------------------------------------------------------ conversation
+
+    private void drawChat(Friends.Friend f, float x, float y, float w, float h, float t) {
+        Friends.pageOpen();
+        Friends.setChatOpen(f.uuid());
+        FriendChat.viewing(f.uuid());
+
+        // header: Back, name + where they are, Invite / Join
+        float hh = 64;
+        Kx.glass(x, y, w, hh, 22);
+        float bw = Ui.pillW("Back");
+        boolean back = Ui.smallPill("fr-chat-back", "Back", x + 12, y + 12, bw, 40);
+        float rx = x + w - 12;
+        Friends.Message inv = Friends.activeInvite(f.uuid());
+        if (inv != null && FriendChat.joinable(inv.text())) {
+            String jl = Kx.fit("Join " + inv.text(), 260, Kx.sz(13), 700);
+            float jw = Ui.pillW(jl);
+            rx -= jw;
+            if (Ui.whitePill("fr-chat-join", jl, rx, y + 12, jw, 40)) FriendChat.askJoin(inv.text(), f.name(), true);
+            rx -= 8;
+        }
+        if (f.mutual() && f.online()) {
+            String address = Friends.inviteAddress();
+            float iw = Ui.pillW("Invite");
+            rx -= iw;
+            if (address.isEmpty() && Kx.hover("fr-chat-inv#tip", rx, y + 12, iw, 40))
+                Kx.tip("Join a multiplayer server first, then you can invite friends to it", rx, y + 12, false);
+            if (pill("fr-chat-inv", "Invite", rx, y + 12, iw, 40, !address.isEmpty())) {
+                Friends.sendInvite(f.uuid(), address);
+                Kx.toast("Inviting " + f.name() + " to " + address);
+            }
+            rx -= 8;
+        }
+        float tx = x + 12 + bw + 16, tw = Math.max(60, rx - tx - 8);
+        int dot = !f.mutual() ? 0xFF6B6B80 : f.online() ? 0xFF4ADE80 : 0xFF8A8A99;
+        Kx.rectRaw(tx, y + 18, 10, 10, 5, Kx.solid(dot));
+        Kx.text(Kx.fit(f.name(), tw - 18, 15, 800), tx + 18, y + 14, 15, 800, 0xFFFFFFFF);
+        String line = (!f.mutual() ? "Has not added you back yet" : !f.online() ? "Offline"
+                : f.server().isEmpty() ? "Online" : "Playing on " + f.server()) + (f.offline() ? " (offline account)" : "");
+        Kx.text(Kx.fit(line, tw - 18, Kx.sz(13), 500), tx + 18, y + 36, Kx.sz(13), 500, Kx.SUB);
+
+        // input row (bottom)
+        float iy = y + h - 44;
+        String err = FriendChat.errorFor(f.uuid());
+        float ah = iy - 10 - (err.isEmpty() ? 0 : 22) - (y + hh + 10);
+        float ay = y + hh + 10;
+
+        // messages
+        Kx.glass(x, ay, w, ah, 22);
+        List<Friends.Message> msgs = Friends.conversation(f.uuid());
+        float ts = Kx.sz(13), lh = ts * 1.4f;
+        float maxW = Math.max(120, Math.min(520, (w - 48) * .66f));
+        boolean grew = layout(f.uuid(), msgs, maxW, ts, lh);
+        float pad = 14, content = rowsH + 2 * pad + 22;
+        float max = Math.max(0, content - ah);
+        if (grew && (follow || System.nanoTime() < followUntil)) Kx.scrollTo(SCROLL, 1e6f);
+        float off = Kx.beginScroll(SCROLL, x, ay, w, ah, content);
+        follow = max - off < 40;
+        float cy = ay + pad - off + Math.max(0, ah - content);
+        Kx.textC(rows.isEmpty() ? "No messages yet. Say hi! Messages are kept for 7 days."
+                : "Messages are kept for 7 days", x + w / 2, cy, Kx.sz(11), 600, Kx.SUB, Kx.Font.BODY);
+        cy += 22;
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            if (cy + r.h() >= ay && cy <= ay + ah) {
+                float bx = r.mine() ? x + w - pad - 6 - r.w() : x + pad;
+                if (r.mine()) Kx.box(bx, cy, r.w(), r.h(), 14, Kx.on(), 0, 0);
+                else Kx.box(bx, cy, r.w(), r.h(), 14, Kx.solid(0x24FFFFFF), 1, 0x33FFFFFF);
+                for (int l = 0; l < r.lines().size(); l++) Kx.text(r.lines().get(l), bx + 12, cy + 9 + l * lh, ts, 500, 0xFFFFFFFF);
+                if (r.mine()) Kx.textR(r.time(), bx - 8, cy + r.h() - 9 - 10, 10, 600, Kx.SUB);
+                else Kx.text(r.time(), bx + r.w() + 8, cy + r.h() - 9 - 10, 10, 600, Kx.SUB);
+            }
+            cy += r.h() + 8;
+        }
+        Kx.endScroll();
+
+        if (!err.isEmpty()) Kx.text(Kx.fit(err, w - 8, Kx.sz(12), 600), x + 4, iy - 10 - 18, Kx.sz(12), 600, 0xFFFCA5A5);
+        if (!f.mutual()) {
+            Kx.text(Kx.fit(f.name() + " needs to add you back before you can chat.", w - 8, Kx.sz(13), 600),
+                    x + 4, iy + (44 - Kx.sz(13)) / 2, Kx.sz(13), 600, Kx.SUB);
+        } else {
+            float sw = Ui.pillW("Send");
+            // Enter sends and the box keeps the focus (taken before the field would treat Enter as "done")
+            boolean send = Kx.focused(MSG) && (Kx.consumeKey(257) | Kx.consumeKey(335));
+            draft = Kx.field(MSG, draft, "Message " + f.name() + " (Enter sends)", x, iy, w - sw - 10, 44, 22, null, 300);
+            if (Ui.whitePill("fr-send", "Send", x + w - sw, iy, sw, 44)) send = true;
+            if (send && !draft.isBlank()) {
+                Friends.sendText(f.uuid(), draft);
+                draft = "";
+                follow = true;
+                followUntil = System.nanoTime() + 3_000_000_000L;
+                Kx.scrollTo(SCROLL, 1e6f);
+            }
+        }
+        if (back) closeChat();
+    }
+
+    /** Rebuilds the bubble layout when the conversation, the width or the text size changed. True = it was rebuilt. */
+    private boolean layout(String uuid, List<Friends.Message> msgs, float maxW, float ts, float lh) {
+        int size = msgs.size();
+        long last = -1;
+        if (size > 0) {
+            try { last = msgs.get(size - 1).id(); } catch (IndexOutOfBoundsException e) { last = -2; }
+        }
+        if (uuid.equals(rowsFor) && size == rowsSize && last == rowsLast && maxW == rowsMaxW && ts == rowsTs) return false;
+        rowsFor = uuid;
+        rowsSize = size;
+        rowsLast = last;
+        rowsMaxW = maxW;
+        rowsTs = ts;
+        rows.clear();
+        rowsH = 0;
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        for (Friends.Message m : msgs) {
+            String text = !m.invite() ? m.text() : m.mine() ? "You invited them to " + m.text() : "Party invite: " + m.text();
+            List<String> lines = breakLong(Kx.wrap(text, maxW, ts, 500), maxW, ts);
+            if (lines.isEmpty()) lines = List.of("");
+            float bw = 0;
+            for (String l : lines) bw = Math.max(bw, Kx.textW(l, ts, 500));
+            ZonedDateTime at = Instant.ofEpochMilli(m.at()).atZone(zone);
+            String time = (at.toLocalDate().equals(today) ? TIME : DAY_TIME).format(at);
+            Row r = new Row(m.mine(), lines, Math.min(maxW, bw) + 24, lines.size() * lh + 16, time);
+            rows.add(r);
+            rowsH += r.h() + 8;
+        }
+        return true;
+    }
+
+    /** Kx.wrap only breaks at spaces: cut lines that are still too wide (one very long word) by characters. */
+    private static List<String> breakLong(List<String> lines, float maxW, float ts) {
+        boolean any = false;
+        for (String l : lines) if (Kx.textW(l, ts, 500) > maxW) { any = true; break; }
+        if (!any) return lines;
+        List<String> out = new ArrayList<>();
+        for (String l : lines) {
+            while (l.length() > 1 && Kx.textW(l, ts, 500) > maxW) {
+                int lo = 1, hi = l.length() - 1;
+                while (lo < hi) {
+                    int mid = (lo + hi + 1) / 2;
+                    if (Kx.textW(l.substring(0, mid), ts, 500) <= maxW) lo = mid; else hi = mid - 1;
+                }
+                if (Character.isHighSurrogate(l.charAt(lo - 1)) && lo > 1) lo--;
+                out.add(l.substring(0, lo));
+                l = l.substring(lo);
+            }
+            out.add(l);
+        }
+        return out;
     }
 }

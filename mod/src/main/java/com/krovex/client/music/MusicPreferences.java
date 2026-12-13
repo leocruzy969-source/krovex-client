@@ -45,6 +45,10 @@ public final class MusicPreferences {
     public void setEnabled(boolean v) { this.enabled = v; }
     public WidgetCorner widgetCorner() { return widgetCorner; }
     public void setWidgetCorner(WidgetCorner v) { this.widgetCorner = v; }
+    /** Background of the music pill and card on the HUD, 0..1 (0 = outline only). */
+    private float hudBackground = 1f;
+    public float hudBackground() { return hudBackground; }
+    public void setHudBackground(float v) { this.hudBackground = Math.max(0f, Math.min(1f, v)); }
     public float widgetScale() { return widgetScale; }
     public void setWidgetScale(float v) { this.widgetScale = Math.max(0.5f, Math.min(2.0f, v)); }
     public float backgroundOpacity() { return backgroundOpacity; }
@@ -86,6 +90,7 @@ public final class MusicPreferences {
         m.put("autoSpotify", true);
         m.put("widgetCorner", widgetCorner.name());
         m.put("widgetScale", (double) widgetScale);
+        m.put("hudBackground", (double) hudBackground);
         m.put("backgroundOpacity", (double) backgroundOpacity);
         m.put("showProgressBar", showProgressBar);
         m.put("hideWhenStopped", hideWhenStopped);
@@ -120,6 +125,7 @@ public final class MusicPreferences {
             prefs.widgetCorner = WidgetCorner.valueOf((String) m.getOrDefault("widgetCorner", "TOP_LEFT"));
         } catch (IllegalArgumentException ignored) { /* keep default */ }
         prefs.widgetScale = (float) doubleOr(m, "widgetScale", 1.0);
+        prefs.setHudBackground((float) doubleOr(m, "hudBackground", 1.0));
         prefs.backgroundOpacity = (float) doubleOr(m, "backgroundOpacity", 0.6);
         prefs.showProgressBar = boolOr(m, "showProgressBar", true);
         prefs.hideWhenStopped = boolOr(m, "hideWhenStopped", true);

@@ -56,7 +56,7 @@ public final class KxWaypointsScreen extends Screen {
         String where = inWorld
                 ? "You are at " + mc.player.getBlockX() + " " + mc.player.getBlockY() + " " + mc.player.getBlockZ() + "  ·  " + dimName(Waypoints.currentDim())
                 : "Join a world to use waypoints.";
-        Kx.text(where, x, y + 12, 12, 500, 0xB3FFFFFF);
+        Kx.text(where, x, y + 5, 12, 500, 0xB3FFFFFF);      // clear of the name box below
         y += 30;
 
         // ---- new waypoint

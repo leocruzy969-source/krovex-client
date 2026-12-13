@@ -53,6 +53,11 @@ public final class LauncherStyle {
         defaults.put("ScrollPaneUI", SmoothScrollPaneUI.class.getName());
         defaults.put(SmoothScrollPaneUI.class.getName(), SmoothScrollPaneUI.class);
         defaults.put("ScrollBar.width", 12);
+        // a JTable gives a scroll pane without a border Metal's square "Table.scrollPaneBorder": that was the hard-edged
+        // light frame inside the rounded content panel
+        javax.swing.border.Border none = new javax.swing.plaf.BorderUIResource(BorderFactory.createEmptyBorder());
+        defaults.put("Table.scrollPaneBorder", none);
+        defaults.put("ScrollPane.border", none);
         defaults.put("ScrollBar.background", BASE);
         FontUIResource body = new FontUIResource(Glass.body(false, 14));
         for (String kind : new String[]{"Panel", "Button", "ToggleButton", "TextField", "TextArea", "PasswordField", "Spinner",
@@ -160,9 +165,9 @@ public final class LauncherStyle {
     public static JButton button(String text, boolean primary, Runnable action) {
         JButton button = new JButton(text) {
             private float hover;
-            private final Timer fade = new Timer(16, event -> {
+            private final Timer fade = new FrameTimer(event -> {
                 float target = getModel().isRollover() && isEnabled() ? 1f : 0f;
-                hover += (target - hover) * .35f;
+                hover += (target - hover) * FrameTimer.ease(.055);
                 if (Math.abs(target - hover) < .02f) { hover = target; ((Timer) event.getSource()).stop(); }
                 repaint();
             });
@@ -234,7 +239,7 @@ public final class LauncherStyle {
     public static void seeThrough(Component root) {
         if (root instanceof JPanel p && p.getClass() == JPanel.class) p.setOpaque(false);
         if (root instanceof JViewport v) v.setOpaque(false);
-        if (root instanceof JScrollPane s) { s.setOpaque(false); s.getViewport().setOpaque(false); s.setBorder(null); }
+        if (root instanceof JScrollPane s) { s.setOpaque(false); s.getViewport().setOpaque(false); s.setBorder(BorderFactory.createEmptyBorder()); }
         if (root instanceof JLabel l && l.getForeground() != null && l.getForeground().equals(UIManager.getColor("Label.foreground"))) l.setForeground(INK);
         if (root instanceof Container c) for (Component child : c.getComponents()) seeThrough(child);
     }

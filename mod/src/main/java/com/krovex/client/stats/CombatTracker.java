@@ -34,7 +34,11 @@ public final class CombatTracker {
             var e = it.next();
             if (now - e.getValue() > 5_000_000_000L) { it.remove(); continue; }
             var ent = mc.world.getEntityById(e.getKey());
-            if (ent instanceof LivingEntity le && (le.isDead() || le.getHealth() <= 0)) { KxStats.kill(); it.remove(); }
+            if (ent instanceof LivingEntity le && (le.isDead() || le.getHealth() <= 0)) {
+                KxStats.kill();
+                com.krovex.client.features.KillEffects.onKill(mc, le);
+                it.remove();
+            }
         }
         boolean dead = mc.player.isDead() || mc.player.getHealth() <= 0;
         if (dead && !wasDead) KxStats.death();

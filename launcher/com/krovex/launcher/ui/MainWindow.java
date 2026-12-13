@@ -231,10 +231,10 @@ extends JFrame {
                 super.paintComponent(graphics);
             }
         };
-        javax.swing.Timer fade = new javax.swing.Timer(16, null);
+        javax.swing.Timer fade = new FrameTimer(null);
         fade.addActionListener(e -> {
             float target = button.getModel().isRollover() ? 1f : 0f;
-            hover[0] += (target - hover[0]) * .35f;
+            hover[0] += (target - hover[0]) * FrameTimer.ease(.055);
             if (Math.abs(target - hover[0]) < .02f) { hover[0] = target; fade.stop(); }
             button.repaint();
         });
@@ -422,8 +422,23 @@ extends JFrame {
         KrovexTheme theme = this.themeStore.getActiveTheme();
         LauncherHome library = new LauncherHome(this.installationStore.all(), theme, this::openInstance, this::playInstanceFromLibrary, this::openCreateInstanceDialog,
                 primaryInstanceId == null ? null : installationStore.findById(primaryInstanceId).orElse(null),
-                preferences.flag("home.compact", false));
+                preferences.flag("home.compact", false),
+                featured -> new FriendsCard(preferences, () -> this.accountManager.activeAccount().orElse(null),
+                        this::freshMinecraftToken, featured, this::playInstanceFromLibrary));
         this.setCenter(library);
+    }
+
+    /**
+     * The account with a valid Minecraft access token, refreshed the way a game launch does it (GameLauncher makes the
+     * same call). Blocking; used by the Friends card off the event thread. Throws when the session can't be refreshed.
+     */
+    private com.krovex.launcher.model.MicrosoftAccount freshMinecraftToken(com.krovex.launcher.model.MicrosoftAccount account) {
+        try {
+            return new AccountManager(krovexHome, com.krovex.launcher.auth.MicrosoftRegistration.clientId(krovexHome))
+                    .ensureFreshToken(account);
+        } catch (com.krovex.launcher.auth.MicrosoftAuthFlow.AuthException error) {
+            throw new IllegalStateException("session refresh failed");
+        }
     }
 
     /** Play from Home starts the game and stays on Home; only a launch that can't start (or fails) opens the instance. */
@@ -482,8 +497,8 @@ extends JFrame {
         this.centerContainer.repaint();
         veil = 0.85f;
         if (veilTimer != null) veilTimer.stop();
-        veilTimer = new javax.swing.Timer(12, event -> {
-            veil *= 0.80f;
+        veilTimer = new FrameTimer(event -> {
+            veil *= 1 - FrameTimer.ease(.055);
             if (veil < 0.02f) { veil = 0; ((javax.swing.Timer) event.getSource()).stop(); }
             centerContainer.repaint();
         });

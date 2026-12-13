@@ -41,8 +41,14 @@ final class ImportModpackPanel extends JPanel {
             status.setText("Importing…");
             new SwingWorker<Installation, Integer>() {
                 protected Installation doInBackground() throws Exception {
-                    return service.importAsNewInstance(archive, preview, store,
+                    Installation made = service.importAsNewInstance(archive, preview, store,
                             (done, total) -> publish(done, total));
+                    try {                                   // what the pack brought, for the Content tab's "Modpack content"
+                        ModpackRecord.write(made, preview.suggestedInstanceName());
+                    } catch (java.io.IOException | RuntimeException ignored) {
+                        // the instance works the same; its content just shows as one list
+                    }
+                    return made;
                 }
                 protected void process(java.util.List<Integer> progress) {
                     int end = progress.size();

@@ -217,12 +217,12 @@ public final class KxMenuScreen extends KxScreen {
         String title = page.equals("Home") ? "Welcome back" : page;
         Kx.head(title, mx, my, 28, 500, 0xFFFFFFFF);
         Kx.text(SUBTITLES.getOrDefault(page, ""), mx, my + 39, 14, 500, Kx.SUB);
-        float closeW = 18 + Kx.textW("Close", Kx.sz(14), 700) + 10 + Kx.chipW("R-SHIFT", 11) + 18, editW = Kx.textW("Edit HUD", 14, 700) + 36;
+        float closeW = 18 + Kx.textW("Close", Kx.sz(14), 700) + 10 + Kx.chipW(com.krovex.client.gui.kx.KxBind.menuChip(), 11) + 18, editW = Kx.textW("Edit HUD", 14, 700) + 36;
         float rightX = mx + mw - closeW;
         float headerY = my + 7;
         if (Kx.pill("menu-close", "", rightX, headerY, closeW, 44, Pill.DARK)) close();
         Kx.text("Close", rightX + 18, headerY + 15, Kx.sz(14), 700, 0xFFFFFFFF);
-        Kx.chip("R-SHIFT", rightX + 18 + Kx.textW("Close", Kx.sz(14), 700) + 10, headerY + 11);
+        Kx.chip(com.krovex.client.gui.kx.KxBind.menuChip(), rightX + 18 + Kx.textW("Close", Kx.sz(14), 700) + 10, headerY + 11);
         float editX = rightX - 10 - editW;
         if (Kx.hover("menu-edit", editX, headerY, editW, 44)) Kx.tip("Move and resize HUD elements", editX, headerY, false);
         if (Kx.pill("menu-edit", "Edit HUD", editX, headerY, editW, 44, Pill.GLASS)) go("HUD Editor");
@@ -269,6 +269,7 @@ public final class KxMenuScreen extends KxScreen {
         float ix = compact ? x + (w - 18) / 2 : x + 14;
         Kx.icon(ICONS.get(n), ix, y + (h - 18) / 2, 18, 0xFFFFFFFF);
         if (!compact) Kx.text(n, x + 14 + 18 + 12, y + (h - 14) / 2, 14, 600, 0xFFFFFFFF);
+        if (n.equals("Friends")) FriendsPage.navBadge(x, y, w, h, compact);
         if (compact && over) Kx.tip(n, x + w + 12, y + h / 2, true);
         if (over && Kx.area(id, x, y, w, h)) go(n);
     }
@@ -353,6 +354,7 @@ public final class KxMenuScreen extends KxScreen {
         List<Result> pool = new ArrayList<>();
         for (ModuleDefinition d : ModuleRegistry.all()) {
             if (d.id().equals("capes")) { pool.add(new Result(d.displayName(), "Cosmetics", () -> go("Cosmetics"))); continue; }
+            if (d.id().equals("auto-update")) { pool.add(new Result(d.displayName(), "Settings", () -> go("Settings"))); continue; }
             pool.add(new Result(d.displayName(), "Module", () -> jump("Modules", () -> Pages.openModule(this, d.id()))));
         }
         var skies = KrovexClientMod.skyPresetStore();

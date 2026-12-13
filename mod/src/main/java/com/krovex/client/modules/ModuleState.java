@@ -45,6 +45,15 @@ public final class ModuleState {
             Map.entry("better-tab", new Preset(true, 100, Map.of())),
             Map.entry("scoreboard", new Preset(false, 100, Map.of())),
             Map.entry("freelook", new Preset(false, 100, Map.of())),
+            Map.entry("time-changer", new Preset(false, 100, Map.of())),
+            Map.entry("kill-effects", new Preset(false, 100, Map.of())),
+            Map.entry("weather-changer", new Preset(false, 100, Map.of())),
+            Map.entry("projectile-trails", new Preset(false, 100, Map.of())),
+            Map.entry("custom-hotbar", new Preset(false, 100, Map.of())),
+            Map.entry("chat-heads", new Preset(false, 100, Map.of())),
+            Map.entry("glint-colour", new Preset(false, 100, Map.of())),
+            Map.entry("motion-blur", new Preset(false, 100, Map.of())),
+            Map.entry("boss-titles", new Preset(false, 100, Map.of())),
             Map.entry("capes", new Preset(false, 100, Map.of())),
             Map.entry("borderless-fullscreen", new Preset(true, 100, Map.of())),
             Map.entry("low-fire", new Preset(false, 100, Map.of())),
@@ -53,6 +62,14 @@ public final class ModuleState {
             Map.entry("hitboxes", new Preset(false, 100, Map.of())),
             Map.entry("clock", new Preset(false, 40, Map.of())),
             Map.entry("saturation", new Preset(false, 40, Map.of())),
+            Map.entry("combo-counter", new Preset(false, 40, Map.of())),
+            Map.entry("totem-pops", new Preset(false, 40, Map.of())),
+            Map.entry("reach-display", new Preset(false, 40, Map.of())),
+            Map.entry("direction-hud", new Preset(false, 40, Map.of())),
+            Map.entry("server-info", new Preset(false, 40, Map.of())),
+            Map.entry("hit-particles", new Preset(false, 100, Map.of())),
+            Map.entry("block-overlay", new Preset(false, 100, Map.of())),
+            Map.entry("item-physics", new Preset(false, 100, Map.of())),
             Map.entry("puddles", new Preset(false, 100, Map.ofEntries(
                     Map.entry("reflect", 1.0), Map.entry("rain", 0.0), Map.entry("always", 1.0),
                     Map.entry("glow", 0.6609195402298851), Map.entry("grade", 1.0),
@@ -87,7 +104,10 @@ public final class ModuleState {
         ModuleState s = new ModuleState(moduleId);
         s.enabled = !java.util.Set.of("coordinates", "motion-controls", "player-outline", "block-outline", "small-held-items",
                 "custom-crosshair", "armor-status", "toggle-sprint", "own-nametag", "hit-colour", "item-counter", "scoreboard", "freelook", "capes", "screenshot-tools",
-                "low-fire", "shield-size", "totem-size", "hitboxes", "clock", "saturation").contains(moduleId);
+                "low-fire", "shield-size", "totem-size", "hitboxes", "clock", "saturation",
+                "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "hit-particles", "block-overlay", "item-physics",
+                "time-changer", "boss-titles", "kill-effects", "glint-colour", "motion-blur",
+                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads").contains(moduleId);
         s.backgroundOpacity = 100;
         s.values.clear();
         return s;

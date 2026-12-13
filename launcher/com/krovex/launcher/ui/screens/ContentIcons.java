@@ -20,6 +20,12 @@ final class ContentIcons {
     static final int SIZE = 44;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final Icon PLACEHOLDER = new ImageIcon(placeholder());
+    /** Same picture as {@link #PLACEHOLDER}, returned while the real icon is still being read. */
+    private static final Icon LOADING = new ImageIcon(placeholder());
+
+    /** True when the file has no icon of its own (not while it is still loading). */
+    static boolean missing(Icon icon) { return icon == PLACEHOLDER; }
+    static boolean loading(Icon icon) { return icon == LOADING; }
     private static final LinkedHashMap<Object, Icon> CACHE = new LinkedHashMap<>(128, .75f, true);
     private static final Map<Object, java.util.Set<JComponent>> PENDING = new java.util.HashMap<>();
     private static final ExecutorService WORKERS = Executors.newFixedThreadPool(3,
@@ -54,7 +60,7 @@ final class ContentIcons {
         var waiting = PENDING.get(key);
         if (waiting != null) {
             waiting.add(view);
-            return PLACEHOLDER;
+            return LOADING;
         }
         PENDING.put(key, new java.util.HashSet<>(java.util.Set.of(view)));
         WORKERS.execute(() -> {
@@ -68,7 +74,7 @@ final class ContentIcons {
                 subscribers.forEach(JComponent::repaint);
             });
         });
-        return PLACEHOLDER;
+        return LOADING;
     }
 
     static void refreshLocal(Path folder) {

@@ -20,7 +20,7 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
     static void animate(JTable table, String name, boolean enabled) {
         var transition = new Transition(name, System.nanoTime(), enabled);
         table.putClientProperty(TRANSITION, transition);
-        Timer timer = new Timer(16, null);
+        Timer timer = new com.krovex.launcher.ui.FrameTimer(null);
         timer.addActionListener(event -> {
             if (table.getClientProperty(TRANSITION) != transition) {
                 timer.stop();
@@ -76,8 +76,8 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
                     // the design's .tk switch: 56x30 track, accent gradient + glow when on, white knob
                     float tx = 5, ty = 5, tw = 56, th = 30, p = (float) thumb;
                     if (p > .01f) {
-                        Glass.shadow(g, tx, ty, tw, th, th / 2, 0, 12,
-                                Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(200 * p) << 24);
+                        Glass.shadow(g, tx, ty, tw, th, th / 2, 0, 9,
+                                Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(110 * p) << 24);
                     }
                     RoundRectangle2D track = new RoundRectangle2D.Float(tx, ty, tw, th, th, th);
                     g.setColor(Glass.c(0x8C1A0B3D));

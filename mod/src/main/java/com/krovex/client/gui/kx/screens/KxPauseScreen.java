@@ -99,7 +99,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         y += bh + gap;
         y = pairs("pause-top-", top, x, y, cw, bh, gap);
         if (KxHost.btn("pause-krovex", "Krovex Menu", x, y, w, bh, false, true)) KxHost.later(() -> client.setScreen(new KxMenuScreen(this)));
-        Kx.chip("R-SHIFT", x + w / 2 + Kx.textW("Krovex Menu", 14, 700) / 2 + 10, y + bh / 2 - 11);
+        Kx.chip(com.krovex.client.gui.kx.KxBind.menuChip(), x + w / 2 + Kx.textW("Krovex Menu", 14, 700) / 2 + 10, y + bh / 2 - 11);
         y += bh + gap;
         y = pairs("pause-rest-", rest, x, y, cw, bh, gap);
         y += 12 - gap;
@@ -114,7 +114,8 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
             if (on && Kx.area("pause-exit", x, y, w, bh)) KxHost.press(exit);
         }
         Kx.endEnter();
-        String hint = "ESC to resume · RIGHT SHIFT for the Krovex menu";
+        String menuKey = com.krovex.client.gui.kx.KxBind.menuKey().toUpperCase(java.util.Locale.ROOT);
+        String hint = menuKey.isEmpty() ? "ESC to resume" : "ESC to resume · " + menuKey + " for the Krovex menu";
         Kx.chip(hint, W / 2 - Kx.chipW(hint, 12) / 2, H - 40 - 26, Kx.CHIP, 12);
         KxCorner.draw(this);
     }

@@ -133,9 +133,24 @@ extends JPanel {
     private JPanel instanceSettings;
     private InstalledContentScanner.Category activeFilter;
     private JTextField searchField;
+    // mod update checker (Content tab): the results live in ModUpdates.State so a rebuilt page keeps them
+    private final ModUpdates.State updateState;
+    private final Runnable updatesListener = this::updatesChanged;
+    private JButton checkUpdatesButton;
+    private JButton updateAllButton;
+    private JButton undoUpdateButton;
+    // imported modpack: its files show as one "Modpack content" card, the rest as "Additional content"
+    private ModpackRecord.Pack modpack;
+    private boolean viewingModpack;
+    private JPanel modpackSection;
+    private JLabel modpackCounts, modpackProvidedBy, contentHeading;
+    private JButton viewModpackButton;
+    private JTabbedPane pageTabs;
+    private boolean compactToolbar;
 
     public InstancePage(Installation installation, KrovexTheme theme, InstallationStore installationStore, ThemeStore themeStore, Path krovexHome, Supplier<MicrosoftAccount> activeAccountSupplier, Runnable onInstanceChanged, Consumer<Installation> onDeleted, LauncherPreferences preferences) {
         this.installation = installation;
+        this.updateState = ModUpdates.state(installation.id());
         this.preferences = preferences;
         this.theme = theme;
         this.installationStore = installationStore;
@@ -213,6 +228,8 @@ extends JPanel {
         tabs.setFont(Glass.body(true, 14));
         tabs.setForeground(Glass.c(Glass.SUB));
         tabs.addTab("Content", this.contentArea());
+        pageTabs = tabs;
+        tabs.addChangeListener(event -> maybeAutoCheck());
         if (preferences.flag("tabs.files", true)) tabs.addTab("Files", folderPanel(Glyph.FOLDER, "Instance files",
                 "Open the instance folder to manage its mods, resource packs, config and every other file.",
                 "Open instance folder", installation.gameDirectory()));
@@ -423,9 +440,13 @@ extends JPanel {
         if (SwingUtilities.getWindowAncestor(this) instanceof java.awt.Frame frame) launcherWindow = frame;
         refreshLaunchButtons();
         if (ACTIVE_LAUNCHES.containsKey(installation.id())) launchUiTimer.start();
+        if (!updateState.listeners.contains(updatesListener)) updateState.listeners.add(updatesListener);
+        updatesChanged();
+        maybeAutoCheck();
     }
 
     @Override public void removeNotify() {
+        updateState.listeners.remove(updatesListener);
         launchUiTimer.stop();
         super.removeNotify();
     }
@@ -524,6 +545,16 @@ extends JPanel {
         JMenuItem export = new JMenuItem("Export modpack");
         export.addActionListener(e -> this.showExportDialog());
         menu.add(export);
+        if (ModpackRecord.read(installation.gameDirectory()) == null) {
+            JMenuItem link = new JMenuItem("Link a modpack file");
+            link.setToolTipText("Pick the .mrpack this instance came from: its files are then shown as Modpack content");
+            link.addActionListener(e -> this.linkModpack());
+            menu.add(link);
+        } else {
+            JMenuItem unlink = new JMenuItem("Unlink modpack");
+            unlink.addActionListener(e -> this.unlinkModpack());
+            menu.add(unlink);
+        }
         menu.addSeparator();
         JMenuItem delete = new JMenuItem("Delete instance");
         delete.setForeground(Glass.c(Glass.DANGER));
@@ -665,6 +696,12 @@ extends JPanel {
      * Esc or clicking outside cancels; Cancel has the focus, so Enter never deletes by accident.
      */
     private void showCentredConfirm(String title, String message, String tip, String confirmLabel, Runnable onYes) {
+        showCentredConfirm(title, message, tip, confirmLabel, true, onYes);
+    }
+
+    /** {@code danger} false: the confirm button is a normal primary button (nothing is deleted for good). */
+    private void showCentredConfirm(String title, String message, String tip, String confirmLabel, boolean danger,
+                                    Runnable onYes) {
         JRootPane root = SwingUtilities.getRootPane(this);
         if (root == null) return;
         Component previous = root.getGlassPane();
@@ -683,7 +720,7 @@ extends JPanel {
             previous.setVisible(wasVisible);
             if (focus != null) focus.requestFocusInWindow();
         };
-        JPanel card = glassPanel(new BorderLayout(0, 18), 26, true, true);
+        JPanel card = glassPanel(new BorderLayout(0, 18), 26, true, false);
         card.setBorder(BorderFactory.createEmptyBorder(24, 26, 22, 26));
         card.setPreferredSize(new Dimension(480, tip == null ? 230 : 256));
         JPanel text = clear(new JPanel());
@@ -720,12 +757,14 @@ extends JPanel {
         card.add(text, BorderLayout.CENTER);
         JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         JButton cancel = button("Cancel", null, false, close, 42);
-        JButton confirm = button(confirmLabel, Glyph.TRASH, false, () -> {
+        JButton confirm = button(confirmLabel, danger ? Glyph.TRASH : Glyph.DOWNLOAD, !danger, () -> {
             close.run();
             onYes.run();
         }, 42);
-        confirm.setIcon(new Glyph(Glyph.TRASH, 16, 0xFFFF9BB0));
-        confirm.setForeground(Glass.c(Glass.DANGER));
+        if (danger) {
+            confirm.setIcon(new Glyph(Glyph.TRASH, 16, 0xFFFF9BB0));
+            confirm.setForeground(Glass.c(Glass.DANGER));
+        }
         actions.add(cancel);
         actions.add(confirm);
         card.add(actions, BorderLayout.SOUTH);
@@ -774,7 +813,7 @@ extends JPanel {
             root.setGlassPane(previous);
             previous.setVisible(wasVisible);
         };
-        JPanel card = glassPanel(new BorderLayout(0, 16), 26, true, true);
+        JPanel card = glassPanel(new BorderLayout(0, 16), 26, true, false);
         card.setBorder(BorderFactory.createEmptyBorder(24, 26, 22, 26));
         card.setPreferredSize(new Dimension(560, 330));
         JPanel text = clear(new JPanel());
@@ -912,9 +951,41 @@ extends JPanel {
             ContentIcons.refreshLocal(installation.gameDirectory());
             refreshTable();
         }, 44));
+        actions.add(Box.createHorizontalStrut(10));
+        checkUpdatesButton = button("Check for updates", Glyph.DOWNLOAD, false, () -> checkForUpdates(true), 44);
+        checkUpdatesButton.setToolTipText("Ask Modrinth if newer versions of your mods and packs exist");
+        actions.add(checkUpdatesButton);
+        // "Update all (N)" sits at the right end of the filter row and only shows when something can be updated
+        updateAllButton = button("Update all", Glyph.DOWNLOAD, true, this::updateAll, 34);
+        updateAllButton.setFont(Glass.body(true, 12));
+        pad(updateAllButton, 14);
+        updateAllButton.setVisible(false);
+        // "Undo last update" only shows while the last update run of this instance can still be put back
+        undoUpdateButton = button("Undo last update", Glyph.REFRESH, false, this::undoLastUpdate, 34);
+        undoUpdateButton.setFont(Glass.body(true, 12));
+        pad(undoUpdateButton, 14);
+        undoUpdateButton.setVisible(false);
+        tabs.add(Box.createHorizontalGlue());
+        tabs.add(Box.createHorizontalStrut(8));
+        tabs.add(undoUpdateButton);
+        tabs.add(Box.createHorizontalStrut(8));
+        tabs.add(updateAllButton);
+        // narrow windows: the check button becomes an icon so the search field keeps its room
+        area.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) {
+                boolean now = area.getWidth() < 900;
+                if (now == compactToolbar) return;
+                compactToolbar = now;
+                refreshUpdateControls();
+            }
+        });
         searchRow.add(actions, BorderLayout.EAST);
         searchRow.setAlignmentX(LEFT_ALIGNMENT);
         tabs.setAlignmentX(LEFT_ALIGNMENT);
+        modpackSection = modpackSection();
+        modpackSection.setAlignmentX(LEFT_ALIGNMENT);
+        modpackSection.setVisible(false);
+        toolbar.add(modpackSection);
         toolbar.add(searchRow);
         toolbar.add(Box.createVerticalStrut(12));
         toolbar.add(tabs);
@@ -958,6 +1029,10 @@ extends JPanel {
                 super.paintComponent(graphics);
             }
 
+            @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) {
+                return orientation == SwingConstants.VERTICAL ? 22 : super.getScrollableUnitIncrement(visible, orientation, direction);
+            }
+
             @Override protected void configureEnclosingScrollPane() {
                 super.configureEnclosingScrollPane();
                 if (SwingUtilities.getAncestorOfClass(JScrollPane.class, this) instanceof JScrollPane pane
@@ -968,7 +1043,8 @@ extends JPanel {
 
             @Override public Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
                 Component rendered = super.prepareRenderer(renderer, row, column);
-                if (rendered instanceof javax.swing.JComponent cell && !(renderer instanceof ContentAction)) {
+                if (rendered instanceof javax.swing.JComponent cell && !(renderer instanceof ContentAction)
+                        && !(renderer instanceof ModUpdates.UpdateAction)) {
                     boolean keyboardLead = isFocusOwner()
                             && getClientProperty("content.keyboardFocus") == Boolean.TRUE
                             && row == getSelectionModel().getLeadSelectionIndex()
@@ -990,6 +1066,12 @@ extends JPanel {
                 int row = rowAtPoint(event.getPoint());
                 if (row >= 0 && column >= 0) {
                     int modelColumn = convertColumnIndexToModel(column);
+                    if (modelColumn == 5) {
+                        ModUpdates.Update update = updateFor(tableModel.entries.get(convertRowIndexToModel(row)));
+                        if (update == null) return null;
+                        return update.currentVersion().isBlank() ? update.label()
+                                : update.currentVersion() + " \u2192 " + update.newVersion();
+                    }
                     if (modelColumn == 4) return "Delete content";
                     if (modelColumn == 3) return tableModel.entries.get(convertRowIndexToModel(row)).enabled()
                             ? "Disable content" : "Enable content";
@@ -1024,6 +1106,18 @@ extends JPanel {
         };
         table.addMouseMotionListener(hover);
         table.addMouseListener(hover);
+        hoverOnScroll = () -> {
+            java.awt.PointerInfo pointer = java.awt.MouseInfo.getPointerInfo();
+            if (pointer == null || !table.isShowing()) return;
+            java.awt.Point at = pointer.getLocation();
+            SwingUtilities.convertPointFromScreen(at, table);
+            int row = table.getVisibleRect().contains(at) ? table.rowAtPoint(at) : -1;
+            Integer now = row < 0 ? null : row;
+            if (!Objects.equals(now, table.getClientProperty("content.hoverRow"))) {
+                table.putClientProperty("content.hoverRow", now);
+                table.repaint();
+            }
+        };
         contentTable = table;
         table.setToolTipText("");
         table.setSelectionBackground(table.getBackground());
@@ -1040,6 +1134,16 @@ extends JPanel {
             column.setPreferredWidth(width);
             column.setMaxWidth(width);
         }
+        // column 5: "Update to <version>" on rows Modrinth has a newer file for; the column is hidden until there is one
+        var updateControl = new ModUpdates.UpdateAction(
+                row -> row >= 0 && row < tableModel.entries.size() ? updateFor(tableModel.entries.get(row)) : null,
+                update -> updateState.applying.contains(update.file()), this::updateRow);
+        table.getColumnModel().getColumn(5).setCellRenderer(updateControl);
+        table.getColumnModel().getColumn(5).setCellEditor(updateControl);
+        tableModel.updatable = entry -> {
+            ModUpdates.Update update = updateFor(entry);
+            return update != null && !updateState.applying.contains(update.file());
+        };
         table.setFillsViewportHeight(true);
         table.setRowHeight(54);
         table.setFont(Glass.body(false, 14));
@@ -1067,10 +1171,15 @@ extends JPanel {
             @Override public Component getTableCellRendererComponent(JTable source, Object value, boolean selected,
                                                                       boolean focused, int row, int column) {
                 var entry = tableModel.entries.get(source.convertRowIndexToModel(row));
-                icon.setIcon(new RoundIcon(ContentIcons.local(contentPaths.get(entry), source), 34, 10));
+                Icon found = ContentIcons.local(contentPaths.get(entry), source);
+                icon.setIcon(ContentIcons.missing(found) ? new LetterTile(displayNames.get(entry.fileName()), 34, 10)
+                        : ContentIcons.loading(found) ? new LetterTile(null, 34, 10) : new RoundIcon(found, 34, 10));
                 title.setForeground(source.getForeground());
                 title.setText(displayNames.get(entry.fileName()));
-                filename.setText(entry.fileName());
+                ModUpdates.Update update = updateFor(entry);
+                filename.setForeground(Glass.c(update == null ? Glass.SUB : Glass.ACCENT_PALE));
+                filename.setText(update == null ? entry.fileName()
+                        : entry.fileName() + "  \u2192  " + update.newVersion() + " available");
                 return cell;
             }
         });
@@ -1086,6 +1195,7 @@ extends JPanel {
         table.getColumnModel().getColumn(0).setPreferredWidth(300);
         table.getColumnModel().getColumn(1).setPreferredWidth(130);
         table.getColumnModel().getColumn(2).setPreferredWidth(90);
+        sizeUpdateColumn();
         table.setTransferHandler(new TransferHandler() {
             @Override
             public boolean canImport(TransferSupport support) {
@@ -1107,6 +1217,7 @@ extends JPanel {
             }
         });
         JScrollPane scroll = new JScrollPane(table);
+        scroll.getViewport().addChangeListener(event -> hoverOnScroll.run());
         scroll.setColumnHeaderView(table.getTableHeader());
         scroll.getColumnHeader().setOpaque(false);
         scroll.setOpaque(false);
@@ -1295,6 +1406,14 @@ extends JPanel {
 
     private JToggleButton filterTab(String label, InstalledContentScanner.Category category, ButtonGroup group, boolean selected) {
         JToggleButton tab = new JToggleButton(label) {
+            // Swing measures the text for the size with slightly different maths than when it draws it (Windows scale
+            // 125 %), so a chip exactly as wide as its text came out a pixel short and was cut to "Mo..." / "Shade...".
+            @Override public Dimension getPreferredSize() {
+                return new Dimension(getFontMetrics(getFont()).stringWidth(getText()) + 34, 34);
+            }
+            @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+            @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+
             @Override protected void paintComponent(Graphics graphics) {
                 // the design's .fl filter chips: dark glass, the selected one in the accent gradient
                 Graphics2D g = Glass.aa(graphics);
@@ -1316,18 +1435,15 @@ extends JPanel {
                     g.setColor(Glass.c(0xCCC4B5FD));
                     g.draw(new RoundRectangle2D.Float(1.5f, 1.5f, w - 3, h - 3, 21, 21));
                 }
+                ExplorePanel.centred(g, getText(), getFont(), Glass.c(isSelected() ? Glass.INK : Glass.TEXT), w, h);
                 g.dispose();
-                setForeground(Glass.c(isSelected() ? Glass.INK : Glass.TEXT));
-                super.paintComponent(graphics);
             }
         };
         tab.setContentAreaFilled(false);
         tab.setOpaque(false);
         tab.setRolloverEnabled(true);
         tab.setFont(Glass.body(true, 12));
-        int line = tab.getFontMetrics(tab.getFont()).getHeight();
-        int pad = Math.max(2, (34 - line) / 2);
-        tab.setBorder(BorderFactory.createEmptyBorder(pad, 14, 34 - line - pad, 14));
+        tab.setBorder(BorderFactory.createEmptyBorder());
         tab.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
         tab.setSelected(selected);
         tab.setFocusPainted(false);
@@ -1338,6 +1454,189 @@ extends JPanel {
         });
         group.add(tab);
         return tab;
+    }
+
+    // ------------------------------------------------------------------ imported modpack (Content tab)
+
+    /** The "Modpack content" card and the "Additional content" heading; hidden unless the instance came from a pack. */
+    private JPanel modpackSection() {
+        JPanel section = clear(new JPanel());
+        section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
+        JPanel card = glassPanel(new BorderLayout(0, 0), 20, true, false);
+        JPanel top = clear(new JPanel(new BorderLayout(16, 0)));
+        top.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 16));
+        JLabel tile = new JLabel(new Glyph(Glyph.BOX, 30, Glass.SUB)) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Glass.aa(graphics);
+                g.setColor(Glass.c(0xB31A0B3D));
+                g.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 18, 18));
+                g.setColor(Glass.c(0x40FFFFFF));
+                g.draw(new RoundRectangle2D.Float(.5f, .5f, getWidth() - 1, getHeight() - 1, 17, 17));
+                g.dispose();
+                super.paintComponent(graphics);
+            }
+        };
+        tile.setHorizontalAlignment(SwingConstants.CENTER);
+        tile.setPreferredSize(new Dimension(58, 58));
+        top.add(tile, BorderLayout.WEST);
+        JPanel words = clear(new JPanel(new java.awt.GridLayout(2, 1, 0, 4)));
+        JLabel title = new JLabel("Modpack content");
+        title.setFont(Glass.body(true, 18));
+        title.setForeground(Glass.c(Glass.INK));
+        modpackCounts = new JLabel(" ");
+        modpackCounts.putClientProperty("html.disable", true);
+        modpackCounts.setFont(Glass.body(false, 14));
+        modpackCounts.setForeground(Glass.c(Glass.SUB));
+        words.add(title);
+        words.add(modpackCounts);
+        JPanel wordsHolder = clear(new JPanel(new GridBagLayout()));
+        GridBagConstraints fill = new GridBagConstraints();
+        fill.weightx = 1;
+        fill.fill = GridBagConstraints.HORIZONTAL;
+        wordsHolder.add(words, fill);
+        top.add(wordsHolder, BorderLayout.CENTER);
+        JPanel buttons = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0)));
+        viewModpackButton = button("View content", Glyph.SEARCH, false, () -> {
+            viewingModpack = !viewingModpack;
+            refreshModpackSection();
+            filterContent();
+        }, 42);
+        buttons.add(viewModpackButton);
+        JButton manage = button("", Glyph.GEAR, false, () -> { }, 42);
+        manage.setToolTipText("Modpack options");
+        manage.getAccessibleContext().setAccessibleName("Modpack options");
+        manage.addActionListener(event -> {
+            JPopupMenu menu = new JPopupMenu();
+            JMenuItem unlink = new JMenuItem("Unlink modpack");
+            unlink.addActionListener(e -> unlinkModpack());
+            menu.add(unlink);
+            menu.show(manage, 0, manage.getHeight() + 6);
+        });
+        buttons.add(manage);
+        JPanel buttonsHolder = clear(new JPanel(new GridBagLayout()));
+        buttonsHolder.add(buttons);
+        top.add(buttonsHolder, BorderLayout.EAST);
+        card.add(top, BorderLayout.CENTER);
+        JPanel provided = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0)) {
+            @Override protected void paintComponent(Graphics graphics) {
+                graphics.setColor(Glass.c(0x26FFFFFF));
+                graphics.fillRect(0, 0, getWidth(), 1);          // the hairline between the two halves of the card
+            }
+        };
+        provided.setOpaque(false);
+        provided.setBorder(BorderFactory.createEmptyBorder(12, 10, 12, 16));
+        JLabel lock = new JLabel("Provided by", new LockIcon(14, Glass.MUTED), SwingConstants.LEFT);
+        lock.setIconTextGap(8);
+        lock.setFont(Glass.body(true, 14));
+        lock.setForeground(Glass.c(Glass.MUTED));
+        modpackProvidedBy = new JLabel(" ", new Glyph(Glyph.BOX, 16, Glass.SUB), SwingConstants.LEFT);
+        modpackProvidedBy.putClientProperty("html.disable", true);
+        modpackProvidedBy.setIconTextGap(6);
+        modpackProvidedBy.setFont(Glass.body(true, 14));
+        modpackProvidedBy.setForeground(Glass.c(Glass.SUB));
+        provided.add(lock);
+        provided.add(modpackProvidedBy);
+        card.add(provided, BorderLayout.SOUTH);
+        card.setAlignmentX(LEFT_ALIGNMENT);
+        section.add(card);
+        section.add(Box.createVerticalStrut(18));
+        contentHeading = new JLabel("Additional content");
+        contentHeading.setFont(Glass.body(true, 18));
+        contentHeading.setForeground(Glass.c(Glass.INK));
+        contentHeading.setAlignmentX(LEFT_ALIGNMENT);
+        section.add(contentHeading);
+        section.add(Box.createVerticalStrut(12));
+        return section;
+    }
+
+    private boolean inModpack(InstalledContentScanner.ContentEntry entry) {
+        return modpack != null && modpack.has(contentPaths.get(entry));
+    }
+
+    /** Counts, pack name and button text of the card, from what is in the instance right now. */
+    private void refreshModpackSection() {
+        if (modpackSection == null) return;
+        modpackSection.setVisible(modpack != null);
+        if (modpack == null) {
+            viewingModpack = false;
+            return;
+        }
+        int mods = 0, packs = 0, shaders = 0, extra = 0;
+        for (var entry : scannedContent) {
+            if (!inModpack(entry)) { extra++; continue; }
+            switch (entry.category()) {
+                case MOD -> mods++;
+                case TEXTURE_PACK -> packs++;
+                case SHADER -> shaders++;
+                case OTHER -> { }
+            }
+        }
+        StringBuilder counts = new StringBuilder(mods + (mods == 1 ? " mod" : " mods"));
+        if (packs > 0) counts.append("  \u2022  ").append(packs).append(packs == 1 ? " resource pack" : " resource packs");
+        if (shaders > 0) counts.append("  \u2022  ").append(shaders).append(shaders == 1 ? " shader" : " shaders");
+        modpackCounts.setText(counts.toString());
+        modpackProvidedBy.setText(modpack.name());
+        modpackProvidedBy.setToolTipText(modpack.name());
+        viewModpackButton.setText(viewingModpack ? "Back to additional" : "View content");
+        viewModpackButton.setIcon(new Glyph(viewingModpack ? Glyph.BACK : Glyph.SEARCH, 16, Glass.INK));
+        contentHeading.setText(viewingModpack ? "Modpack content" : "Additional content  (" + extra + ")");
+    }
+
+    /** For an instance imported before the record existed: pick its pack file, its files become "Modpack content". */
+    private void linkModpack() {
+        java.awt.Window window = SwingUtilities.getWindowAncestor(this);
+        statusLabel.setText("Choose the modpack file this instance came from\u2026");
+        Thread.ofVirtual().start(() -> {
+            String message;
+            try {
+                List<File> picked = NativeFilePicker.open(window, "Choose the modpack this instance came from", false,
+                        "mrpack", "krovexpack", "zip");
+                if (picked == null || picked.isEmpty()) {
+                    message = " ";
+                } else {
+                    ModpackRecord.Linked linked = ModpackRecord.link(installation, picked.getFirst().toPath());
+                    message = "Linked \"" + linked.name() + "\": " + linked.matched()
+                            + (linked.matched() == 1 ? " file is" : " files are") + " now shown as Modpack content.";
+                }
+            } catch (IOException | RuntimeException error) {
+                message = "Could not link that file: " + error.getMessage();
+            }
+            String shown = message;
+            SwingUtilities.invokeLater(() -> {
+                statusLabel.setText(shown);
+                viewingModpack = false;
+                refreshTable();
+            });
+        });
+    }
+
+    private void unlinkModpack() {
+        if (modpack == null) return;
+        showCentredConfirm("Unlink \"" + modpack.name() + "\"?",
+                "The files stay in the instance. They are just shown as one normal list again, without the Modpack content card.",
+                "You can link it again with More > Link a modpack file.", "Unlink", false, () -> {
+                    ModpackRecord.unlink(installation.gameDirectory());
+                    viewingModpack = false;
+                    refreshTable();
+                });
+    }
+
+    /** A small padlock, for "Provided by". */
+    private static final class LockIcon implements Icon {
+        private final int size, argb;
+        LockIcon(int size, int argb) { this.size = size; this.argb = argb; }
+        @Override public int getIconWidth() { return size; }
+        @Override public int getIconHeight() { return size; }
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = Glass.aa(graphics);
+            g.translate(x, y);
+            g.scale(size / 24.0, size / 24.0);
+            g.setColor(Glass.c(argb));
+            g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(new RoundRectangle2D.Float(4, 10.5f, 16, 11, 4, 4));
+            g.draw(new java.awt.geom.Arc2D.Float(7.5f, 3, 9, 13, 0, 180, java.awt.geom.Arc2D.OPEN));
+            g.dispose();
+        }
     }
 
     private void refreshTable() {
@@ -1367,16 +1666,302 @@ extends JPanel {
             Path folder = contentFolder(entry.category());
             if (folder != null) contentPaths.put(entry, contentPath(folder, entry));
             String name = entry.fileName();
-            String title = name.replaceFirst("(?i)\\.(jar|zip)(\\.disabled)?$", "")
-                    .replaceFirst("[-_ ]v?\\d.*$", "").replaceAll("[-_]+", " ").strip();
+            // Minecraft colour codes in a pack's name (the section sign and the character after it) are not text
+            String title = name.replaceAll("\u00a7.?", "").replaceFirst("(?i)\\.(jar|zip)(\\.disabled)?$", "")
+                    .replaceFirst("[-_ ]v?\\d.*$", "").replaceAll("[-_]+", " ").replaceAll("\\s+", " ").strip();
             displayNames.put(name, title.isEmpty() ? name : title);
         }
+        // an update whose file was renamed, disabled, deleted or replaced is no longer valid
+        if (!updateState.working) updateState.updates.keySet().removeIf(path -> !contentPaths.containsValue(path));
+        modpack = ModpackRecord.read(installation.gameDirectory());
+        refreshModpackSection();
         filterContent();
+        refreshUpdateControls();
+    }
+
+    // ------------------------------------------------------------------ mod update checker (Modrinth)
+
+    private ModUpdates.Update updateFor(InstalledContentScanner.ContentEntry entry) {
+        Path path = contentPaths.get(entry);
+        return path == null ? null : updateState.updates.get(path);
+    }
+
+    /** The update column is 0 px wide until at least one row has an update. */
+    private void sizeUpdateColumn() {
+        if (contentTable == null || contentTable.getColumnModel().getColumnCount() < 6) return;
+        var column = contentTable.getColumnModel().getColumn(5);
+        int width = updateState.updates.isEmpty() ? 0 : ModUpdates.UpdateAction.WIDTH;
+        if (column.getMaxWidth() == width && column.getMinWidth() == width) return;
+        column.setMinWidth(0);
+        column.setMaxWidth(width);
+        column.setPreferredWidth(width);
+        column.setMinWidth(width);
+        contentTable.revalidate();
+    }
+
+    /** Button texts and the update column, from the shared state. */
+    private void refreshUpdateControls() {
+        if (checkUpdatesButton == null || updateAllButton == null) return;
+        boolean checking = updateState.checking, working = updateState.working;
+        String text = checking ? "Checking\u2026" : "Check for updates";
+        iconOnly(checkUpdatesButton, compactToolbar ? "" : text, Glyph.DOWNLOAD, text);
+        if (!compactToolbar) checkUpdatesButton.setToolTipText("Ask Modrinth if newer versions of your mods and packs exist");
+        checkUpdatesButton.setEnabled(!checking && !working);
+        int count = updateState.updates.size();
+        updateAllButton.setText(working ? "Updating\u2026" : "Update all (" + count + ")");
+        updateAllButton.setVisible(count > 0);
+        updateAllButton.setEnabled(!working && !checking);
+        if (undoUpdateButton != null) {
+            if (!updateState.undoLoaded) {                    // once per launcher start: a small folder listing
+                updateState.undo = ModUpdates.lastUndo(installation.gameDirectory());
+                updateState.undoLoaded = true;
+            }
+            ModUpdates.UndoInfo undo = updateState.undo;
+            undoUpdateButton.setVisible(undo != null);
+            undoUpdateButton.setEnabled(!working && !checking);
+            if (undo != null) {
+                undoUpdateButton.setToolTipText("Put back the " + (undo.files() == 1 ? "file" : undo.files() + " files")
+                        + " from before the update of " + undoTime(undo.time()));
+            }
+        }
+        sizeUpdateColumn();
+    }
+
+    /** Runs on the event thread whenever a check or an update of this instance made progress (any page showing it). */
+    private void updatesChanged() {
+        if (tableModel == null) return;
+        if (contentTable != null && contentTable.isEditing()) contentTable.getCellEditor().cancelCellEditing();
+        refreshTable();
+        tableModel.fireTableDataChanged();
+        if (updateState.announce && !updateState.message.isBlank()) {
+            updateState.announce = false;
+            statusLabel.setText(updateState.message);
+        }
+    }
+
+    /** The automatic check: Content tab on screen, switch on (Settings > Privacy), at most once per 30 minutes per instance. */
+    private void maybeAutoCheck() {
+        if (!isDisplayable() || pageTabs == null || pageTabs.getSelectedIndex() != 0) return;
+        if (!preferences.flag("updates.modrinth.auto", true)) return;
+        if (updateState.checking || updateState.working) return;
+        if (System.currentTimeMillis() - ModUpdates.lastCheck(krovexHome, installation.id()) < ModUpdates.AUTO_INTERVAL_MS) return;
+        checkForUpdates(false);
+    }
+
+    /** Hashes the instance's files and asks Modrinth, off the event thread. {@code manual}: always say what was found. */
+    private void checkForUpdates(boolean manual) {
+        ModUpdates.State state = updateState;
+        if (state.checking || state.working) return;
+        refreshTable();
+        List<ModUpdates.Candidate> candidates = new java.util.ArrayList<>();
+        for (var entry : scannedContent) {
+            Path path = contentPaths.get(entry);
+            if (path != null) candidates.add(new ModUpdates.Candidate(path, entry.category(), entry.enabled()));
+        }
+        String minecraft = installation.minecraftVersion();
+        String loader = installation.loader().name().toLowerCase(Locale.ROOT);
+        String id = installation.id();
+        Path home = krovexHome;
+        state.checking = true;
+        if (manual) statusLabel.setText("Checking Modrinth for updates\u2026");
+        refreshUpdateControls();
+        Thread.ofVirtual().name("krovex-mod-updates-" + id).start(() -> {
+            try {
+                ModUpdates.Result result = ModUpdates.check(minecraft, loader, candidates);
+                state.updates.clear();
+                state.updates.putAll(result.updates());
+                int count = result.updates().size();
+                state.message = count > 0 ? (count == 1 ? "1 update is available." : count + " updates are available.")
+                        : result.known() == 0 ? "None of these files are from Modrinth, so there is nothing to update."
+                        : "Everything from Modrinth is up to date.";
+                state.announce = manual || count > 0;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | RuntimeException error) {
+                state.message = "Could not check for updates: " + ModUpdates.describe(error);
+                state.announce = manual;
+            } finally {
+                ModUpdates.markChecked(home, id);
+                state.checking = false;
+                state.changed();
+            }
+        });
+    }
+
+    private void updateRow(int modelRow) {
+        if (modelRow < 0 || modelRow >= tableModel.entries.size()) return;
+        ModUpdates.Update update = updateFor(tableModel.entries.get(modelRow));
+        if (update == null) return;
+        // a mod's update goes together with the waiting updates of the mods it needs
+        List<ModUpdates.Update> group = new java.util.ArrayList<>(List.of(update));
+        for (ModUpdates.Update other : updateState.updates.values()) {
+            if (other != update && update.requires().contains(other.projectId())) group.add(other);
+        }
+        int needy = needingMods(group);
+        if (needy == 0) {
+            runUpdates(group);
+            return;
+        }
+        // nothing is added to an instance without saying so first
+        showCentredConfirm("Update and add needed mods?",
+                update.newFileName() + " needs a mod this instance may not have. If it is missing, it is downloaded "
+                        + "from Modrinth and added too, with anything it needs.",
+                "Undo last update removes it again and puts the old file back.", "Update", false, () -> runUpdates(group));
+    }
+
+    /** How many of these updates need a mod that looks missing in the instance (those mods get added). */
+    private static int needingMods(List<ModUpdates.Update> updates) {
+        int count = 0;
+        for (ModUpdates.Update update : updates) {
+            if (update.enabled() && !update.missing().isEmpty()) count++;
+        }
+        return count;
+    }
+
+    private void updateAll() {
+        List<ModUpdates.Update> all = new java.util.ArrayList<>(updateState.updates.values());
+        if (all.isEmpty() || updateState.working) return;
+        all.sort(java.util.Comparator.comparing(update -> update.file().getFileName().toString(), String.CASE_INSENSITIVE_ORDER));
+        int needy = needingMods(all);
+        String adds = needy == 0 ? "None of them needs a mod you do not have."
+                : (needy == 1 ? "1 of them needs" : needy + " of them need") + " mods this instance may not have: missing ones are added too.";
+        showCentredConfirm(all.size() == 1 ? "Update 1 file?" : "Update " + all.size() + " files?",
+                "The newest versions for Minecraft " + installation.minecraftVersion() + " are downloaded from Modrinth and checked. "
+                        + adds + " If the game stops working afterwards, Undo last update puts everything back.",
+                "The old files also go to the Recycle Bin. Nothing else is touched.", "Update all", false, () -> runUpdates(all));
+    }
+
+    private static String undoTime(long time) {
+        return java.time.format.DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH)
+                .format(java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()));
+    }
+
+    /** Puts the files of the last update run back (after a question), off the event thread. */
+    private void undoLastUpdate() {
+        ModUpdates.State state = updateState;
+        ModUpdates.UndoInfo undo = state.undo;
+        if (undo == null || state.working || state.checking) return;
+        if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+            statusLabel.setText("Close Minecraft before undoing the update: the game keeps its files locked.");
+            return;
+        }
+        String count = undo.files() == 1 ? "1 file" : undo.files() + " files";
+        showCentredConfirm("Undo the last update?",
+                count + " from the update of " + undoTime(undo.time())
+                        + (undo.files() == 1 ? " goes back to the version it had before. The newer file is moved to the Recycle Bin."
+                        : " go back to the version they had before. The newer files are moved to the Recycle Bin."),
+                "Use this when the game stopped working after an update.", "Undo update", false, () -> {
+                    if (state.working || state.checking) return;
+                    state.working = true;
+                    state.changed();
+                    Path game = installation.gameDirectory();
+                    Thread.ofVirtual().name("krovex-mod-undo-" + installation.id()).start(() -> {
+                        String message;
+                        try {
+                            ModUpdates.UndoResult result = ModUpdates.undo(game);
+                            message = (result.restored() == 1 ? "1 file put back" : result.restored() + " files put back")
+                                    + (result.problems().isEmpty() ? (result.restored() == 1 ? ". The newer file is in the Recycle Bin." : ". The newer files are in the Recycle Bin.")
+                                    : ". " + result.problems().size() + " could not be put back: " + result.problems().get(0));
+                        } catch (IOException | RuntimeException error) {
+                            message = "Could not undo the update: " + ModUpdates.describe(error);
+                        }
+                        state.undo = ModUpdates.lastUndo(game);
+                        state.updates.clear();                 // the files changed: the old check no longer fits
+                        state.working = false;
+                        state.message = message;
+                        state.announce = true;
+                        SwingUtilities.invokeLater(() -> {
+                            ContentIcons.refreshLocal(game);
+                            if (explore != null) explore.refreshInstalled();
+                            state.changed();
+                        });
+                    });
+                });
+    }
+
+    /** Downloads, verifies and swaps the given files one after another, with the progress card in the corner. */
+    private void runUpdates(List<ModUpdates.Update> updates) {
+        ModUpdates.State state = updateState;
+        if (updates.isEmpty() || state.working || state.checking) return;
+        if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+            statusLabel.setText("Close Minecraft before updating: the game keeps its files locked.");
+            return;
+        }
+        state.working = true;
+        for (ModUpdates.Update update : updates) state.applying.add(update.file());
+        state.changed();
+        java.awt.Window window = launcherWindow != null ? launcherWindow : SwingUtilities.getWindowAncestor(this);
+        String heading = updates.size() == 1 ? updates.get(0).newFileName() : updates.size() + " files";
+        com.krovex.launcher.ui.ExportToast toast = window instanceof javax.swing.JFrame frame
+                ? com.krovex.launcher.ui.ExportToast.show(frame, "Updating content", heading) : null;
+        ModUpdates.Batch batch = ModUpdates.beginBatch(installation.gameDirectory());
+        Thread.ofVirtual().name("krovex-mod-update-" + installation.id()).start(() -> {
+            int done = 0;
+            List<String> failures = new java.util.ArrayList<>();
+            List<String> addedMods = new java.util.ArrayList<>();
+            java.util.Set<Path> folders = new java.util.LinkedHashSet<>();
+            for (int index = 0; index < updates.size(); index++) {
+                ModUpdates.Update update = updates.get(index);
+                if (toast != null) {
+                    toast.step("Downloading " + update.newFileName() + (updates.size() > 1
+                            ? "  (" + (index + 1) + " of " + updates.size() + ")" : ""), (double) index / updates.size());
+                }
+                try {
+                    ModUpdates.apply(update, batch);
+                    state.updates.remove(update.file());
+                    if (update.file().getParent() != null) folders.add(update.file().getParent());
+                    done++;
+                    if (update.enabled() && !update.missing().isEmpty()) {
+                        try {                               // mods the new version needs and the instance lacks
+                            addedMods.addAll(ModUpdates.addMissing(update, update.file().getParent(),
+                                    installation.minecraftVersion(), installation.loader().name().toLowerCase(Locale.ROOT), batch));
+                        } catch (IOException | RuntimeException error) {
+                            failures.add("a mod needed by " + update.newFileName() + ": " + ModUpdates.describe(error));
+                        } catch (InterruptedException stopped) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                } catch (IOException | RuntimeException error) {
+                    failures.add(update.file().getFileName() + ": " + ModUpdates.describe(error));
+                } finally {
+                    state.applying.remove(update.file());
+                }
+                state.changed();
+            }
+            int updated = done;
+            state.undo = batch.finish();
+            state.undoLoaded = true;
+            state.working = false;
+            state.applying.clear();
+            SwingUtilities.invokeLater(() -> {
+                for (Path folder : folders) ContentIcons.refreshLocal(folder);
+                if (explore != null) explore.refreshInstalled();
+                String summary = (updated == 1 ? "1 file updated" : updated + " files updated")
+                        + (addedMods.isEmpty() ? "" : addedMods.size() == 1 ? ", added " + addedMods.get(0)
+                        : ", added " + addedMods.size() + " needed mods");
+                if (failures.isEmpty()) {
+                    if (toast != null) toast.done("Update complete", summary + (updated == 1 ? "  \u00b7  Undo last update puts the old file back" : "  \u00b7  Undo last update puts the old files back"));
+                    state.message = summary + ".";
+                } else {
+                    String problem = (failures.size() == 1 ? "" : failures.size() + " failed. ") + failures.get(0);
+                    if (toast != null) toast.failed(updated > 0 ? "Some updates failed" : "Update failed",
+                            (updated > 0 ? summary + ". " : "") + problem);
+                    state.message = "Update failed for " + failures.get(0);
+                }
+                state.announce = true;
+                state.changed();
+            });
+        });
     }
 
     private void filterContent() {
         if (tableModel == null) return;
-        var filtered = scanner.filter(scannedContent, activeFilter, searchField.getText());
+        List<InstalledContentScanner.ContentEntry> shown = scannedContent;
+        if (modpack != null) {                               // a pack instance lists one half at a time
+            boolean pack = viewingModpack;
+            shown = scannedContent.stream().filter(entry -> inModpack(entry) == pack).toList();
+        }
+        var filtered = scanner.filter(shown, activeFilter, searchField.getText());
         if (!tableModel.entries.equals(filtered)) tableModel.setEntries(filtered);
         contentLayout.show(contentBody, scannedContent.isEmpty() ? "empty" : "table");
         if (contentDropFooter != null) contentDropFooter.setVisible(!scannedContent.isEmpty());
@@ -1660,6 +2245,55 @@ extends JPanel {
         }
     }
 
+    /** Runs while the content list scrolls: moves the row highlight to the row now under the mouse. */
+    private Runnable hoverOnScroll = () -> { };
+
+    /**
+     * The icon of a file that has none of its own: a soft tile with the name's first letter (the colour comes from the
+     * name, so it stays the same). With no name (the real icon is still loading) it is an empty tile.
+     */
+    private static final class LetterTile implements Icon {
+        private static final int[] TINTS = {0xFF7C3AED, 0xFFC026D3, 0xFF4338CA, 0xFF2563EB, 0xFF0D9488, 0xFFDB2777};
+        private final String letter;
+        private final int tint;
+        private final int size;
+        private final int radius;
+
+        LetterTile(String name, int size, int radius) {
+            String first = name == null ? "" : name.codePoints().filter(Character::isLetterOrDigit).limit(1)
+                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+            this.letter = first.toUpperCase(Locale.ROOT);
+            this.tint = TINTS[Math.floorMod(name == null ? 0 : name.toLowerCase(Locale.ROOT).hashCode(), TINTS.length)];
+            this.size = size;
+            this.radius = radius;
+        }
+
+        @Override public int getIconWidth() { return size; }
+        @Override public int getIconHeight() { return size; }
+
+        @Override public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = Glass.aa(graphics);
+            g.translate(x, y);
+            RoundRectangle2D shape = new RoundRectangle2D.Float(0, 0, size, size, radius * 2, radius * 2);
+            if (letter.isEmpty()) {
+                g.setColor(Glass.c(0x14FFFFFF));
+                g.fill(shape);
+            } else {
+                int rgb = tint & 0xFFFFFF;
+                g.setPaint(new GradientPaint(0, 0, Glass.c(0x73000000 | rgb), size, size, Glass.c(0x33000000 | rgb)));
+                g.fill(shape);
+                g.setFont(Glass.body(true, 15));
+                FontMetrics metrics = g.getFontMetrics();
+                g.setColor(Glass.c(Glass.INK));
+                g.drawString(letter, (size - metrics.stringWidth(letter)) / 2f,
+                        (size - metrics.getHeight()) / 2f + metrics.getAscent());
+            }
+            g.setColor(Glass.c(0x33FFFFFF));
+            g.draw(new RoundRectangle2D.Float(.5f, .5f, size - 1, size - 1, radius * 2 - 1, radius * 2 - 1));
+            g.dispose();
+        }
+    }
+
     /** A content icon shown at {@code size} px with rounded corners and a light edge (the design's row icons). */
     private static final class RoundIcon implements Icon {
         private final Icon inner;
@@ -1761,7 +2395,7 @@ extends JPanel {
         static final String PLAY = "play", STOP = "stop", GEAR = "gear", CHEVRON = "chevron", UP = "up", DOTS = "dots",
                 BACK = "back", PLUS = "plus", REFRESH = "refresh", SEARCH = "search", FOLDER = "folder", WORLD = "world",
                 LOG = "log", SHARE = "share", UPLOAD = "upload", CAMERA = "camera", BOX = "box", GLOBE = "globe",
-                TRASH = "trash";
+                TRASH = "trash", DOWNLOAD = "download";
         private final String kind;
         private final int size;
         private final int argb;
@@ -1841,6 +2475,11 @@ extends JPanel {
                     polyline(g, 7.5f, 8.5f, 12, 4, 16.5f, 8.5f);
                     polyline(g, 5, 13, 5, 19.5f, 19, 19.5f, 19, 13);
                 }
+                case DOWNLOAD -> {
+                    g.draw(new Line2D.Float(12, 4, 12, 15));
+                    polyline(g, 7.5f, 10.5f, 12, 15, 16.5f, 10.5f);
+                    polyline(g, 5, 13, 5, 19.5f, 19, 19.5f, 19, 13);
+                }
                 case CAMERA -> {
                     g.draw(new RoundRectangle2D.Float(3, 7, 18, 13, 5, 5));
                     g.draw(new Ellipse2D.Float(8.5f, 9.5f, 7, 7));
@@ -1898,7 +2537,9 @@ extends JPanel {
     private static final class ContentTableModel
     extends AbstractTableModel {
         private List<InstalledContentScanner.ContentEntry> entries = List.of();
-        private static final String[] COLUMNS = new String[]{"File", "Type", "Size", "Enabled", "Delete"};
+        private static final String[] COLUMNS = new String[]{"File", "Type", "Size", "Enabled", "Delete", "Update"};
+        /** Rows whose Update button can be pressed (set by the page). */
+        private java.util.function.Predicate<InstalledContentScanner.ContentEntry> updatable = entry -> false;
 
         private ContentTableModel() {
         }
@@ -1925,6 +2566,7 @@ extends JPanel {
 
         @Override
         public boolean isCellEditable(int row, int column) {
+            if (column == 5) return updatable.test(entries.get(row));
             return column >= 3 && entries.get(row).category() != InstalledContentScanner.Category.OTHER;
         }
 

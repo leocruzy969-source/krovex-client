@@ -76,6 +76,8 @@ public final class ScreenshotTools {
         out.append(button("Open", Formatting.AQUA, new ClickEvent.OpenFile(path), "Open the picture"));
         out.append(button("Copy", Formatting.GREEN,
                 new ClickEvent.Custom(Identifier.of("krovex", "shot_copy"), Optional.of(NbtString.of(path))), "Copy the picture to the clipboard"));
+        out.append(button("Edit", Formatting.LIGHT_PURPLE,
+                new ClickEvent.Custom(Identifier.of("krovex", "shot_edit"), Optional.of(NbtString.of(path))), "Crop or blur the picture, then copy or save a copy"));
         out.append(button("Delete", Formatting.RED,
                 new ClickEvent.Custom(Identifier.of("krovex", "shot_delete"), Optional.of(NbtString.of(path))), "Move the picture to the Recycle Bin"));
         out.append(button("Folder", Formatting.GRAY,
@@ -97,9 +99,8 @@ public final class ScreenshotTools {
             return;
         }
         switch (what) {
-            case "shot_copy" -> run("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-                    + "$i=[System.Drawing.Image]::FromFile($env:KX_SHOT);[System.Windows.Forms.Clipboard]::SetImage($i);$i.Dispose()",
-                    path, "Copied the screenshot", "Could not copy the screenshot");
+            case "shot_copy" -> run(COPY_SCRIPT, path, "Copied the screenshot", "Could not copy the screenshot");
+            case "shot_edit" -> com.krovex.client.gui.kx.screens.KxScreenshotEditor.open(null, new File(path));
             case "shot_delete" -> run("Add-Type -AssemblyName Microsoft.VisualBasic;"
                     + "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:KX_SHOT,'OnlyErrorDialogs','SendToRecycleBin')",
                     path, "Moved the screenshot to the Recycle Bin", "Could not delete the screenshot");
@@ -107,21 +108,29 @@ public final class ScreenshotTools {
         }
     }
 
+    private static final String COPY_SCRIPT = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+            + "$i=[System.Drawing.Image]::FromFile($env:KX_SHOT);[System.Windows.Forms.Clipboard]::SetImage($i);$i.Dispose()";
+
+    /** Puts the picture file on the clipboard (the Copy button's path). Blocks: call it from a worker thread only. */
+    public static boolean copyFileToClipboard(String path) { return exec(COPY_SCRIPT, path); }
+
+    private static boolean exec(String script, String path) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-STA",
+                    "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script);
+            pb.environment().put("KX_SHOT", path);
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            p.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
+            return p.waitFor() == 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static void run(String script, String path, String ok, String fail) {
         Thread t = new Thread(() -> {
-            boolean good;
-            try {
-                ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-STA",
-                        "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script);
-                pb.environment().put("KX_SHOT", path);
-                pb.redirectErrorStream(true);
-                Process p = pb.start();
-                p.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
-                good = p.waitFor() == 0;
-            } catch (Exception e) {
-                good = false;
-            }
-            boolean done = good;
+            boolean done = exec(script, path);
             if (done && script.contains("DeleteFile")) TAKEN.remove(path);
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> mc.inGameHud.setOverlayMessage(Text.literal(done ? ok : fail), false));

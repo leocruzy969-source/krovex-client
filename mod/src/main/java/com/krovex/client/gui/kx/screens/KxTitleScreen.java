@@ -126,7 +126,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
         float[] bw = new float[bar.length];
         float total = 16 + 6 * (bar.length - 1);
         for (int i = 0; i < bar.length; i++) {
-            bw[i] = Kx.textW(bar[i], 14, 700) + 40 + (i == 0 ? 10 + Kx.chipW("R-SHIFT", 11) : 0);
+            bw[i] = Kx.textW(bar[i], 14, 700) + 40 + (i == 0 ? 10 + Kx.chipW(com.krovex.client.gui.kx.KxBind.menuChip(), 11) : 0);
             total += bw[i];
         }
         float bx = (W - total) / 2, by = 690;
@@ -144,7 +144,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
             if (hv > 0) Kx.rect(x, by + 8, bw[i], 48, 24, (Math.round(hv * (i == 0 ? 0x2E : 0x1E)) << 24) | 0xFFFFFF);
             float tx = x + 20;
             Kx.text(bar[i], tx, by + 8 + 17, 14, 700, 0xFFFFFFFF);
-            if (i == 0) Kx.chip("R-SHIFT", tx + Kx.textW(bar[i], 14, 700) + 10, by + 8 + 12);
+            if (i == 0) Kx.chip(com.krovex.client.gui.kx.KxBind.menuChip(), tx + Kx.textW(bar[i], 14, 700) + 10, by + 8 + 12);
             if (Kx.area(id, x, by + 8, bw[i], 48)) barAction(bar[i]);
             x += bw[i] + 6;
         }

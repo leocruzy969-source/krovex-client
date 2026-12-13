@@ -78,6 +78,16 @@ public final class HudElementLayout {
         else { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = clampFrac(screenWidth - newPixelX - elementWidth, screenWidth); offsetYFraction = clampFrac(screenHeight - newPixelY - elementHeight, screenHeight); }
     }
 
+    /**
+     * Pins the element to the middle of the screen: sideways only (kept at height {@code y}), or both ways. Stored as a
+     * centre anchor with no sideways offset, so it stays exactly centred at any resolution or element size.
+     */
+    public void centre(boolean alsoVertical, int y, int screenHeight) {
+        offsetXFraction = 0f;
+        if (alsoVertical) { anchor = Anchor.CENTER; offsetYFraction = 0f; }
+        else { anchor = Anchor.TOP_CENTER; offsetYFraction = clampFrac(y, screenHeight); }
+    }
+
     private float clampFrac(int pixels, int total) {
         if (total <= 0) return 0f;
         return Math.max(0f, Math.min(1f, (float) pixels / total));
@@ -100,6 +110,11 @@ public final class HudElementLayout {
             case "compass" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.02f; }
             case "clock" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 146f / 720; }
             case "saturation" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 384f / 720; }   // above Armor Status
+            case "combo-counter" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 60f / 720; }      // just under the crosshair
+            case "totem-pops" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 148f / 720; }
+            case "reach-display" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 104f / 720; }
+            case "direction-hud" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 64f / 720; }   // under the music pill
+            case "server-info" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 190f / 720; }
             case "session-timer" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.16f; }
             case "player-ping" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 210f / 720; }
             case "potion-timers" -> { anchor = Anchor.TOP_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }

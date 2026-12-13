@@ -40,9 +40,16 @@ final class LauncherHome extends JScrollPane {
 
     LauncherHome(List<Installation> instances, KrovexTheme theme, Consumer<Installation> open,
                  Consumer<Installation> play, Runnable create, Installation primary, boolean compact) {
+        this(instances, theme, open, play, create, primary, compact, null);
+    }
+
+    /** @param friends makes Home's Friends card for the instance Join should start (may be null: no card) */
+    LauncherHome(List<Installation> instances, KrovexTheme theme, Consumer<Installation> open,
+                 Consumer<Installation> play, Runnable create, Installation primary, boolean compact,
+                 java.util.function.Function<Installation, JComponent> friends) {
         int columns = compact ? 1 : 2;
         library.setLayout(new GridLayout(0, columns, 12, 12));
-        JPanel page = new JPanel();
+        JPanel page = new Page();
         page.setLayout(new BoxLayout(page, BoxLayout.Y_AXIS));
         page.setOpaque(false);
         page.setBorder(BorderFactory.createEmptyBorder(14, 6, 24, 10));
@@ -143,6 +150,12 @@ final class LauncherHome extends JScrollPane {
             page.add(Box.createVerticalStrut(18));
         }
 
+        // friends: Krovex friends who are online (off until the player turns it on)
+        if (friends != null) {
+            page.add(friends.apply(featured));
+            page.add(Box.createVerticalStrut(18));
+        }
+
         // recently played
         List<Installation> recent = instances.stream().filter(i -> i.lastPlayedEpochMs() > 0)
                 .sorted(Comparator.comparingLong(Installation::lastPlayedEpochMs).reversed())
@@ -168,7 +181,7 @@ final class LauncherHome extends JScrollPane {
         libraryHeader.setAlignmentX(LEFT_ALIGNMENT);
         JLabel libraryTitle = LauncherStyle.text("Instance library", 16, true, Glass.ink());
         libraryHeader.add(libraryTitle, BorderLayout.WEST);
-        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel tools = new JPanel(new ShrinkRow(10));
         tools.setOpaque(false);
         search.setOpaque(false);
         search.setBorder(BorderFactory.createEmptyBorder(0, 34, 0, 12));
@@ -300,6 +313,99 @@ final class LauncherHome extends JScrollPane {
         return card;
     }
 
+    /**
+     * The Home page inside its scroll area. It is always as wide as that area, so its rows shrink with a narrow window
+     * instead of running out of it on the right (a plain panel is never made narrower than its widest row).
+     */
+    private static final class Page extends JPanel implements Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 20; }
+        @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
+            return Math.max(20, (orientation == SwingConstants.VERTICAL ? visible.height : visible.width) - 40);
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        /** A page shorter than the window still fills it, as before. */
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof JViewport port && port.getHeight() > getPreferredSize().height;
+        }
+    }
+
+    /**
+     * A right-aligned row that puts its parts where FlowLayout(RIGHT, gap, 0) does at a normal width. When the row is
+     * too narrow, text fields give up width first, then the drop-down lists, so nothing is pushed out of the window.
+     */
+    private static final class ShrinkRow implements LayoutManager {
+        private final int gap;
+
+        ShrinkRow(int gap) { this.gap = gap; }
+
+        @Override public void addLayoutComponent(String name, Component component) { }
+        @Override public void removeLayoutComponent(Component component) { }
+
+        /** The narrowest a part may get: a text field 96, a drop-down list 24 less than it wants, anything else stays. */
+        private static int least(Component part) {
+            int wanted = part.getPreferredSize().width;
+            if (part instanceof javax.swing.text.JTextComponent) return Math.min(wanted, 96);
+            if (part instanceof JComboBox<?>) return Math.max(60, wanted - 24);
+            return wanted;
+        }
+
+        private Dimension size(Container parent, boolean smallest) {
+            Insets in = parent.getInsets();
+            int width = gap, height = 0;
+            for (Component part : parent.getComponents()) {
+                if (!part.isVisible()) continue;
+                Dimension wanted = part.getPreferredSize();
+                width += (smallest ? least(part) : wanted.width) + gap;
+                height = Math.max(height, wanted.height);
+            }
+            return new Dimension(width + in.left + in.right, height + in.top + in.bottom);
+        }
+
+        @Override public Dimension preferredLayoutSize(Container parent) { return size(parent, false); }
+        @Override public Dimension minimumLayoutSize(Container parent) { return size(parent, true); }
+
+        @Override public void layoutContainer(Container parent) {
+            Insets in = parent.getInsets();
+            List<Component> parts = new java.util.ArrayList<>();
+            for (Component part : parent.getComponents()) if (part.isVisible()) parts.add(part);
+            if (parts.isEmpty()) return;
+            int[] width = new int[parts.size()];
+            int total = 0, rowHeight = 0;
+            for (int i = 0; i < width.length; i++) {
+                Dimension wanted = parts.get(i).getPreferredSize();
+                width[i] = wanted.width;
+                total += wanted.width;
+                rowHeight = Math.max(rowHeight, wanted.height);
+            }
+            int room = parent.getWidth() - in.left - in.right - gap * (width.length + 1);
+            for (int i = 0; i < width.length && total > room; i++) {
+                if (!(parts.get(i) instanceof javax.swing.text.JTextComponent)) continue;
+                int cut = Math.min(total - room, width[i] - least(parts.get(i)));
+                width[i] -= cut;
+                total -= cut;
+            }
+            boolean shrunk = true;
+            while (total > room && shrunk) {            // the lists share what is still missing, a pixel at a time
+                shrunk = false;
+                for (int i = 0; i < width.length && total > room; i++) {
+                    if (parts.get(i) instanceof JComboBox<?> && width[i] > least(parts.get(i))) {
+                        width[i]--;
+                        total--;
+                        shrunk = true;
+                    }
+                }
+            }
+            int x = parent.getWidth() - in.right - gap - total - gap * (width.length - 1);
+            for (int i = 0; i < width.length; i++) {
+                Component part = parts.get(i);
+                int height = part.getPreferredSize().height;
+                part.setBounds(x, in.top + (rowHeight - height) / 2, width[i], height);
+                x += width[i] + gap;
+            }
+        }
+    }
+
     private static String escape(String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
@@ -317,11 +423,11 @@ final class LauncherHome extends JScrollPane {
         };
         card.setOpaque(false);
         card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        Timer fade = new Timer(16, null);
+        Timer fade = new FrameTimer(null);
         boolean[] inside = {false};
         fade.addActionListener(e -> {
             float target = inside[0] ? 1f : 0f;
-            hover[0] += (target - hover[0]) * .35f;
+            hover[0] += (target - hover[0]) * FrameTimer.ease(.055);
             if (Math.abs(target - hover[0]) < .02f) { hover[0] = target; fade.stop(); }
             card.repaint();
         });

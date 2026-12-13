@@ -77,6 +77,18 @@ final class LauncherSettings extends JPanel {
             // read by the game (Krovex Client mod, DiscordPresence) from launcher-settings.properties
             toggle("Discord Rich Presence", "Shows Krovex Client with the purple K logo on your Discord profile while you play.",
                     "discord.presence", true);
+            // read by InstancePage (Content tab): at most one automatic check per instance every 30 minutes
+            toggle("Check Modrinth for mod updates automatically",
+                    "When you open an instance's Content tab, the launcher asks Modrinth if newer versions of your mods and packs exist. "
+                            + "Only file hashes, the Minecraft version and the loader are sent. "
+                            + "Off: nothing is sent until you press Check for updates.",
+                    "updates.modrinth.auto", true);
+            // read by FriendsCard (Home): no sign-in and no request happens while this is off
+            toggle("Friends on the Home page",
+                    "Shows which of your Krovex friends are online and lets you join them. "
+                            + "The launcher signs in to the Krovex server with your Minecraft account (checked by Mojang, your password and "
+                            + "access token are never sent to Krovex) and reads your friends list about once a minute while Home is open.",
+                    FriendsCard.KEY, false);
         });
         section("Java and memory", this::javaSettings);
         section("Game window", this::gameWindow);

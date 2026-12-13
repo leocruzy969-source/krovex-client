@@ -22,6 +22,7 @@ public final class KxChatStyle {
     private KxChatStyle() {}
 
     private static final int HEAD = 8;
+    private static final java.util.Map<String, net.minecraft.text.StyleSpriteSource.Font> HI = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static boolean active() { return MinecraftClient.getInstance().currentScreen instanceof KxChatScreen; }
 
@@ -31,7 +32,7 @@ public final class KxChatStyle {
         String plain = plain(text);
         Style font = fontStyle(plain);
         OrderedText styled = font == null ? text : restyle(text, font);
-        String sender = sender(plain);
+        String sender = hasFace(text) ? null : sender(plain);      // Chat Heads already put a face on this line
         if (sender == null) return styled;
         // the head, in the chat's own coordinates (the line is drawn at x 0)
         try {
@@ -74,16 +75,39 @@ public final class KxChatStyle {
         String family = KrovexFontRegistry.activeFamily();
         Text probe = KrovexFontRegistry.sized(Text.literal(plain.isEmpty() ? "a" : plain), family, false, 8);
         Style s = probe.getStyle();
-        return s.getFont() == null ? null : Style.EMPTY.withFont(s.getFont());
+        if (s.getFont() == null) return null;
+        // GUI scale 3 / 4: the normal cut is rasterised for scale 2 and would be stretched (soft); the x3 / x4 cuts
+        // are the same size and widths drawn at 3 or 4 screen pixels per GUI pixel
+        int scale = (int) Math.round(MinecraftClient.getInstance().getWindow().getScaleFactor());
+        if (scale >= 3 && s.getFont() instanceof net.minecraft.text.StyleSpriteSource.Font f
+                && f.id().getNamespace().equals("krovex-client") && f.id().getPath().endsWith("_8")) {
+            String name = f.id().getPath() + (scale == 3 ? "x3" : "x4");
+            return Style.EMPTY.withFont(HI.computeIfAbsent(name, n -> new net.minecraft.text.StyleSpriteSource.Font(
+                    net.minecraft.util.Identifier.of("krovex-client", n))));
+        }
+        return Style.EMPTY.withFont(s.getFont());
     }
 
     private static OrderedText restyle(OrderedText text, Style font) {
-        return visitor -> text.accept((index, style, cp) -> visitor.accept(index, style.withFont(font.getFont()), cp));
+        // pictures inside the text (a Chat Heads face, a server's sprite) keep their own source
+        return visitor -> text.accept((index, style, cp) -> visitor.accept(index, picture(style) ? style : style.withFont(font.getFont()), cp));
     }
 
+    /** The line's letters. Pictures inside the text (not letters, and not in any font) are left out. */
     private static String plain(OrderedText text) {
         StringBuilder sb = new StringBuilder();
-        text.accept((i, s, cp) -> { sb.appendCodePoint(cp); return true; });
+        text.accept((i, s, cp) -> { if (!picture(s)) sb.appendCodePoint(cp); return true; });
         return sb.toString();
+    }
+
+    private static boolean picture(Style style) {
+        var source = style.getFont();
+        return source instanceof net.minecraft.text.StyleSpriteSource.Player || source instanceof net.minecraft.text.StyleSpriteSource.Sprite;
+    }
+
+    private static boolean hasFace(OrderedText text) {
+        boolean[] found = {false};
+        text.accept((i, s, cp) -> { if (s.getFont() instanceof net.minecraft.text.StyleSpriteSource.Player) found[0] = true; return !found[0]; });
+        return found[0];
     }
 }

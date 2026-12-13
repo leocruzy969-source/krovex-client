@@ -18,10 +18,24 @@ final class HudEditorPage implements Page {
             {"player-ping", "Player Ping"}, {"potion-timers", "Potion Timers"}, {"keystrokes", "Keystrokes"}, {"cps-counter", "CPS Counter"},
             {"equipped-item-indicator", "Item Durability"}, {"armor-status", "Armor Status"}, {"item-counter", "Item Counter"}, {"toggle-sprint", "Sprint label"},
             {"clock", "Clock"}, {"saturation", "Saturation"},
+            {"combo-counter", "Combo Counter"}, {"totem-pops", "Totem Pop Counter"}, {"reach-display", "Reach Display"}, {"direction-hud", "Direction HUD"}, {"server-info", "Server Info"},
             {"music-widget", "Music pill"}, {"hud-lyrics", "Music card"}};
     private boolean grid = true, snap = true;
     private String dragging, selected;
     private float grabX, grabY;
+    private String resizing;
+    private float resizeStart, resizeDist;
+
+    /** Only what really shows on your HUD: the module is switched on and it draws a HUD element. */
+    private static boolean shown(String id) {
+        var music = KrovexClientMod.musicPreferences();
+        boolean on = switch (id) {
+            case "music-widget" -> music != null && music.enabled();
+            case "hud-lyrics" -> music != null && music.enabled() && music.hudLyricsEnabled();
+            default -> KrovexClientMod.moduleStateStore().stateFor(id).enabled();
+        };
+        return on && com.krovex.client.hud.HudPreview.size(id) != null;
+    }
 
     @Override
     public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
@@ -33,8 +47,13 @@ final class HudEditorPage implements Page {
         Kx.glass(x, y, lw, h, 22);
         Kx.head("Elements", x + 18, y + 16, 15, 500, 0xFFFFFFFF);
         float ly = y + 16 + 28;
-        float rowH = Math.min(40, (h - 44 - 8) / ELEMENTS.length);
-        for (String[] e : ELEMENTS) {
+        java.util.List<String[]> live = new java.util.ArrayList<>();
+        for (String[] e : ELEMENTS) if (shown(e[0])) live.add(e);
+        float rowH = Math.min(40, (h - 44 - 8 - 34) / Math.max(1, live.size()));
+        if (live.isEmpty()) Kx.text("No HUD modules are on.", x + 18, ly + 8, 13, 500, Kx.SUB);
+        Kx.text("Only modules you have switched", x + 18, y + h - 38, 11, 500, Kx.SUB);
+        Kx.text("on are listed (see Modules).", x + 18, y + h - 22, 11, 500, Kx.SUB);
+        for (String[] e : live) {
             HudElementLayout l = profile.layoutFor(e[0]);
             String id = "hud-el-" + e[0];
             boolean over = Kx.hover(id, x + 12, ly, lw - 24, rowH);
@@ -61,9 +80,9 @@ final class HudEditorPage implements Page {
         if (Ui.smallPill("hud-reset", "Reset layout", bx, y, rw, 44))
             Kx.confirmReset("Your HUD layout goes back to default.", () -> { profile.resetAll(); store.save(); Kx.toast("Reset to default"); });
         if (MinecraftClient.getInstance().world != null) {
-            float ow = Ui.pillW("Open in game");
+            float ow = Ui.pillW("Edit on live game");
             bx -= 8 + ow;
-            if (Ui.smallPill("hud-ingame", "Open in game", bx, y, ow, 44)) MinecraftClient.getInstance().setScreen(new HudEditScreen(store, menu));
+            if (Ui.whitePill("hud-ingame", "Edit on live game", bx, y, ow, 44)) MinecraftClient.getInstance().setScreen(new HudEditScreen(store, menu));
         }
         // ---------------- stage
         float cy = y + 44 + 12, ch = y + h - cy - 26;
@@ -80,7 +99,7 @@ final class HudEditorPage implements Page {
             for (float d = sx; d < sx + sw; d += 8) Kx.rect(d, cy + ch / 2, 4, 1, 0, 0xFFF0ABFC);
         }
         int W = Math.round(sw), H = Math.round(ch);
-        for (String[] e : ELEMENTS) {
+        for (String[] e : live) {
             HudElementLayout l = profile.layoutFor(e[0]);
             if (!l.visible()) continue;
             float[] real = com.krovex.client.hud.HudPreview.size(e[0]);     // the real module, scaled to the stage
@@ -105,6 +124,17 @@ final class HudEditorPage implements Page {
                 if (wv != 0) { l.setScale(Math.clamp(l.scale() + Math.signum(wv) * .1f, .5f, 3f)); store.save(); selected = e[0]; }
             }
             boolean sel = e[0].equals(selected);
+            if (sel) {                                      // corner handle: drag to resize
+                String hid = "hud-size-" + e[0];
+                float hx = px + cw - 2, hy = py + chh - 2;
+                Kx.hover(hid, hx - 6, hy - 6, 20, 20);
+                Kx.clicked(hid, hx - 6, hy - 6, 20, 20);
+                if (Kx.dragging(hid)) {
+                    float d = Math.max(8, (float) Math.hypot(Kx.mx - px, Kx.my - py));
+                    if (resizing == null) { resizing = e[0]; resizeStart = l.scale(); resizeDist = d; }
+                    l.setScale(Math.clamp(Math.round((resizeStart + (d - resizeDist) / 220f) * 20f) / 20f, .5f, 3f));   // gentle: 100% per 220 units
+                } else if (e[0].equals(resizing)) { resizing = null; store.save(); }
+            }
             if (real != null) {
                 com.krovex.client.hud.HudPreview.draw(e[0], px, py, ps);
                 if (sel || over) Kx.outline(px - 3, py - 3, cw + 6, chh + 6, 8, sel ? 2 : 1, sel ? 0xFFFFFFFF : 0x80FFFFFF);
@@ -117,7 +147,12 @@ final class HudEditorPage implements Page {
                 Kx.text(e[1], 12, 9, 13, 700, 0xFFFFFFFF);
                 m.popMatrix();
             }
-            if (over && dragging == null) Kx.tip(e[1] + " · " + Math.round(l.scale() * 100) + "%", px, py, false);
+            if (sel) {
+                Kx.rect(px + cw - 6, py + chh - 6, 12, 12, 3, 0xFF000000);
+                Kx.rect(px + cw - 4, py + chh - 4, 8, 8, 2, 0xFFFFFFFF);
+            }
+            if (resizing != null && e[0].equals(resizing)) Kx.tip(Math.round(l.scale() * 100) + "%", px, py, false);
+            else if (over && dragging == null) Kx.tip(e[1] + " · " + Math.round(l.scale() * 100) + "%", px, py, false);
         }
         Kx.unclip();
         if (selected != null) {
@@ -125,6 +160,6 @@ final class HudEditorPage implements Page {
             if (Kx.consumeKey(333) || Kx.consumeKey(45)) { l.setScale(Math.max(.5f, l.scale() - .1f)); store.save(); }
             if (Kx.consumeKey(334) || Kx.consumeKey(61)) { l.setScale(Math.min(3f, l.scale() + .1f)); store.save(); }
         }
-        Kx.text("Drag to move. Scroll or use − / + to resize from 50% to 300%. Layouts save per profile.", sx, y + h - 18, Kx.sz(13), 500, Kx.SUB);
+        Kx.text("Drag to move. Drag the corner, scroll or use − / + to resize (50% to 300%). Layouts save per profile.", sx, y + h - 18, Kx.sz(13), 500, Kx.SUB);
     }
 }

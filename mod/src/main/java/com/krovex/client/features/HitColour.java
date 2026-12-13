@@ -16,6 +16,11 @@ public final class HitColour {
     public static final String[] NAMES = {"Theme", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Pink", "White"};
     private static final int[] RGB = {-1, 0xFF0000, 0xFF7A1A, 0xFFE03B, 0x3BFF6E, 0x3BE8FF, 0x3B6BFF, 0xFF4FC3, 0xFFFFFF};
     private static final int VANILLA = 0xB2FF0000;
+
+    /** The RGB of colour {@code i} in NAMES (index 0 = Theme has no fixed colour and gives white here). */
+    public static int rgb(int i) {
+        return i <= 0 || i >= RGB.length ? 0xFFFFFF : RGB[i];
+    }
     private static int applied = VANILLA;
     private static java.lang.reflect.Field textureField;
 

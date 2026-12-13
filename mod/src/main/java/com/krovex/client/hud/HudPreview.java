@@ -62,6 +62,11 @@ public final class HudPreview {
             case "toggle-sprint" -> HudWidgets.sprint(c, layout, true);
             case "clock" -> HudWidgets.clock(c, layout);
             case "saturation" -> HudWidgets.saturation(c, client, layout, true);
+            case "combo-counter" -> CombatWidgets.combo(c, layout, true);
+            case "totem-pops" -> CombatWidgets.pops(c, layout, true);
+            case "reach-display" -> CombatWidgets.reach(c, layout, true);
+            case "direction-hud" -> CombatWidgets.direction(c, client, layout, true);
+            case "server-info" -> CombatWidgets.server(c, client, layout, true);
             case "keystrokes" -> InputHud.full() ? InputHud.drawFull(c, client, layout, 4, 0) : InputHud.drawCompact(c, client, layout);
             case "music-widget" -> MUSIC.pill(c, client, layout, Optional.empty(), true);
             case "hud-lyrics" -> MUSIC.card(c, layout, null, MusicHud.SAMPLE, System.currentTimeMillis() % 16_000, true);

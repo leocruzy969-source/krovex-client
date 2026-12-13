@@ -157,7 +157,7 @@ final class VisualPreviews {
     // ------------------------------------------------------------------ your real player model
 
     /** A fresh render state of your own player, standing and facing the viewer; null outside a world. */
-    private static PlayerEntityRenderState playerState() {
+    static PlayerEntityRenderState playerState() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null) return null;
         try {
@@ -183,7 +183,7 @@ final class VisualPreviews {
     }
 
     /** The camera turn for the model: yaw (left/right) and pitch (looking down a little), in degrees. */
-    private static Quaternionf view(float yaw, float pitch) {
+    static Quaternionf view(float yaw, float pitch) {
         return new Quaternionf().rotateZ((float) Math.PI).rotateX((float) Math.toRadians(pitch)).rotateY((float) Math.toRadians(yaw));
     }
 
@@ -193,7 +193,7 @@ final class VisualPreviews {
     }
 
     /** Pixels per block for a model {@code blocksTall} high in the box; draws it; returns {centreX, centreY, scale} in GUI px. */
-    private static float[] model(PlayerEntityRenderState ps, float x, float y, float w, float h, float blocksTall, Quaternionf q) {
+    static float[] model(PlayerEntityRenderState ps, float x, float y, float w, float h, float blocksTall, Quaternionf q) {
         Vector2f a = gui(x, y), b = gui(x + w, y + h);
         float scale = (b.y - a.y) / blocksTall;
         Kx.c.addEntity(ps, scale, new Vector3f(0, ps.height / 2f, 0), q, null,

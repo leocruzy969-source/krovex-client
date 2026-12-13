@@ -2,7 +2,10 @@ package com.krovex.launcher.ui;
 
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
 import javax.swing.*;
+import javax.swing.border.Border;
 
 /** Custom title bar (drag, double-click maximize, min/max/close) and edge resizing for an undecorated frame. */
 final class WindowChrome {
@@ -14,13 +17,14 @@ final class WindowChrome {
     /** Same, with {@code extra} (e.g. the Accounts button) shown left of the window buttons. */
     static JComponent install(JFrame frame, JComponent extra) {
         frame.setUndecorated(true);
-        frame.getRootPane().setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Glass.c(0xFF2A1658)),
-                BorderFactory.createEmptyBorder(EDGE - 1, EDGE - 1, EDGE - 1, EDGE - 1)));
+        frame.getRootPane().setBorder(normalBorder());
         frame.getRootPane().setBackground(LauncherStyle.BASE);
+        // the colour Windows fills newly uncovered window area with before Swing paints it (was light grey)
+        frame.setBackground(new Color(LauncherStyle.BASE.getRGB() | 0xFF000000, true));
         frame.getRootPane().addPropertyChangeListener(event -> { });
         frame.setMaximizedBounds(GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds());
         installResize(frame);
+        followScreenScale(frame);
 
         JPanel bar = new JPanel(new BorderLayout());
         bar.setOpaque(false);                       // the window backdrop shows through, like the designs
@@ -33,11 +37,15 @@ final class WindowChrome {
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         buttons.setOpaque(false);
         if (extra != null) {
-            JPanel holder = new JPanel(new GridBagLayout());
+            // sized when asked, not once at start: the text width depends on the scale of the screen the window is on
+            JPanel holder = new JPanel(new GridBagLayout()) {
+                @Override public Dimension getPreferredSize() {
+                    return new Dimension(extra.getPreferredSize().width + 10, 40);
+                }
+            };
             holder.setOpaque(false);
             holder.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 10));
             holder.add(extra);
-            holder.setPreferredSize(new Dimension(extra.getPreferredSize().width + 10, 40));
             buttons.add(holder);
         }
         buttons.add(control("min", frame, () -> frame.setState(Frame.ICONIFIED)));
@@ -47,15 +55,21 @@ final class WindowChrome {
         bar.setPreferredSize(new Dimension(10, 40));
 
         MouseAdapter drag = new MouseAdapter() {
-            private Point origin;
+            private Point origin;                     // where the mouse grabbed the window, in window coordinates
+            private Point pressed;
             @Override public void mousePressed(MouseEvent event) {
-                origin = SwingUtilities.isLeftMouseButton(event) ? event.getPoint() : null;
+                pressed = SwingUtilities.isLeftMouseButton(event) ? event.getLocationOnScreen() : null;
+                origin = pressed == null ? null : new Point(pressed.x - frame.getX(), pressed.y - frame.getY());
             }
             @Override public void mouseDragged(MouseEvent event) {
-                if (origin == null) return;
-                if (maximized(frame)) return;
+                if (origin == null || (animation != null && animation.isRunning())) return;
                 Point screen = event.getLocationOnScreen();
-                frame.setLocation(screen.x - origin.x - EDGE, screen.y - origin.y - EDGE);
+                if (maximized(frame)) {
+                    // like Windows: pulling a maximized window by its title bar restores it under the mouse
+                    if (screen.distance(pressed) < 8) return;
+                    origin = restoreUnderMouse(frame, screen, origin);
+                }
+                frame.setLocation(screen.x - origin.x, screen.y - origin.y);
             }
             @Override public void mouseClicked(MouseEvent event) {
                 if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2) toggle(frame);
@@ -70,36 +84,180 @@ final class WindowChrome {
 
     private static final String MAX = "krovex.maximized";
     private static final String RESTORE_TO = "krovex.restoreBounds";
+    private static final long DURATION = 230_000_000L;
     private static Timer animation;
 
     static boolean maximized(JFrame frame) { return frame.getRootPane().getClientProperty(MAX) == Boolean.TRUE; }
 
-    /** Animated maximize / restore (the frame is undecorated, so we move the bounds ourselves). */
+    /** The thin frame line and the 6 px grab edge of a normal (not maximized) window. */
+    private static Border normalBorder() {
+        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Glass.c(0xFF2A1658)),
+                BorderFactory.createEmptyBorder(EDGE - 1, EDGE - 1, EDGE - 1, EDGE - 1));
+    }
+
+    /** The screen area the window is on, without the taskbar (the window's own screen, not always the main one). */
+    private static Rectangle workArea(JFrame frame) {
+        GraphicsConfiguration screen = frame.getGraphicsConfiguration();
+        Rectangle bounds = screen.getBounds();
+        Insets taskbar = Toolkit.getDefaultToolkit().getScreenInsets(screen);
+        return new Rectangle(bounds.x + taskbar.left, bounds.y + taskbar.top,
+                bounds.width - taskbar.left - taskbar.right, bounds.height - taskbar.top - taskbar.bottom);
+    }
+
+    /** Maximize / restore. A maximized window has no frame line or grab edge, like a real maximized window. */
     private static void toggle(JFrame frame) {
         if (animation != null && animation.isRunning()) return;
+        JRootPane root = frame.getRootPane();
         boolean wasMaximized = maximized(frame);
         Rectangle from = frame.getBounds();
         Rectangle to;
         if (wasMaximized) {
-            to = frame.getRootPane().getClientProperty(RESTORE_TO) instanceof Rectangle r ? r : new Rectangle(from.x + 80, from.y + 60, 1380, 865);
+            to = root.getClientProperty(RESTORE_TO) instanceof Rectangle r ? r : new Rectangle(from.x + 80, from.y + 60, 1380, 865);
         } else {
-            frame.getRootPane().putClientProperty(RESTORE_TO, from);
-            to = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            root.putClientProperty(RESTORE_TO, from);
+            to = workArea(frame);
         }
-        frame.getRootPane().putClientProperty(MAX, !wasMaximized);
-        frame.getRootPane().repaint();
+        root.putClientProperty(MAX, !wasMaximized);
+        morph(frame, from, to, wasMaximized ? normalBorder() : BorderFactory.createEmptyBorder());
+    }
+
+    /** Pulling a maximized window: back to its normal size, placed so the same spot of the title bar stays under the mouse. */
+    private static Point restoreUnderMouse(JFrame frame, Point mouse, Point grab) {
+        JRootPane root = frame.getRootPane();
+        Rectangle normal = root.getClientProperty(RESTORE_TO) instanceof Rectangle r ? r : new Rectangle(0, 0, 1380, 865);
+        double across = grab.x / (double) Math.max(1, frame.getWidth());
+        Point origin = new Point((int) Math.round(across * normal.width), grab.y + EDGE);
+        root.putClientProperty(MAX, false);
+        root.setBorder(normalBorder());
+        frame.setBounds(mouse.x - origin.x, mouse.y - origin.y, normal.width, normal.height);
+        frame.validate();
+        root.repaint();
+        return origin;
+    }
+
+    /**
+     * The maximize / restore animation. Laying out and painting the whole launcher at a new size every frame took about
+     * 55 ms a frame (measured 2026-12-12), so only 3 or 4 frames of the old animation ever showed and it jumped. Now the
+     * launcher is painted twice before it starts, once as it is and once laid out at the new size, and during the
+     * animation the window only grows or shrinks over those two pictures (each held where it sits on the screen) while one
+     * fades into the other: a picture copy per frame, so it runs at the screen's frame rate. At the end the real window,
+     * already laid out at the new size, takes over.
+     */
+    private static void morph(JFrame frame, Rectangle from, Rectangle to, Border targetBorder) {
+        JRootPane root = frame.getRootPane();
+        Container content = frame.getContentPane();
+        Insets now = root.getInsets(), then = targetBorder.getBorderInsets(root);
+        double scale = frame.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+        BufferedImage before, after;
+        try {
+            before = picture(content, scale);
+            content.setSize(to.width - then.left - then.right, to.height - then.top - then.bottom);
+            content.validate();
+            after = picture(content, scale);
+        } catch (RuntimeException | OutOfMemoryError failed) {
+            jump(frame, to, targetBorder);
+            return;
+        }
+        boolean growing = (long) to.width * to.height >= (long) from.width * from.height;
+        Morph view = new Morph(before, new Point(from.x + now.left, from.y + now.top),
+                after, new Point(to.x + then.left, to.y + then.top), growing, now);
+        view.window = from;
+        LayoutManager original = root.getLayout();
+        JLayeredPane layers = root.getLayeredPane();
+        root.setLayout(new LayoutManager() {
+            // like JRootPane's own layout, but the content pane keeps the new size it was given above
+            @Override public void layoutContainer(Container parent) {
+                Insets in = root.getInsets();
+                int w = root.getWidth() - in.left - in.right, h = root.getHeight() - in.top - in.bottom;
+                layers.setBounds(in.left, in.top, w, h);
+                root.getGlassPane().setBounds(in.left, in.top, w, h);
+                view.setBounds(0, 0, w, h);
+            }
+            @Override public Dimension preferredLayoutSize(Container parent) { return original.preferredLayoutSize(parent); }
+            @Override public Dimension minimumLayoutSize(Container parent) { return original.minimumLayoutSize(parent); }
+            @Override public void addLayoutComponent(String name, Component component) { }
+            @Override public void removeLayoutComponent(Component component) { }
+        });
+        layers.add(view, JLayeredPane.DRAG_LAYER);
+        root.validate();
         long started = System.nanoTime();
-        final Rectangle target = to;
-        animation = new Timer(8, event -> {
-            double t = Math.min(1.0, (System.nanoTime() - started) / 190_000_000.0);
+        animation = new FrameTimer(event -> {
+            double t = Math.min(1.0, (System.nanoTime() - started) / (double) DURATION);
+            if (t >= 1.0) {
+                ((Timer) event.getSource()).stop();
+                layers.remove(view);
+                root.setLayout(original);
+                jump(frame, to, targetBorder);
+                return;
+            }
             double e = 1 - Math.pow(1 - t, 3);
-            frame.setBounds((int) Math.round(from.x + (target.x - from.x) * e),
-                    (int) Math.round(from.y + (target.y - from.y) * e),
-                    (int) Math.round(from.width + (target.width - from.width) * e),
-                    (int) Math.round(from.height + (target.height - from.height) * e));
-            if (t >= 1.0) ((Timer) event.getSource()).stop();
+            Rectangle r = new Rectangle((int) Math.round(from.x + (to.x - from.x) * e), (int) Math.round(from.y + (to.y - from.y) * e),
+                    (int) Math.round(from.width + (to.width - from.width) * e), (int) Math.round(from.height + (to.height - from.height) * e));
+            view.window = r;
+            view.fade = (float) (t * t * (3 - 2 * t));
+            frame.setBounds(r);
+            root.validate();
+            root.paintImmediately(0, 0, root.getWidth(), root.getHeight());
         });
         animation.start();
+    }
+
+    private static void jump(JFrame frame, Rectangle to, Border border) {
+        JRootPane root = frame.getRootPane();
+        root.setBorder(border);
+        frame.setBounds(to);
+        frame.validate();                              // now, not later: no frame may show the old layout at the new size
+        root.repaint();
+    }
+
+    /** The content pane painted at screen-pixel scale (it is opaque: the window backdrop is part of it). */
+    private static BufferedImage picture(Container content, double scale) {
+        int w = Math.max(1, content.getWidth()), h = Math.max(1, content.getHeight());
+        BufferedImage image = new BufferedImage((int) Math.ceil(w * scale), (int) Math.ceil(h * scale), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        g.scale(scale, scale);
+        content.paint(g);
+        g.dispose();
+        return image;
+    }
+
+    /** What the window shows while it animates: the two pictures, each where it sits on the screen, crossfading. */
+    private static final class Morph extends JComponent {
+        private final BufferedImage before, after;
+        private final Point beforeAt, afterAt;         // screen position (in window units) of each picture's top-left
+        private final boolean growing;
+        private final Insets insets;                    // the window's frame edge during the animation
+        Rectangle window;
+        float fade;
+
+        Morph(BufferedImage before, Point beforeAt, BufferedImage after, Point afterAt, boolean growing, Insets insets) {
+            this.before = before;
+            this.beforeAt = beforeAt;
+            this.after = after;
+            this.afterAt = afterAt;
+            this.growing = growing;
+            this.insets = insets;
+            setOpaque(true);                            // Swing then skips painting the real (hidden) launcher under it
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            AffineTransform t = g.getTransform();
+            double sx = t.getScaleX(), sy = t.getScaleY(), ox = t.getTranslateX(), oy = t.getTranslateY();
+            int x = window.x + insets.left, y = window.y + insets.top;     // where this view's (0, 0) is on the screen
+            g.setTransform(new AffineTransform());
+            g.setColor(LauncherStyle.BASE);
+            g.fillRect((int) Math.floor(ox), (int) Math.floor(oy), (int) Math.ceil(getWidth() * sx) + 1, (int) Math.ceil(getHeight() * sy) + 1);
+            BufferedImage base = growing ? after : before, top = growing ? before : after;
+            Point baseAt = growing ? afterAt : beforeAt, topAt = growing ? beforeAt : afterAt;
+            g.drawImage(base, (int) Math.round(ox + (baseAt.x - x) * sx), (int) Math.round(oy + (baseAt.y - y) * sy), null);
+            float alpha = growing ? 1 - fade : fade;
+            if (alpha > .01f) {
+                g.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, alpha)));
+                g.drawImage(top, (int) Math.round(ox + (topAt.x - x) * sx), (int) Math.round(oy + (topAt.y - y) * sy), null);
+            }
+            g.dispose();
+        }
     }
 
     private static JButton control(String kind, JFrame frame, Runnable action) {
@@ -142,6 +300,32 @@ final class WindowChrome {
         return button;
     }
 
+    /**
+     * Text is measured with the scale of the screen the window is on, so a layout made on a 125% screen is a pixel too
+     * narrow for some labels on a 100% screen (and the other way round), and Swing then shortens them with "...". When
+     * the window lands on a screen with another scale, every container forgets the sizes it worked out and the window
+     * is laid out again.
+     */
+    private static void followScreenScale(JFrame frame) {
+        frame.addPropertyChangeListener("graphicsConfiguration", event -> {
+            if (!(event.getOldValue() instanceof GraphicsConfiguration before)
+                    || !(event.getNewValue() instanceof GraphicsConfiguration after)) return;
+            AffineTransform a = before.getDefaultTransform(), b = after.getDefaultTransform();
+            if (a.getScaleX() == b.getScaleX() && a.getScaleY() == b.getScaleY()) return;
+            SwingUtilities.invokeLater(() -> {
+                forgetSizes(frame);
+                frame.validate();
+                frame.repaint();
+            });
+        });
+    }
+
+    private static void forgetSizes(Component component) {
+        component.invalidate();
+        if (component instanceof Container container)
+            for (Component child : container.getComponents()) forgetSizes(child);
+    }
+
     private static void installResize(JFrame frame) {
         JRootPane root = frame.getRootPane();
         MouseAdapter resize = new MouseAdapter() {
@@ -171,6 +355,7 @@ final class WindowChrome {
                 edges = maximized(frame) ? 0 : edgesAt(event);
                 start = event.getLocationOnScreen();
                 bounds = frame.getBounds();
+                Glass.setLive(edges != 0);
             }
             @Override public void mouseDragged(MouseEvent event) {
                 if (edges == 0 || start == null) return;
@@ -186,7 +371,13 @@ final class WindowChrome {
                 if (next.height < min.height) { if ((edges & 4) != 0) next.y -= min.height - next.height; next.height = min.height; }
                 frame.setBounds(next);
             }
-            @Override public void mouseReleased(MouseEvent event) { edges = 0; }
+            @Override public void mouseReleased(MouseEvent event) {
+                if (edges != 0) {
+                    Glass.setLive(false);
+                    root.repaint();                    // once more at the final size, now kept for later frames
+                }
+                edges = 0;
+            }
         };
         root.addMouseListener(resize);
         root.addMouseMotionListener(resize);

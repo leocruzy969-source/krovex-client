@@ -19,7 +19,8 @@ final class ModuleSpecs {
 
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
     static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
-            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation");
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
+            "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
 
     /** The design's three filters (HUD / Visual / Performance) mapped onto the real modules. */
@@ -48,7 +49,12 @@ final class ModuleSpecs {
     record Pick(String label, String key, String[] options) implements Control {}
 
     private static String two(double v) { return String.format(Locale.ROOT, "%.2f", v); }
+    private static String hour(double v) {
+        int m = (int) Math.round(v * 60) % 1440;
+        return String.format(Locale.ROOT, "%02d:%02d", m / 60, m % 60);
+    }
     private static String pct(double v) { return Math.round(v * 100) + "%"; }
+    private static String secs(double v) { return (v == Math.rint(v) ? String.valueOf((int) v) : String.format(Locale.ROOT, "%.1f", v)) + " s"; }
 
     static List<Control> controls(String id) {
         List<Control> l = new ArrayList<>();
@@ -95,6 +101,44 @@ final class ModuleSpecs {
                 l.add(new Choice("Show", "style", new String[] {"Hunger bar", "HUD chip", "Both"}));
                 l.add(new Flag("Chip: also show hunger", "hunger", false));
             }
+            case "combo-counter" -> {
+                l.add(new Slider("Reset after", "reset", 1, 10, 3, .5, ModuleSpecs::secs));
+                l.add(new Flag("Count only hits on players", "players", false));
+                l.add(new Flag("Hide when there is no combo", "hidezero", true));
+            }
+            case "totem-pops" -> {
+                l.add(new Slider("Reset after", "reset", 5, 120, 30, 5, ModuleSpecs::secs));
+                l.add(new Flag("Show the other player's name", "name", true));
+                l.add(new Flag("Hide when nobody has popped", "hidezero", true));
+            }
+            case "reach-display" -> {
+                l.add(new Choice("Decimals", "decimals", new String[] {"1", "2", "3"}));
+                l.add(new Slider("Show for", "hold", 1, 10, 3, .5, ModuleSpecs::secs));
+                l.add(new Flag("Only hits on players", "players", false));
+            }
+            case "direction-hud" -> {
+                l.add(new Slider("Width", "width", 200, 700, 360, 10, v -> Math.round(v) + " px"));
+                l.add(new Flag("Show degrees", "degrees", true));
+                l.add(new Flag("Show waypoints on the strip", "waypoints", true));
+            }
+            case "server-info" -> {
+                l.add(new Flag("Server address", "address", true));
+                l.add(new Flag("Players online", "players", true));
+                l.add(new Flag("TPS estimate", "tps", true));
+                l.add(new Flag("Colour TPS by quality", "quality", true));
+            }
+            case "hit-particles" -> {
+                l.add(new Choice("Crit particles", "crit", com.krovex.client.features.HitParticles.MODES));
+                l.add(new Choice("Sharpness particles", "sharp", com.krovex.client.features.HitParticles.MODES));
+                l.add(new Pick("Own colour", "colour", com.krovex.client.features.HitParticles.COLOURS));
+                l.add(new Slider("Amount", "amount", .5, 5, 1, .5, v -> String.format(Locale.ROOT, "%.1fx", v)));
+                l.add(new Flag("Always show sharpness particles on your hits", "always", false));
+            }
+            case "block-overlay" -> {
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
+                l.add(new Slider("Opacity", "opacity", .05, .8, .3, .05, ModuleSpecs::pct));
+            }
+            case "item-physics" -> l.add(new Flag("Spin while falling", "spin", true));
             case "motion-controls" -> {
                 l.add(new Flag("Turn off camera bob", "bob", true));
                 l.add(new Flag("Turn off hurt shake", "shake", true));
@@ -194,6 +238,42 @@ final class ModuleSpecs {
                 l.add(new Flag("Hide the red numbers", "hidenums", true));
                 l.add(new Slider("Background", "bg", 0, 1, 1, .05, ModuleSpecs::pct));
             }
+            case "weather-changer" -> l.add(new Pick("Weather", "weather", com.krovex.client.features.WeatherChanger.NAMES));
+            case "projectile-trails" -> {
+                l.add(new Pick("Trail", "style", com.krovex.client.features.ProjectileTrails.NAMES));
+                l.add(new Flag("Only my projectiles", "mine", true));
+            }
+            case "custom-hotbar" -> {
+                l.add(new Slider("Background", "opacity", 0, 1, .6, .05, ModuleSpecs::pct));
+                l.add(new Flag("Theme colour on the selected slot", "accent", true));
+            }
+            case "chat-heads" -> {
+                l.add(new Flag("Show the hat layer", "hat", true));
+                l.add(new Flag("Also on server messages that name a player", "system", true));
+            }
+            case "kill-effects" -> {
+                l.add(new Pick("Effect", "effect", com.krovex.client.features.KillEffects.NAMES));
+                l.add(new Flag("Sound with the particle effects", "sound", true));
+                l.add(new Buttons(new String[] {"Test effect (closes the menu)"}, new Runnable[] {() -> {
+                    var mc = net.minecraft.client.MinecraftClient.getInstance();
+                    if (mc.world == null) return;
+                    mc.setScreen(null);
+                    com.krovex.client.features.KillEffects.test(mc);
+                }}));
+            }
+            case "glint-colour" -> {
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
+                l.add(new Slider("Brightness", "strength", .3, 2, 1, .05, ModuleSpecs::pct));
+            }
+            case "motion-blur" -> l.add(new Slider("Strength", "strength", .1, 1, .5, .05, ModuleSpecs::pct));
+            case "time-changer" -> l.add(new Slider("Time of day", "hour", 0, 24, 12, .5, ModuleSpecs::hour));
+            case "boss-titles" -> {
+                l.add(new Flag("Hide the boss bar", "hidebar", false));
+                l.add(new Slider("Boss bar size", "barsize", .5, 1.5, 1, .05, ModuleSpecs::pct));
+                l.add(new Slider("Boss bar: move down", "bary", 0, 200, 0, 2, v -> Math.round(v) + " px"));
+                l.add(new Flag("Hide titles", "hidetitle", false));
+                l.add(new Slider("Title size", "titlesize", .25, 1, .6, .05, ModuleSpecs::pct));
+            }
             case "freelook" -> {
                 l.add(new Flag("Hold the key (off = tap to toggle)", "hold", true));
                 l.add(new Flag("Invert up / down", "invert", false));
@@ -240,6 +320,22 @@ final class ModuleSpecs {
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
             case "particle-controls" -> "Switch off the particles you don't want to see. Only changes what you see.";
             case "low-fire" -> "Only the fire on your own screen. Other players still see you burning.";
+            case "weather-changer" -> "Only what you see changes. The game still plays by the real weather, so a Riptide trident only works in real rain.";
+            case "projectile-trails" -> "Pearls, arrows, tridents, wind charges, snowballs and potions. Stuck arrows leave no trail.";
+            case "custom-hotbar" -> "Items, numbers and the attack indicator stay as they are. A resource pack hotbar is hidden while this is on.";
+            case "chat-heads" -> "Works in the normal chat and the Krovex chat. New messages get a face; ones already in chat stay as they are.";
+            case "kill-effects" -> "Plays where a player you hit in the last 5 seconds dies. Only you see and hear it. Lightning always thunders. Test effect plays it four blocks in front of you.";
+            case "glint-colour" -> "Recolours the enchantment shine for you only. Resource pack glints keep their pattern and get the new colour.";
+            case "motion-blur" -> "Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
+            case "time-changer" -> "06:00 is sunrise, 12:00 noon, 18:00 sunset, 00:00 midnight. Only what you see changes: the real time keeps running and mobs act on it.";
+            case "boss-titles" -> "Titles are the big text in the middle of the screen (and the line under it). The boss bar is the bar at the top.";
+            case "totem-pops" -> "Yours on the left, theirs on the right. The other player is the last one you hit. Resets when you die or the fight goes quiet.";
+            case "combo-counter" -> "A hit counts when your target visibly takes it. Getting hit, or waiting too long, resets the combo.";
+            case "reach-display" -> "Measured from your eyes to the nearest point of the target's hitbox when you hit.";
+            case "server-info" -> "TPS is an estimate from the time updates the server already sends. 20 is perfect. Nothing is sent to the server.";
+            case "hit-particles" -> "Only changes what you see. Own colour is used when a style is set to Own colour.";
+            case "block-overlay" -> "Works together with Block Outline: that one styles the line, this one fills the block.";
+            case "item-physics" -> "Only changes how dropped items look for you.";
             case "shield-size" -> "Only your own first-person view. Blocking still works the same. Preview in game shows it live in your hand.";
             case "totem-size" -> "Two sizes: the totem in your hand, and the one that flies up when a totem saves you. Test pop plays it at your size.";
             case "hitboxes" -> "Like F3+B, always on while this module is on. Also recolours F3+B.";

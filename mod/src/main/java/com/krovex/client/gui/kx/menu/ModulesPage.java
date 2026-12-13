@@ -28,7 +28,9 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
 
     @Override public void openModule(String id) { open = ModuleRegistry.byId(id); openAt = System.nanoTime(); filter = "All"; query = ""; }
 
+    @Override public boolean modal() { return SettingsPage.share != null; }
     @Override public boolean escape() {
+        if (SettingsPage.share != null) { SettingsPage.share = null; return true; }
         if (open != null) { open = null; KxBind.cancel(); return true; }
         return false;
     }
@@ -40,6 +42,12 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         var store = KrovexClientMod.moduleStateStore();
         // ---------------- toolbar
         query = Kx.field("mod-search", query, "Search modules", x, y, 300, 44, 22, null, 40);
+        // share codes (the same window as Settings > Share): your whole setup as a code, or a friend's code pasted in
+        float shx = x + 308;
+        if (Ui.smallPill("mod-share", "Share my setup", shx, y, Ui.pillW("Share my setup"), 44)) SettingsPage.openShare("export", "My setup");
+        shx += Ui.pillW("Share my setup") + 8;
+        if (Ui.smallPill("mod-paste", "Paste a code", shx, y, Ui.pillW("Paste a code"), 44)) SettingsPage.openShare("import", null);
+        if (SettingsPage.share != null) Kx.overlay(() -> SettingsPage.drawShareWindow(menu));
         String[] filters = {"All", "HUD", "Visual", "Performance"};
         float fx = x + w;
         for (int i = filters.length - 1; i >= 0; i--) {
@@ -54,6 +62,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         List<ModuleDefinition> shown = new ArrayList<>();
         for (ModuleDefinition d : ModuleRegistry.all()) {
             if (d.id().equals("capes")) continue;                   // capes live on the Cosmetics page
+            if (d.id().equals("auto-update")) continue;             // auto-update is a switch on Settings > General
             if (!filter.equals("All") && !ModuleSpecs.category(d).equals(filter)) continue;
             if (!q.isEmpty() && !d.displayName().toLowerCase().contains(q)) continue;
             shown.add(d);

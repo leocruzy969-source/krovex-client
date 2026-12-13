@@ -1,8 +1,10 @@
 package com.krovex.launcher.ui;
 
 import java.awt.*;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,6 +48,10 @@ public final class Glass {
         int deg = THEMES.get(name);
         matrix = deg == 0 ? identity() : hueRotate(deg);
         COLOR_CACHE.clear();
+        synchronized (CACHE) {
+            CACHE.clear();
+            cachedPixels = 0;
+        }
     }
 
     /** Called after the theme or font changed (the main window rebuilds its pages). */
@@ -158,7 +164,7 @@ public final class Glass {
         });
     }
 
-    // ------------------------------------------------------------------ painters
+    // ------------------------------------------------------------------ helpers
 
     public static Graphics2D aa(Graphics g0) {
         Graphics2D g = (Graphics2D) g0.create();
@@ -168,8 +174,172 @@ public final class Glass {
         return g;
     }
 
+    // ------------------------------------------------------------------ picture cache
+    //
+    // The look is built from gradients, soft shadows and anti-aliased shapes. The launcher draws with Java's software
+    // renderer (-Dsun.java2d.d3d=false), which recomputes those pixel by pixel on every repaint: the window backdrop alone
+    // took 20 ms a frame (measured 2026-12-12), so scrolling and hover fades could not keep up. Each piece is now drawn ONCE
+    // per size, at the screen's real pixel scale, into a picture that later frames only copy. Theme changes clear it.
+    // Making a picture for a NEW size must be quick too (a window that is maximized or resized meets new sizes): shadows are
+    // built from one small picture stretched in the middle, highlights are cut with shapes instead of full-size layers.
+
+    private interface Painter { void paint(Graphics2D g, BufferedImage image); }
+
+    private static final long CACHE_LIMIT = 16_000_000L;                  // pixels kept (about 64 MB)
+    private static final LinkedHashMap<String, BufferedImage> CACHE = new LinkedHashMap<>(128, .75f, true);
+    private static long cachedPixels;
+    private static boolean live;
+
+    /**
+     * Live mode, while a window edge is being dragged: every mouse move is a new size, and drawing plus keeping a big
+     * picture for each passing size cost more than it saved and pushed the useful pictures out. In live mode big pieces
+     * are painted the quick way and not kept; when it is turned off the caller repaints once at the final size.
+     */
+    public static void setLive(boolean on) { live = on; }
+
+    /**
+     * Draws a w x h piece at (x, y), with {@code pad} extra room around it, from a cached picture. When this size is not
+     * cached yet, {@code painter} draws the piece at (0, 0) in user units into a new picture first. Returns false (nothing
+     * drawn) when a picture cannot stand in (rotated or sheared graphics, printing, very large, or a big new size in live
+     * mode): the caller paints directly.
+     */
+    private static boolean cached(Graphics2D g, String key, float x, float y, float w, float h, float pad, boolean opaque,
+                                  Painter painter) {
+        long[] at = device(g, x, y, w, h, pad);
+        if (at == null) return false;
+        long left = at[0], top = at[1];
+        int dw = (int) at[2], dh = (int) at[3];
+        if (dw <= 0 || dh <= 0) return true;
+        if ((long) dw * dh > 6_000_000L) return false;
+        String full = key + '|' + dw + 'x' + dh + '|' + Math.round(w * 4) + ',' + Math.round(h * 4) + '|' + theme;
+        BufferedImage image = kept(full);
+        if (image == null) {
+            if (live && (long) dw * dh > 250_000L) return false;
+            image = picture(full, dw, dh, w, h, pad, opaque, painter);
+        }
+        Graphics2D d = (Graphics2D) g.create();
+        d.setTransform(AffineTransform.getTranslateInstance(left, top));     // whole screen pixels: copied 1:1, never resampled
+        d.drawImage(image, 0, 0, null);
+        d.dispose();
+        return true;
+    }
+
+    /**
+     * Where the piece (x, y, w, h) plus {@code pad} lands in screen pixels: {left, top, width, height}, or null when the
+     * graphics are rotated, sheared, flipped or a printer.
+     */
+    private static long[] device(Graphics2D g, float x, float y, float w, float h, float pad) {
+        AffineTransform t = g.getTransform();
+        if ((t.getType() & ~(AffineTransform.TYPE_TRANSLATION | AffineTransform.TYPE_UNIFORM_SCALE
+                | AffineTransform.TYPE_GENERAL_SCALE)) != 0 || t.getScaleX() <= 0 || t.getScaleY() <= 0) return null;
+        GraphicsConfiguration config = g.getDeviceConfiguration();
+        if (config != null && config.getDevice().getType() == GraphicsDevice.TYPE_PRINTER) return null;
+        double sx = t.getScaleX(), sy = t.getScaleY();
+        long left = Math.round(t.getTranslateX() + (x - pad) * sx), top = Math.round(t.getTranslateY() + (y - pad) * sy);
+        long dw = Math.round(t.getTranslateX() + (x + w + pad) * sx) - left;
+        long dh = Math.round(t.getTranslateY() + (y + h + pad) * sy) - top;
+        return new long[] {left, top, dw, dh};
+    }
+
+    private static BufferedImage kept(String full) {
+        synchronized (CACHE) { return CACHE.get(full); }
+    }
+
+    /** Draws a new picture of dw x dh screen pixels for a w x h piece (plus pad) and keeps it. */
+    private static BufferedImage picture(String full, int dw, int dh, float w, float h, float pad, boolean opaque,
+                                         Painter painter) {
+        BufferedImage image = new BufferedImage(dw, dh, opaque ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB_PRE);
+        Graphics2D p = image.createGraphics();
+        quality(p);
+        p.scale(dw / (double) (w + 2 * pad), dh / (double) (h + 2 * pad));
+        p.translate(pad, pad);
+        painter.paint(p, image);
+        p.dispose();
+        synchronized (CACHE) {
+            if (CACHE.put(full, image) == null) cachedPixels += (long) dw * dh;
+            var oldest = CACHE.entrySet().iterator();
+            while (cachedPixels > CACHE_LIMIT && oldest.hasNext()) {
+                BufferedImage old = oldest.next().getValue();
+                if (old == image) continue;
+                cachedPixels -= (long) old.getWidth() * old.getHeight();
+                oldest.remove();
+            }
+        }
+        return image;
+    }
+
+    private static void quality(Graphics2D g) {
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.setRenderingHint(RenderingHints.KEY_COLOR_RENDERING, RenderingHints.VALUE_COLOR_RENDER_QUALITY);
+    }
+
+    /**
+     * Draws {@code stroke} (1 px wide) in {@code colour}, cut to {@code inside}. The cut is made on the shapes themselves,
+     * so its edge is anti-aliased like any other edge. (Graphics.clip() cuts with a hard edge, which left jagged steps where
+     * the highlights meet the rounded corners; 0.1.176 cut with a full-size layer instead, which was slow for big panels.)
+     */
+    private static void strokeInside(Graphics2D g, Shape stroke, Color colour, Shape inside) {
+        java.awt.geom.Area area = new java.awt.geom.Area(new BasicStroke(1f).createStrokedShape(stroke));
+        area.intersect(new java.awt.geom.Area(inside));
+        g.setColor(colour);
+        g.fill(area);
+    }
+
+    /** Like {@link #strokeInside} for a filled area (the gloss). */
+    private static void fillInside(Graphics2D g, Shape area, Paint paint, Shape inside) {
+        java.awt.geom.Area cut = new java.awt.geom.Area(area);
+        cut.intersect(new java.awt.geom.Area(inside));
+        g.setPaint(paint);
+        g.fill(cut);
+    }
+
+    // ------------------------------------------------------------------ painters
+
     /** The window backdrop: three soft radial colour blobs over #12072b, then the rgba(10,2,30,.35) veil. */
     public static void backdrop(Graphics2D g, int w, int h) {
+        if (cached(g, "backdrop", 0, 0, w, h, 0, true, (p, image) -> {
+            // the blobs are soft, so they are drawn at a quarter size and scaled up (much faster), then +-1/255 of noise
+            // hides the bands 8-bit colour leaves in dark gradients
+            // (smoothly to half size, then pixel-doubled: the noise hides the 2 x 2 steps and it is 3x faster)
+            int iw = image.getWidth(), ih = image.getHeight();
+            BufferedImage half = new BufferedImage(Math.max(1, iw / 2), Math.max(1, ih / 2), BufferedImage.TYPE_INT_RGB);
+            Graphics2D s = half.createGraphics();
+            s.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            s.drawImage(quarter(w, h, iw, ih), 0, 0, half.getWidth(), half.getHeight(), null);
+            s.dispose();
+            Graphics2D d = image.createGraphics();
+            d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            d.drawImage(half, 0, 0, iw, ih, null);
+            d.dispose();
+            dither(image);
+        })) return;
+        long[] at = live ? device(g, 0, 0, w, h, 0) : null;
+        if (at == null || at[2] <= 0 || at[3] <= 0) {
+            paintBackdrop(g, w, h);
+            return;
+        }
+        // live resizing: the quarter-size picture stretched straight onto the window, not kept (about 5 ms instead of 40)
+        Graphics2D d = (Graphics2D) g.create();
+        d.setTransform(AffineTransform.getTranslateInstance(at[0], at[1]));
+        d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        d.drawImage(quarter(w, h, (int) at[2], (int) at[3]), 0, 0, (int) at[2], (int) at[3], null);
+        d.dispose();
+    }
+
+    /** The backdrop of a w x h window drawn at a quarter of {@code iw} x {@code ih} screen pixels. */
+    private static BufferedImage quarter(int w, int h, int iw, int ih) {
+        BufferedImage small = new BufferedImage(Math.max(1, iw / 4), Math.max(1, ih / 4), BufferedImage.TYPE_INT_RGB);
+        Graphics2D s = small.createGraphics();
+        quality(s);
+        s.scale(small.getWidth() / (double) w, small.getHeight() / (double) h);
+        paintBackdrop(s, w, h);
+        s.dispose();
+        return small;
+    }
+
+    private static void paintBackdrop(Graphics2D g, int w, int h) {
         g.setColor(mono ? new Color(0xFF07070A, true) : c(BG));
         g.fillRect(0, 0, w, h);
         blob(g, w * .18f, h * .12f, 900, 600, 0xFF7C3AED, w, h);
@@ -177,6 +347,36 @@ public final class Glass {
         blob(g, w * .60f, h * 1.0f, 900, 700, 0xFF4338CA, w, h);
         g.setColor(c(0x590A021E));
         g.fillRect(0, 0, w, h);
+    }
+
+    /** -1, 0 or +1 per pixel, the same pattern every time. */
+    private static final byte[] NOISE = new byte[1 << 16];
+    static {
+        int seed = 0x2545F491;
+        for (int i = 0; i < NOISE.length; i++) {
+            seed ^= seed << 13;
+            seed ^= seed >>> 17;
+            seed ^= seed << 5;
+            NOISE[i] = (byte) ((seed & 1) - (seed >>> 1 & 1));
+        }
+    }
+
+    /** Adds -1, 0 or +1 to every pixel's brightness, which breaks up colour banding. */
+    private static void dither(BufferedImage image) {
+        if (!(image.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt buffer)) return;
+        int[] data = buffer.getData();
+        for (int i = 0; i < data.length; i++) {
+            int n = NOISE[i & 0xFFFF];
+            if (n == 0) continue;
+            int p = data[i];
+            int r = (p >> 16 & 255) + n, gr = (p >> 8 & 255) + n, b = (p & 255) + n;
+            if (((r | gr | b) & ~255) != 0) {
+                r = Math.max(0, Math.min(255, r));
+                gr = Math.max(0, Math.min(255, gr));
+                b = Math.max(0, Math.min(255, b));
+            }
+            data[i] = p & 0xFF000000 | r << 16 | gr << 8 | b;
+        }
     }
 
     private static void blob(Graphics2D g, float cx, float cy, float rw, float rh, int argb, int w, int h) {
@@ -190,8 +390,72 @@ public final class Glass {
         b.dispose();
     }
 
-    /** A soft drop shadow under a rounded rectangle (layers of translucent shapes). */
+    /** A soft drop shadow under a rounded rectangle: a real (blurred) shadow, drawn once per size. */
     public static void shadow(Graphics2D g, float x, float y, float w, float h, float r, float dy, float blur, int argb) {
+        // animated glows change their strength every frame: 32 steps are plenty and keep the cache small
+        int a = argb >>> 24;
+        if (a == 0) return;
+        argb = Math.max(8, Math.min(255, Math.round(a / 8f) * 8)) << 24 | argb & 0xFFFFFF;
+        int colour = argb;
+        float pad = blur + Math.abs(dy) + 2;
+        String key = "shadow|" + Math.round(r * 4) + '|' + Math.round(dy * 4) + '|' + Math.round(blur * 4) + '|'
+                + Integer.toHexString(argb);
+        if (stretched(g, key, x, y, w, h, r, dy, blur, pad, colour)) return;
+        if (!cached(g, key, x, y, w, h, pad, false, (p, image) -> softShadow(p, image, w, h, r, dy, blur, colour))) {
+            layeredShadow(g, x, y, w, h, r, dy, blur, colour);
+        }
+    }
+
+    /**
+     * Big shadows: away from the rounded corners every row (and every column) of a blurred rectangle's shadow is the same.
+     * So one small shadow is drawn (a square just big enough for the corners) and its middle row and column are stretched
+     * to the real size. Costs the same for a window-sized panel as for a button, at any new size.
+     */
+    private static boolean stretched(Graphics2D g, String key, float x, float y, float w, float h, float r, float dy,
+                                     float blur, float pad, int colour) {
+        float corner = r + blur * .16f + blur / 2f + 4;       // corner curve + grow + blur reach, with room to spare
+        float side = 2 * corner + 8;                          // template shape: corners plus a short straight middle
+        if (w < side + 4 || h < side + 4) return false;
+        long[] at = device(g, x, y, w, h, pad), small = device(g, 0, 0, side, side, pad);
+        if (at == null || small == null || at[2] <= 0 || at[3] <= 0) return at != null;
+        int tw = (int) small[2], th = (int) small[3];
+        String full = key + "|tpl|" + tw + 'x' + th + '|' + Math.round(side * 4) + '|' + theme;
+        BufferedImage tpl = kept(full);
+        if (tpl == null) tpl = picture(full, tw, th, side, side, pad, false, (p, image) -> softShadow(p, image, side, side, r, dy, blur, colour));
+        double sx = tw / (double) (side + 2 * pad), sy = th / (double) (side + 2 * pad);
+        int mx = (int) Math.round((pad + side / 2) * sx);
+        int my = (int) Math.round((pad + dy + blur / 4 + side / 2) * sy);
+        int dw = (int) at[2], dh = (int) at[3];
+        if (mx <= 0 || my <= 0 || mx >= tw - 1 || my >= th - 1 || dw < tw || dh < th) return false;
+        int[] dx = {0, mx, dw - (tw - mx - 1), dw}, sxs = {0, mx, mx + 1, tw};
+        int[] dyy = {0, my, dh - (th - my - 1), dh}, sys = {0, my, my + 1, th};
+        Graphics2D d = (Graphics2D) g.create();
+        d.setTransform(AffineTransform.getTranslateInstance(at[0], at[1]));
+        d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                if (dx[i + 1] > dx[i] && dyy[j + 1] > dyy[j]) {
+                    d.drawImage(tpl, dx[i], dyy[j], dx[i + 1], dyy[j + 1], sxs[i], sys[j], sxs[i + 1], sys[j + 1], null);
+                }
+            }
+        }
+        d.dispose();
+        return true;
+    }
+
+    /**
+     * True when the area being painted reaches outside the box (x, y, w, h), so a glow around the box can be seen. A
+     * button that paints its own glow inside its own bounds has no room for it: the glow then only tints the four corner
+     * gaps, which showed as light square corners, so it is left out.
+     */
+    public static boolean roomAround(Graphics2D g, float x, float y, float w, float h) {
+        Rectangle clip = g.getClipBounds();
+        return clip == null || clip.x < x - 1 || clip.y < y - 1 || clip.x + clip.width > x + w + 1
+                || clip.y + clip.height > y + h + 1;
+    }
+
+    /** The old shadow (8 stacked translucent shapes): only used where a cached picture cannot be drawn. */
+    private static void layeredShadow(Graphics2D g, float x, float y, float w, float h, float r, float dy, float blur, int argb) {
         int layers = 8;
         int a = argb >>> 24;
         for (int i = layers; i >= 1; i--) {
@@ -202,9 +466,71 @@ public final class Glass {
         }
     }
 
+    /**
+     * Same strength and reach as {@link #layeredShadow} (the darkest part is what its 8 layers add up to, it ends about
+     * blur/2 outside the shape, moved down by dy + blur/4), but as one smooth Gaussian-like fade instead of 8 steps.
+     */
+    private static void softShadow(Graphics2D p, BufferedImage image, float w, float h, float r, float dy, float blur, int argb) {
+        int a = argb >>> 24;
+        double keep = 1;
+        for (int i = 1; i <= 8; i++) keep *= 1 - Math.max(1, Math.round(a * .22f / 8 * i)) / 255.0;
+        double peak = 1 - keep;
+        int iw = image.getWidth(), ih = image.getHeight();
+        BufferedImage mask = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D m = mask.createGraphics();
+        quality(m);
+        m.setTransform(p.getTransform());
+        float grow = blur * .16f;
+        m.setColor(Color.WHITE);
+        m.fill(new RoundRectangle2D.Float(-grow, dy + blur / 4 - grow, w + 2 * grow, h + 2 * grow, (r + grow) * 2, (r + grow) * 2));
+        m.dispose();
+        int[] alpha = new int[iw * ih];
+        int[] pixels = mask.getRaster().getPixels(0, 0, iw, ih, (int[]) null);
+        for (int i = 0; i < alpha.length; i++) alpha[i] = pixels[i * 4 + 3];
+        double sigma = Math.max(.5, blur / 6.0 * p.getTransform().getScaleX());
+        int radius = (int) Math.max(1, Math.round((Math.sqrt(4 * sigma * sigma + 1) - 1) / 2));
+        int[] tmp = new int[alpha.length];
+        for (int pass = 0; pass < 3; pass++) {
+            boxBlur(alpha, tmp, iw, ih, radius, true);
+            boxBlur(tmp, alpha, iw, ih, radius, false);
+        }
+        int rgb = themed(argb) & 0xFFFFFF, cr = rgb >> 16 & 255, cg = rgb >> 8 & 255, cb = rgb & 255;
+        int[] out = new int[alpha.length];
+        for (int i = 0; i < out.length; i++) {
+            int al = (int) Math.round(alpha[i] * peak);
+            if (al <= 0) continue;
+            out[i] = al << 24 | (cr * al / 255) << 16 | (cg * al / 255) << 8 | cb * al / 255;
+        }
+        image.getRaster().setDataElements(0, 0, iw, ih, out);
+    }
+
+    /** One pass of a box blur along rows (horizontal) or columns, values outside the picture count as 0. */
+    private static void boxBlur(int[] in, int[] out, int w, int h, int r, boolean horizontal) {
+        int size = 2 * r + 1;
+        int lines = horizontal ? h : w, length = horizontal ? w : h;
+        for (int line = 0; line < lines; line++) {
+            int base = horizontal ? line * w : line, step = horizontal ? 1 : w;
+            int sum = 0;
+            for (int i = 0; i <= r && i < length; i++) sum += in[base + i * step];
+            for (int i = 0; i < length; i++) {
+                out[base + i * step] = sum / size;
+                int add = i + r + 1, drop = i - r;
+                if (add < length) sum += in[base + add * step];
+                if (drop >= 0) sum -= in[base + drop * step];
+            }
+        }
+    }
+
     /** The .glass panel: diagonal light gradient, 1px light border, inset top light, drop shadow. {@code tint} 0 = default. */
     public static void glass(Graphics2D g, float x, float y, float w, float h, float r, boolean dark, boolean shadow) {
         if (shadow) shadow(g, x, y, w, h, r, 12, 30, 0x730A021E);
+        if (!cached(g, "glass|" + dark + '|' + Math.round(r * 4), x, y, w, h, 1, false,
+                (p, image) -> glassFace(p, 0, 0, w, h, r, dark))) {
+            glassFace(g, x, y, w, h, r, dark);
+        }
+    }
+
+    private static void glassFace(Graphics2D g, float x, float y, float w, float h, float r, boolean dark) {
         RoundRectangle2D shape = new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2);
         if (dark) {
             g.setPaint(new GradientPaint(x, y, c(0x9928125A), x + w * .35f, y + h, c(0xB3160934)));
@@ -217,34 +543,44 @@ public final class Glass {
         g.setStroke(new BasicStroke(1f));
         g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
         // inset 0 1px 0 rgba(255,255,255,.45): a light line just inside the top edge
-        Shape old = g.getClip();
-        g.clip(shape);
-        g.setColor(c(0x59FFFFFF));
-        g.draw(new RoundRectangle2D.Float(x + .5f, y + 1.5f, w - 1, h - 2, r * 2 - 1, r * 2 - 1));
-        g.setClip(old);
+        Shape light = new RoundRectangle2D.Float(x + .5f, y + 1.5f, w - 1, h - 2, r * 2 - 1, r * 2 - 1);
+        strokeInside(g, light, c(0x59FFFFFF), shape);
     }
 
     /** The .gloss highlight: the top 48% fades from white .22 to clear, inside the rounded shape. */
     public static void gloss(Graphics2D g, float x, float y, float w, float h, float r) {
-        Shape old = g.getClip();
-        g.clip(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
-        g.setPaint(new GradientPaint(x, y, new Color(255, 255, 255, 56), x, y + h * .48f, new Color(255, 255, 255, 0)));
-        g.fillRect((int) x, (int) y, (int) Math.ceil(w), (int) Math.ceil(h * .48f) + 1);
-        g.setClip(old);
+        if (!cached(g, "gloss|" + Math.round(r * 4), x, y, w, h, 1, false, (p, image) -> glossFace(p, 0, 0, w, h, r))) {
+            glossFace(g, x, y, w, h, r);
+        }
+    }
+
+    private static void glossFace(Graphics2D g, float x, float y, float w, float h, float r) {
+        Shape shape = new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2);
+        Paint paint = new GradientPaint(x, y, new Color(255, 255, 255, 56), x, y + h * .48f, new Color(255, 255, 255, 0));
+        Rectangle area = new Rectangle((int) x, (int) y, (int) Math.ceil(w), (int) Math.ceil(h * .48f) + 1);
+        fillInside(g, area, paint, shape);
     }
 
     /** The .pri button face: 145deg #a78bfa -> #7c3aed, light border, glow, gloss. */
     public static void primary(Graphics2D g, float x, float y, float w, float h, float r, float hover, boolean enabled) {
-        if (enabled) shadow(g, x, y, w, h, r, 6, 22, 0x8C7C3AED);
-        g.setPaint(new GradientPaint(x, y, c(0xFFA78BFA), x + w * .55f, y + h, c(0xFF7C3AED)));
-        g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
-        gloss(g, x, y, w, h, r);
-        g.setColor(c(0x66FFFFFF));
-        g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
-        if (hover > 0) {
+        if (enabled && roomAround(g, x, y, w, h)) shadow(g, x, y, w, h, r, 6, 22, 0x8C7C3AED);
+        if (!cached(g, "primary|" + enabled + '|' + Math.round(r * 4), x, y, w, h, 1, false,
+                (p, image) -> primaryFace(p, 0, 0, w, h, r, enabled))) {
+            primaryFace(g, x, y, w, h, r, enabled);
+        }
+        if (hover > 0 && enabled) {
             g.setColor(new Color(255, 255, 255, Math.round(38 * hover)));
             g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
         }
+    }
+
+    private static void primaryFace(Graphics2D g, float x, float y, float w, float h, float r, boolean enabled) {
+        g.setPaint(new GradientPaint(x, y, c(0xFFA78BFA), x + w * .55f, y + h, c(0xFF7C3AED)));
+        g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
+        glossFace(g, x, y, w, h, r);
+        g.setColor(c(0x66FFFFFF));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
         if (!enabled) {
             g.setColor(c(0x8C12072B));
             g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
@@ -253,15 +589,19 @@ public final class Glass {
 
     /** A selected item (nav entry, tab, settings section): the design's .navi.on / .tab.on face. */
     public static void selected(Graphics2D g, float x, float y, float w, float h, float r) {
+        if (!cached(g, "selected|" + Math.round(r * 4), x, y, w, h, 1, false, (p, image) -> selectedFace(p, 0, 0, w, h, r))) {
+            selectedFace(g, x, y, w, h, r);
+        }
+    }
+
+    private static void selectedFace(Graphics2D g, float x, float y, float w, float h, float r) {
         g.setPaint(new GradientPaint(x, y, c(0x66A78BFA), x + w * .35f, y + h, c(0x407C3AED)));
-        g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
+        Shape shape = new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2);
+        g.fill(shape);
         g.setColor(c(0x4DFFFFFF));
+        g.setStroke(new BasicStroke(1f));
         g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
-        Shape old = g.getClip();
-        g.clip(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
-        g.setColor(c(0x59FFFFFF));
-        g.drawLine((int) (x + r), (int) y + 1, (int) (x + w - r), (int) y + 1);
-        g.setClip(old);
+        strokeInside(g, new java.awt.geom.Line2D.Float(x + r, y + 1.5f, x + w - r, y + 1.5f), c(0x59FFFFFF), shape);
     }
 
     /** A chip (.chip): dark rounded label background with a light border. */

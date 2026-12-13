@@ -122,7 +122,7 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
             float bx = x + (i % 2) * (cw + gap), by = y + (i / 2) * (rowH + gap);
             if (it[0].equals("krovex")) {
                 if (KxHost.btn("opt-krovex", "Krovex Menu", bx, by, cw, rowH, false, true)) KxHost.later(() -> client.setScreen(new KxMenuScreen(this)));
-                Kx.chip("R-SHIFT", bx + cw / 2 + Kx.textW("Krovex Menu", 14, 700) / 2 + 10, by + rowH / 2 - 11);
+                Kx.chip(com.krovex.client.gui.kx.KxBind.menuChip(), bx + cw / 2 + Kx.textW("Krovex Menu", 14, 700) / 2 + 10, by + rowH / 2 - 11);
                 continue;
             }
             ClickableWidget b = KxHost.find(ws, it[0]);

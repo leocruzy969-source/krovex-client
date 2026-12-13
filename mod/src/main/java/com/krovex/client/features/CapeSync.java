@@ -7,6 +7,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,127 +19,395 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Talks to the Krovex cape server (cape-server/ in the repo, a Cloudflare Worker):
- * - signs in once per game start with Mojang's server-join check (the game's access token goes only to Mojang, the
- *   cape server gets a random one-time id and asks Mojang who joined with it), keeps the returned token in memory only;
- * - sends your cape choice when it changes, and removes it when Krovex Capes or "Share and see capes" is switched off;
- * - asks which capes the players around you wear, in batches of up to 100 ids, each answer kept for 5 minutes.
- * Offline accounts can't pass the Mojang check, so they never share or see capes. All requests run off the game thread.
+ * - signs in once per game start, keeps the returned token in memory only. Microsoft accounts use Mojang's server-join
+ *   check (the game's access token goes only to Mojang, the cape server gets a random one-time id and asks Mojang who
+ *   joined with it). Offline accounts use /auth/offline: the Java offline UUID of the name plus a random secret kept in
+ *   [user.home]/.krovex/offline-key.txt (first use claims the name, see {@link #account()});
+ * - sends what you wear (cape, wings, hat, pet, trail) when it changes, and removes it when sharing is switched off;
+ * - asks what the players around you wear, in batches of up to 100 ids, each answer kept for 5 minutes;
+ * - emotes: {@link #sendEmote} tells the server, {@link #emoteOf} says what a nearby Krovex player is doing (asked at
+ *   most every 4 s, only while a player known to wear something Krovex is within 48 blocks).
+ * All requests run off the game thread; failures are quiet and retried later.
  */
 public final class CapeSync {
     private CapeSync() {}
 
     static final String BASE = "https://krovex-capes.krovex-capes.workers.dev";
     private static final long KEEP_NS = 5 * 60_000_000_000L, RETRY_NS = 10 * 60_000_000_000L;
+    private static final long SIGN_RETRY_NS = 60_000_000_000L;
+    private static final long EMOTE_POLL_NS = 4_000_000_000L, EMOTE_KEEP_NS = 8_000_000_000L, EMOTE_SERVER_NS = 6_000_000_000L;
+    private static final double EMOTE_RANGE_SQ = 48.0 * 48.0;
 
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
-    private static final Map<UUID, Object[]> CACHE = new ConcurrentHashMap<>();   // uuid -> {cape (Integer), fetchedAt (Long), wings (Integer), hat (Integer)}
+    // uuid -> {cape (Integer), fetchedAt (Long), wings (Integer), hat (Integer), pet (Integer), trail (Integer)}
+    private static final Map<UUID, Object[]> CACHE = new ConcurrentHashMap<>();
+    private static final Map<UUID, Emote> EMOTES = new ConcurrentHashMap<>();
 
     private static volatile String token;
     private static volatile boolean busy;
     private static volatile long failedAt;
     private static volatile String sent = "";               // what the server has for you ("" = unknown, "-" = none)
     private static long lastLookup;
+    private static String lastWant = "";
+    private static long wantSince;
 
-    /** True when you wear anything Krovex (cape, wings or hat). */
-    static boolean wearsAnything() { return Features.on("capes") || Outfits.myWings() > 0 || Outfits.myHat() > 0; }
+    // ------------------------------------------------------------------------------------------------ account state
+
+    /** How this game is signed in to the Krovex server. Read from any thread. */
+    public enum Account {
+        /** Not tried yet (nothing needed the server so far). */
+        UNKNOWN,
+        /** Microsoft account, checked through Mojang. */
+        MOJANG,
+        /** Offline account, signed in with this PC's key. Other players see it flagged as offline. */
+        OFFLINE,
+        /** Offline account whose name was claimed by another PC first: nothing is shared, cosmetics stay local. */
+        OFFLINE_NAME_TAKEN,
+        /** Offline account with a name the server does not take (not 1-16 of A-Z a-z 0-9 _): cosmetics stay local. */
+        OFFLINE_UNSUPPORTED,
+        /** The last sign-in failed (server or Mojang not reachable, session not valid). Tried again after a minute. */
+        UNREACHABLE
+    }
+
+    private static volatile Account account = Account.UNKNOWN;
+    private static volatile long signFailedAt;
+
+    public static Account account() { return account; }
+
+    /** True when this game runs an offline (non-Microsoft) account, whether or not the sign-in worked. */
+    public static boolean offlineAccount() {
+        Account a = account;
+        return a == Account.OFFLINE || a == Account.OFFLINE_NAME_TAKEN || a == Account.OFFLINE_UNSUPPORTED;
+    }
+
+    /** True when sharing cannot work for this account at all (pages should say "cosmetics stay on this PC only"). */
+    public static boolean localOnly() {
+        Account a = account;
+        return a == Account.OFFLINE_NAME_TAKEN || a == Account.OFFLINE_UNSUPPORTED;
+    }
+
+    /** One plain line for the Cosmetics / Friends pages about the account ("" = nothing to say). */
+    public static String accountNote() {
+        return switch (account) {
+            case OFFLINE -> "Offline account: other Krovex players see you marked as an offline player.";
+            case OFFLINE_NAME_TAKEN -> "Another player already uses this offline name on Krovex, so your cosmetics stay on this PC only.";
+            case OFFLINE_UNSUPPORTED -> "This offline name can't be used on Krovex (letters, numbers and _ only), so your cosmetics stay on this PC only.";
+            case UNREACHABLE -> "The Krovex server could not be reached. Trying again soon.";
+            default -> "";
+        };
+    }
+
+    // ------------------------------------------------------------------------------------------------ outfits
+
+    /** True when you wear anything Krovex (cape, wings, hat, pet or trail). */
+    static boolean wearsAnything() {
+        return Features.on("capes") || Outfits.myWings() > 0 || Outfits.myHat() > 0 || Outfits.myPet() > 0 || Outfits.myTrail() > 0;
+    }
 
     /** Sharing / seeing is on and you use Krovex cosmetics at all (nobody's ids are looked up otherwise). */
     private static boolean enabled() { return wearsAnything() && Features.flag("capes", "online", true); }
 
-    /** The Krovex cape style another player wears (-1 = none or not known yet). */
-    public static int styleOf(UUID id) {
-        if (!enabled()) return -1;
+    /** Sharing is switched on (flag "online" on the capes module); emotes only need this, not a worn cosmetic. */
+    private static boolean sharing() { return Features.flag("capes", "online", true); }
+
+    private static int cached(UUID id, int slot, int none) {
+        if (!enabled()) return none;
         Object[] e = CACHE.get(id);
-        return e == null ? -1 : (Integer) e[0];
+        return e == null ? none : (Integer) e[slot];
     }
+
+    /** The Krovex cape style another player wears: index into Capes.KEYS, Capes.CUSTOM_FLAG | rgb, or -1 = none / not known yet. */
+    public static int styleOf(UUID id) { return cached(id, 0, -1); }
 
     /** Wings another player wears (index into Outfits.WING_KEYS, 0 = none). */
-    public static int wingsOf(UUID id) {
-        if (!enabled()) return 0;
-        Object[] e = CACHE.get(id);
-        return e == null ? 0 : (Integer) e[2];
-    }
+    public static int wingsOf(UUID id) { return cached(id, 2, 0); }
 
     /** Hat another player wears (index into Outfits.HAT_KEYS, 0 = none). */
-    public static int hatOf(UUID id) {
-        if (!enabled()) return 0;
-        Object[] e = CACHE.get(id);
-        return e == null ? 0 : (Integer) e[3];
-    }
+    public static int hatOf(UUID id) { return cached(id, 3, 0); }
+
+    /** Shoulder pet another player wears (index into Outfits.PET_KEYS, 0 = none). */
+    public static int petOf(UUID id) { return cached(id, 4, 0); }
+
+    /** Trail another player wears (index into Outfits.TRAIL_KEYS, 0 = none). */
+    public static int trailOf(UUID id) { return cached(id, 5, 0); }
+
+    private static final String[] SLOTS = {"cape", "wings", "hat", "pet", "trail"};
 
     /** What you wear, as the server stores it ("-" = nothing shared). */
     private static String outfit() {
         if (!enabled()) return "-";
-        String cape = Features.on("capes") ? Capes.KEYS[Capes.myStyle()] : "";
+        String cape = Features.on("capes") ? Capes.wireName() : "";     // the custom cape goes as "custom-rrggbb"
         String w = Outfits.WING_KEYS[Outfits.myWings()], h = Outfits.HAT_KEYS[Outfits.myHat()];
-        return cape + "|" + (w == null ? "" : w) + "|" + (h == null ? "" : h);
+        int pet = Outfits.myPet(), trail = Outfits.myTrail();
+        return cape + "|" + (w == null ? "" : w) + "|" + (h == null ? "" : h)
+                + "|" + (pet > 0 ? Outfits.PET_KEYS[pet] : "") + "|" + (trail > 0 ? Outfits.TRAIL_KEYS[trail] : "");
     }
 
     private static String outfitJson(String want) {
         String[] p = want.split("\\|", -1);
         StringBuilder sb = new StringBuilder("{");
-        String[] keys = {"cape", "wings", "hat"};
         boolean first = true;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < SLOTS.length && i < p.length; i++) {
             if (p[i].isEmpty()) continue;
-            sb.append(first ? "" : ",").append('"').append(keys[i]).append("\":\"").append(p[i]).append('"');
+            sb.append(first ? "" : ",").append('"').append(SLOTS[i]).append("\":\"").append(p[i]).append('"');
             first = false;
         }
         return sb.append('}').toString();
     }
 
+    // ------------------------------------------------------------------------------------------------ emotes
+
     /**
-     * The cape server token, signing in first if needed (Mojang join check). Blocking: call off the game thread.
-     * Null for offline accounts or when the server can't be reached.
+     * An emote somebody is doing. key = entry of Outfits.EMOTE_KEYS, index = its index there.
+     * startNanos = when it started (System.nanoTime clock, estimated from the server's age for other players).
+     * seenNanos = when THIS game first learned about it (for other players up to ~4 s after the start: play the
+     * animation from seenNanos if it should be shown in full, from startNanos if it should be in sync).
+     */
+    public record Emote(String key, int index, long startNanos, long seenNanos) {}
+
+    private static volatile long lastEmoteSent, lastEmotePoll, emoteFailedAt;
+    private static volatile boolean emoteBusy;
+
+    /**
+     * Starts an emote for you (key from Outfits.EMOTE_KEYS) or stops it (null, "" or "none"). Call on the game thread.
+     * Your own emote is visible through {@link #emoteOf} at once; the server is told off-thread when sharing is on
+     * (at most about once a second, extra calls only change the local state). Returns false for an unknown key.
+     */
+    public static boolean sendEmote(String key) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        UUID me = mc.player != null ? mc.player.getUuid() : null;
+        boolean stop = key == null || key.isEmpty() || "none".equals(key);
+        int index = stop ? -1 : Outfits.emoteIndex(key);
+        if (!stop && index < 0) return false;
+        long now = System.nanoTime();
+        boolean had = me != null && EMOTES.containsKey(me);
+        if (me != null) {
+            if (stop) EMOTES.remove(me);
+            else EMOTES.put(me, new Emote(key, index, now, now));
+        }
+        if (!sharing() || localOnly()) return true;
+        if (stop && !had) return true;                                   // nothing to stop on the server
+        if (!stop && now - lastEmoteSent < 1_100_000_000L) return true;  // the server takes one a second
+        if (!stop) lastEmoteSent = now;
+        String json = "{\"emote\":\"" + (stop ? "none" : key) + "\"}";
+        Thread.ofVirtual().start(() -> {
+            try { call("POST", "/emote", json); } catch (Exception ignored) { }
+        });
+        return true;
+    }
+
+    /** The emote this player is doing right now (yourself included), or null. Cheap: safe to call every frame. */
+    public static Emote emoteOf(UUID id) {
+        if (id == null) return null;
+        Emote e = EMOTES.get(id);
+        if (e == null) return null;
+        if (System.nanoTime() - e.seenNanos() > EMOTE_KEEP_NS) { EMOTES.remove(id, e); return null; }
+        return e;
+    }
+
+    /** Asks which nearby Krovex players are doing an emote (game thread, called from tick). */
+    private static void pollEmotes(MinecraftClient mc, long now) {
+        if (emoteBusy || !enabled() || now - lastEmotePoll < EMOTE_POLL_NS) return;
+        if (emoteFailedAt != 0 && now - emoteFailedAt < 60_000_000_000L) return;
+        lastEmotePoll = now;
+        List<UUID> ask = new ArrayList<>();
+        for (var p : mc.world.getPlayers()) {
+            if (p == mc.player || p.squaredDistanceTo(mc.player) > EMOTE_RANGE_SQ) continue;
+            Object[] e = CACHE.get(p.getUuid());
+            if (e == null) continue;
+            boolean krovex = (Integer) e[0] >= 0 || (Integer) e[2] > 0 || (Integer) e[3] > 0 || (Integer) e[4] > 0 || (Integer) e[5] > 0;
+            if (krovex) ask.add(p.getUuid());
+            if (ask.size() >= 100) break;
+        }
+        if (ask.isEmpty()) return;
+        emoteBusy = true;
+        Thread.ofVirtual().start(() -> {
+            try {
+                HttpResponse<String> r = HTTP.send(request("/emotes").POST(HttpRequest.BodyPublishers.ofString(uuidsJson(ask))).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() != 200) { emoteFailedAt = System.nanoTime(); return; }
+                emoteFailedAt = 0;
+                Map<String, Object> got = Json.parseObject(r.body());
+                long t = System.nanoTime();
+                for (UUID id : ask) {
+                    Emote old = EMOTES.get(id);
+                    Object v = got.get(id.toString().replace("-", ""));
+                    int index = v instanceof Map<?, ?> o ? Outfits.emoteIndex(o.get("emote")) : -1;
+                    if (index < 0) {
+                        // stopped (or never started): forget it unless the server would have dropped it by age anyway
+                        if (old != null && t - old.startNanos() < EMOTE_SERVER_NS) EMOTES.remove(id, old);
+                        continue;
+                    }
+                    Object age = ((Map<?, ?>) v).get("age_ms");
+                    long ageMs = age instanceof Number n ? Math.clamp(n.longValue(), 0L, 60_000L) : 0L;
+                    long start = t - ageMs * 1_000_000L;
+                    String key = Outfits.EMOTE_KEYS[index];
+                    // the same emote seen again (start within 1.5 s of what we have) keeps its first times
+                    if (old != null && old.key().equals(key) && Math.abs(old.startNanos() - start) < 1_500_000_000L) continue;
+                    EMOTES.put(id, new Emote(key, index, start, t));
+                }
+            } catch (Exception e) {
+                emoteFailedAt = System.nanoTime();
+            } finally { emoteBusy = false; }
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------ sign-in
+
+    /**
+     * The cape server token, signing in first if needed. Blocking: call off the game thread.
+     * Null when the sign-in did not work; {@link #account()} says why.
      */
     static String token() {
-        if (token != null) return token;
-        MinecraftClient mc = MinecraftClient.getInstance();
-        try {
-            token = signIn(mc.getApiServices().sessionService(), mc.getSession().getUuidOrNull(), mc.getSession().getUsername(), mc.getSession().getAccessToken());
-        } catch (Exception e) { token = null; }
-        return token;
+        String t = token;
+        return t != null ? t : signIn();
     }
 
     static void dropToken() { token = null; }
 
+    /** The UUID Java gives an offline player of this name (MD5 name-based, version 3). */
+    static UUID offlineUuid(String name) {
+        return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static synchronized String signIn() {
+        if (token != null) return token;
+        if (localOnly()) return null;
+        long now = System.nanoTime();
+        if (signFailedAt != 0 && now - signFailedAt < SIGN_RETRY_NS) return null;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        try {
+            var session = mc.getSession();
+            UUID me = session.getUuidOrNull();
+            String name = session.getUsername();
+            String accessToken = session.getAccessToken();
+            boolean offline = me == null || me.version() != 4 || accessToken == null || accessToken.length() < 20
+                    || (name != null && me.equals(offlineUuid(name)));
+            String t = offline ? signInOffline(name) : signInMojang(mc.getApiServices().sessionService(), me, name, accessToken);
+            if (t != null) {
+                account = offline ? Account.OFFLINE : Account.MOJANG;
+                signFailedAt = 0;
+                token = t;
+                return t;
+            }
+            if (!localOnly()) { account = Account.UNREACHABLE; signFailedAt = System.nanoTime(); }
+        } catch (Exception e) {
+            account = Account.UNREACHABLE;
+            signFailedAt = System.nanoTime();
+        }
+        return null;
+    }
+
+    /** Mojang server-join handshake; returns the cape server token or null (Mojang down, session not valid...). */
+    private static String signInMojang(com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String name, String accessToken) throws Exception {
+        HttpResponse<String> start = HTTP.send(request("/auth/start").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        if (start.statusCode() != 200) return null;
+        Object serverId = Json.parseObject(start.body()).get("serverId");
+        if (!(serverId instanceof String sid)) return null;
+        sessions.joinServer(me, accessToken, sid);
+        HttpResponse<String> fin = HTTP.send(request("/auth/finish").POST(HttpRequest.BodyPublishers.ofString(
+                "{\"name\":" + Json.write(name, false) + ",\"serverId\":\"" + sid + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+        if (fin.statusCode() != 200) return null;
+        Object t = Json.parseObject(fin.body()).get("token");
+        return t instanceof String s ? s : null;
+    }
+
+    /**
+     * Offline accounts: the server takes the Java offline UUID of the name plus this PC's secret. The first PC to use
+     * a name owns it; a 403 means another PC did (then nothing is shared for the rest of this game run).
+     */
+    private static String signInOffline(String name) throws Exception {
+        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")) { account = Account.OFFLINE_UNSUPPORTED; return null; }
+        String secret = offlineSecret();
+        if (secret == null) return null;
+        String uuid = offlineUuid(name).toString().replace("-", "");
+        HttpResponse<String> r = HTTP.send(request("/auth/offline").POST(HttpRequest.BodyPublishers.ofString(
+                "{\"name\":\"" + name + "\",\"uuid\":\"" + uuid + "\",\"secret\":\"" + secret + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+        if (r.statusCode() == 403) { account = Account.OFFLINE_NAME_TAKEN; return null; }
+        if (r.statusCode() == 400) { account = Account.OFFLINE_UNSUPPORTED; return null; }
+        if (r.statusCode() != 200) return null;
+        Object t = Json.parseObject(r.body()).get("token");
+        return t instanceof String s ? s : null;
+    }
+
+    /**
+     * This PC's offline-account secret: 64 hex characters in [user.home]/.krovex/offline-key.txt, made once.
+     * It is only ever sent to the Krovex server's /auth/offline and never logged.
+     */
+    private static String offlineSecret() {
+        try {
+            Path file = Path.of(System.getProperty("user.home"), ".krovex", "offline-key.txt");
+            if (Files.isRegularFile(file)) {
+                String s = Files.readString(file, StandardCharsets.UTF_8).trim();
+                if (s.matches("[A-Za-z0-9_-]{32,128}")) return s;
+            }
+            byte[] raw = new byte[32];
+            new java.security.SecureRandom().nextBytes(raw);
+            String s = java.util.HexFormat.of().formatHex(raw);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, s, StandardCharsets.UTF_8);
+            return s;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** An authorised request (signs in when needed, once more after a 401). Blocking; null = not signed in. */
     static HttpResponse<String> call(String method, String path, String json) throws Exception {
         String t = token();
         if (t == null) return null;
-        var b = request(path).header("authorization", "Bearer " + t);
-        b = json == null ? b.method(method, HttpRequest.BodyPublishers.noBody()) : b.method(method, HttpRequest.BodyPublishers.ofString(json));
-        HttpResponse<String> r = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> r = HTTP.send(authed(method, path, json, t), HttpResponse.BodyHandlers.ofString());
         if (r.statusCode() == 401) {        // token ran out: sign in again once
             token = null;
             t = token();
             if (t == null) return r;
-            var b2 = request(path).header("authorization", "Bearer " + t);
-            b2 = json == null ? b2.method(method, HttpRequest.BodyPublishers.noBody()) : b2.method(method, HttpRequest.BodyPublishers.ofString(json));
-            r = HTTP.send(b2.build(), HttpResponse.BodyHandlers.ofString());
+            r = HTTP.send(authed(method, path, json, t), HttpResponse.BodyHandlers.ofString());
         }
         return r;
     }
 
+    private static HttpRequest authed(String method, String path, String json, String t) {
+        var b = request(path).header("authorization", "Bearer " + t);
+        return (json == null ? b.method(method, HttpRequest.BodyPublishers.noBody()) : b.method(method, HttpRequest.BodyPublishers.ofString(json))).build();
+    }
+
+    private static HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create(BASE + path)).timeout(Duration.ofSeconds(10))
+                .header("content-type", "application/json").header("user-agent", "KrovexClient");
+    }
+
+    private static String uuidsJson(List<UUID> ids) {
+        StringBuilder sb = new StringBuilder("{\"uuids\":[");
+        for (int i = 0; i < ids.size(); i++) sb.append(i == 0 ? "" : ",").append('"').append(ids.get(i).toString().replace("-", "")).append('"');
+        return sb.append("]}").toString();
+    }
+
+    // ------------------------------------------------------------------------------------------------ tick
+
     public static void tick(MinecraftClient mc) {
-        if (mc.player == null || mc.world == null || busy) return;
+        if (mc.player == null || mc.world == null) return;
         long now = System.nanoTime();
+        pollEmotes(mc, now);
+        if (busy) return;
         if (failedAt != 0 && now - failedAt < RETRY_NS) return;
         String want = outfit();
-        if (!want.equals(sent) && !(want.equals("-") && token == null && sent.isEmpty())) {
+        // wait until the outfit has stood still for a moment (dragging the custom cape colour changes it every frame)
+        if (!want.equals(lastWant)) { lastWant = want; wantSince = now; }
+        boolean settled = now - wantSince > 1_200_000_000L;
+        if (settled && !want.equals(sent) &&!(want.equals("-") && token == null && sent.isEmpty())) {
+            if (localOnly()) { sent = want; return; }      // this account can't share: nothing to send
             busy = true;
-            String accessToken = mc.getSession().getAccessToken();
-            UUID me = mc.getSession().getUuidOrNull();
-            String name = mc.getSession().getUsername();
-            var sessions = mc.getApiServices().sessionService();
             Thread.ofVirtual().start(() -> {
                 try {
-                    if (token == null) token = signIn(sessions, me, name, accessToken);
-                    if (token != null) {
-                        int code = send("PUT", "/outfit", want.equals("-") ? "{}" : outfitJson(want));
+                    String t = token();
+                    if (t != null) {
+                        int code = HTTP.send(authed("PUT", "/outfit", want.equals("-") ? "{}" : outfitJson(want), t),
+                                HttpResponse.BodyHandlers.ofString()).statusCode();
                         if (code == 401) token = null;
                         else if (code == 200) sent = want;
                         else failedAt = System.nanoTime();
-                    } else failedAt = System.nanoTime();
+                    } else if (localOnly()) sent = want;
+                    else failedAt = System.nanoTime();
                 } catch (Exception e) {
                     failedAt = System.nanoTime();
                 } finally { busy = false; }
@@ -156,10 +427,7 @@ public final class CapeSync {
         busy = true;
         Thread.ofVirtual().start(() -> {
             try {
-                StringBuilder sb = new StringBuilder("{\"uuids\":[");
-                for (int i = 0; i < ask.size(); i++) sb.append(i == 0 ? "" : ",").append('"').append(ask.get(i).toString().replace("-", "")).append('"');
-                sb.append("]}");
-                HttpResponse<String> r = HTTP.send(request("/outfits").POST(HttpRequest.BodyPublishers.ofString(sb.toString())).build(),
+                HttpResponse<String> r = HTTP.send(request("/outfits").POST(HttpRequest.BodyPublishers.ofString(uuidsJson(ask))).build(),
                         HttpResponse.BodyHandlers.ofString());
                 if (r.statusCode() != 200) { failedAt = System.nanoTime(); return; }
                 Map<String, Object> got = Json.parseObject(r.body());
@@ -168,38 +436,13 @@ public final class CapeSync {
                     Object v = got.get(id.toString().replace("-", ""));
                     if (v instanceof Map<?, ?> o)
                         CACHE.put(id, new Object[] {o.get("cape") instanceof String c ? Capes.styleOf(c) : -1, t,
-                                Outfits.indexOf(Outfits.WING_KEYS, o.get("wings")), Outfits.indexOf(Outfits.HAT_KEYS, o.get("hat"))});
-                    else CACHE.put(id, new Object[] {-1, t, 0, 0});
+                                Outfits.indexOf(Outfits.WING_KEYS, o.get("wings")), Outfits.indexOf(Outfits.HAT_KEYS, o.get("hat")),
+                                Outfits.indexOf(Outfits.PET_KEYS, o.get("pet")), Outfits.indexOf(Outfits.TRAIL_KEYS, o.get("trail"))});
+                    else CACHE.put(id, new Object[] {-1, t, 0, 0, 0, 0});
                 }
             } catch (Exception e) {
                 failedAt = System.nanoTime();
             } finally { busy = false; }
         });
-    }
-
-    private static HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create(BASE + path)).timeout(Duration.ofSeconds(10))
-                .header("content-type", "application/json").header("user-agent", "KrovexClient");
-    }
-
-    private static int send(String method, String path, String json) throws Exception {
-        var b = request(path).header("authorization", "Bearer " + token);
-        b = json == null ? b.method(method, HttpRequest.BodyPublishers.noBody()) : b.method(method, HttpRequest.BodyPublishers.ofString(json));
-        return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString()).statusCode();
-    }
-
-    /** Mojang server-join handshake; returns the cape server token or null (offline account, Mojang down...). */
-    private static String signIn(com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String name, String accessToken) throws Exception {
-        if (me == null || accessToken == null || accessToken.length() < 20) return null;
-        HttpResponse<String> start = HTTP.send(request("/auth/start").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
-        if (start.statusCode() != 200) return null;
-        Object serverId = Json.parseObject(start.body()).get("serverId");
-        if (!(serverId instanceof String sid)) return null;
-        sessions.joinServer(me, accessToken, sid);
-        HttpResponse<String> fin = HTTP.send(request("/auth/finish").POST(HttpRequest.BodyPublishers.ofString(
-                "{\"name\":\"" + name + "\",\"serverId\":\"" + sid + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
-        if (fin.statusCode() != 200) return null;
-        Object t = Json.parseObject(fin.body()).get("token");
-        return t instanceof String s ? s : null;
     }
 }

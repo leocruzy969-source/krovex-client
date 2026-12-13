@@ -21,6 +21,12 @@ import java.util.Optional;
  * free (chat, pause screen) through {@link HudClicks}; the same three actions have key binds.
  */
 final class MusicHud {
+    /** Panel strength from Music > "Pill and card background" (0 = outline only). */
+    private static float background() {
+        float o = com.krovex.client.KrovexClientMod.musicPreferences().hudBackground();
+        return o <= .005f ? 0f : .55f + .45f * o;
+    }
+
     static final LrcLyrics SAMPLE = LrcLyrics.parse("""
             [00:00.00]These are your lyrics
             [00:04.00]Drag this card anywhere
@@ -54,7 +60,7 @@ final class MusicHud {
         float progress = current.map(SpotifyTrack::progressFraction).orElse(editor ? .42f : 0f);
         boolean playing = editor || current.map(SpotifyTrack::isPlaying).orElse(false);
         boolean showBar = prefs.showProgressBar();
-        float k = Math.max(.6f, Glass.strength("music-widget"));
+        float k = background();
         Identifier cover = CoverArtBridge.current();
         return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
@@ -128,7 +134,7 @@ final class MusicHud {
         final String lyric = line;
         final float fill = sung;
         float w = 460, h = 16 + 62 + 14 + 22 + 14 + 5 + 18;
-        float k = Math.max(.6f, Glass.strength("music-widget"));
+        float k = background();
         Identifier cover = sample ? null : CoverArtBridge.current();
         Rectangle r = Glass.place(c, layout, w, h, () -> {
             Glass.k = k;

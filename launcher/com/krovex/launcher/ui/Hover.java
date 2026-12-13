@@ -11,9 +11,9 @@ final class Hover {
 
     Hover(AbstractButton button) {
         this.button = button;
-        timer = new Timer(15, event -> {
+        timer = new FrameTimer(event -> {
             float target = button.getModel().isRollover() || button.getModel().isPressed() ? 1f : 0f;
-            amount += (target - amount) * 0.28f;
+            amount += (target - amount) * FrameTimer.ease(.055);
             if (Math.abs(target - amount) < 0.02f) { amount = target; ((Timer) event.getSource()).stop(); }
             button.repaint();
         });

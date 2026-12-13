@@ -243,6 +243,56 @@ public final class MenuStyle {
         return bold ? KrovexFontRegistry.bold(value) : KrovexFontRegistry.regular(value);
     }
 
+    /**
+     * Sharp text at GUI scale 3 / 4 for text drawn outside the Kx toolkit. The bundled fonts are rasterised at 2x their
+     * GUI size, so a 9 px cut drawn at GUI scale 4 is blown up 2x and looks blurry. Like Kx (fs = min(guiScale, 2)) the
+     * cut is picked for at most 2 screen pixels per font pixel and drawn through a matrix scale of 2 / guiScale, which
+     * keeps the size on screen (to the nearest cut). Returns 1 when nothing changes: GUI scale 1 or 2, Minecraft's own
+     * font, or text the bundled fonts cannot draw (that is drawn in Minecraft's pixel font, which is sharp at any scale).
+     */
+    public static float sharpScale(String value) {
+        float gs = (float) MinecraftClient.getInstance().getWindow().getScaleFactor();
+        if (gs <= 2f || KrovexFontRegistry.isVanilla() || !KrovexFontRegistry.coverable(value)) return 1f;
+        return 2f / gs;
+    }
+
+    private static Text sharpCut(String value, boolean bold, float k) {
+        return k >= 1f ? lettering(Text.literal(value), bold) : KrovexFontRegistry.sized(Text.literal(value), bold, 9f / k);
+    }
+
+    /** Width in GUI px of {@link #sharpText}. */
+    public static int sharpWidth(String value, boolean bold) {
+        float k = sharpScale(value);
+        int w = MinecraftClient.getInstance().textRenderer.getWidth(sharpCut(value, bold, k));
+        return k >= 1f ? w : (int) Math.ceil(w * k);
+    }
+
+    /**
+     * Draws {@code value} in the Theme font (the 9 px look of {@link #lettering}) at (x, y) in GUI px, or centred on x.
+     * At GUI scale 1 / 2 this is exactly the plain drawText / drawTextWithShadow call; above that it stays sharp.
+     */
+    public static void sharpText(DrawContext c, String value, int x, int y, int color, boolean bold, boolean shadow, boolean centred) {
+        var font = MinecraftClient.getInstance().textRenderer;
+        float k = sharpScale(value);
+        Text t = sharpCut(value, bold, k);
+        int w = font.getWidth(t);
+        if (k >= 1f) {
+            int dx = centred ? x - w / 2 : x;
+            if (shadow) c.drawTextWithShadow(font, t, dx, y, color); else c.drawText(font, t, dx, y, color, false);
+            return;
+        }
+        var m = c.getMatrices();
+        m.pushMatrix();
+        try {
+            m.translate(x, y);
+            m.scale(k, k);
+            int dx = centred ? -w / 2 : 0;
+            if (shadow) c.drawTextWithShadow(font, t, dx, 0, color); else c.drawText(font, t, dx, 0, color, false);
+        } finally {
+            m.popMatrix();
+        }
+    }
+
     public static void text(DrawContext c, String value, int x, int y, int color, float scale) {
         color = tint(color);
         var font = MinecraftClient.getInstance().textRenderer;
@@ -382,11 +432,14 @@ public final class MenuStyle {
                 var font = MinecraftClient.getInstance().textRenderer;
                 var text = lettering(getMessage(), primary || lime);
                 int color = lime && active ? 0xFF17101E : active ? WHITE : MUTED;
-                int textWidth = font.getWidth(text);
+                String plain = getMessage().getString();
+                boolean sharp = sharpScale(plain) < 1f;
+                int textWidth = sharp ? sharpWidth(plain, primary || lime) : font.getWidth(text);
                 int padding = ghost ? 4 : 2;
                 c.enableScissor(getX() + padding, getY(), getX() + getWidth() - padding, getY() + getHeight());
-                c.drawText(font, text, getX() + Math.max(padding, (getWidth() - textWidth) / 2),
-                        getY() + (getHeight() - 8) / 2, color, false);
+                int tx = getX() + Math.max(padding, (getWidth() - textWidth) / 2), ty = getY() + (getHeight() - 8) / 2;
+                if (sharp) sharpText(c, plain, tx, ty, color, primary || lime, false, false);
+                else c.drawText(font, text, tx, ty, color, false);
                 c.disableScissor();
             }
         };

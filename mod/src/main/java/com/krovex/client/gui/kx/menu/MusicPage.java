@@ -52,7 +52,7 @@ final class MusicPage implements Page {
         String[][] rows = {{"Music card", "Song, controls and the line being sung on your HUD"}, {"Sky lyrics", "Lyrics drawn across the sky"},
                 {"Music pill", "Compact now-playing pill on the HUD"}, {"Song time label", "Show elapsed and total time"}};
         float rh = 70;
-        float total = rows.length * (rh + 12) + 8 * (rh + 12);
+        float total = rows.length * (rh + 12) + 8 * (rh + 12) + 90;
         float off = Kx.beginScroll("music-list", rx - 4, y - 4, rw + 8, h + 8, total + 8);
         float ry = y - off;
         for (int i = 0; i < rows.length; i++) {
@@ -106,6 +106,10 @@ final class MusicPage implements Page {
             else { prefs.setLyricsFilePath(null); save(prefs); Kx.toast("Lyrics file removed"); }
         }
         ry += rh + 12;
+        float bg = ModulesPage.sliderRow("music-bg", "Pill and card background", Math.round(prefs.hudBackground() * 100) + "%", rx, ry, rw, 0, 100, 5, prefs.hudBackground() * 100);
+        if (Math.abs(bg / 100 - prefs.hudBackground()) > .001f) prefs.setHudBackground(bg / 100);
+        if (ModulesPage.released("music-bg")) save(prefs);
+        ry += 78 + 12;
         nv = Ui.toggleRow("music-hide", "Hide the pill when nothing plays", null, rx, ry, rw, rh, prefs.hideWhenStopped());
         if (nv != prefs.hideWhenStopped()) { prefs.setHideWhenStopped(nv); save(prefs); }
         ry += rh + 12;
