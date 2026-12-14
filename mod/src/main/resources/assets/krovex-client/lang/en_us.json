@@ -48,6 +48,7 @@
   "key.krovex-client.module.custom-hotbar": "Toggle Custom Hotbar",
   "key.krovex-client.module.chat-heads": "Toggle Chat Heads",
   "key.krovex-client.module.crosshair-indicator": "Toggle Crosshair Indicator",
+  "key.krovex-client.module.clear-view": "Toggle Clear View",
   "key.krovex-client.module.glint-colour": "Toggle Enchant Glint Colour",
   "key.krovex-client.module.motion-blur": "Toggle Motion Blur",
   "key.krovex-client.module.boss-titles": "Toggle Boss Bar and Titles",

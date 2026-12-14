@@ -35,6 +35,7 @@ public final class KxPrefs {
     public int hudOutlineWidth = 25;
     public boolean hudOutlineTheme;
     public boolean setupDone;
+    public String notesSeen = "";       // fingerprint of the update notes already shown (see KxUpdateScreen.justUpdated)
     public String lastVersion = "";     // the Krovex version that last ran here (the "Updated" screen shows once)
     public long lastNativeCrashSeen;    // newest hs_err_pid*.log (hard Java crash) already shown; 0 = not started yet
     public long lastCrashSeen;          // newest crash report already shown on the Crash screen (file time, ms)
@@ -79,6 +80,7 @@ public final class KxPrefs {
             p.hudOutlineTheme = bool(m, "hudOutlineTheme", false);
             p.setupDone = bool(m, "setupDone", false);
             p.lastVersion = m.get("lastVersion") instanceof String s ? s : "";
+            p.notesSeen = m.get("notesSeen") instanceof String s2 ? s2 : "";
             p.previousVersion = m.get("previousVersion") instanceof String s ? s : "";
             p.lastCrashSeen = m.get("lastCrashSeen") instanceof Number n ? n.longValue() : 0L;
             p.lastNativeCrashSeen = m.get("lastNativeCrashSeen") instanceof Number n2 ? n2.longValue() : 0L;
@@ -112,6 +114,7 @@ public final class KxPrefs {
         m.put("hudOutlineTheme", hudOutlineTheme);
         m.put("setupDone", setupDone);
         m.put("lastVersion", lastVersion);
+        m.put("notesSeen", notesSeen);
         m.put("previousVersion", previousVersion);
         m.put("lastCrashSeen", lastCrashSeen);
         m.put("lastNativeCrashSeen", lastNativeCrashSeen);

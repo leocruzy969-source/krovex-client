@@ -31,6 +31,7 @@ public final class ProjectileTrails {
         }
         if (mc.isPaused()) return;
         boolean mine = Features.flag(ID, "mine", true);
+        double amount = Math.clamp(Features.value(ID, "amount", 1), .1, 1);
         int style = (int) Math.clamp(Math.round(Features.value(ID, "style", 0)), 0, NAMES.length - 1);
         Map<Integer, Vec3d> seen = new HashMap<>();
         ParticleEffect effect = null;
@@ -45,13 +46,15 @@ public final class ProjectileTrails {
             double moved = before.distanceTo(now);
             if (moved < .06 || moved > 16) continue;                  // stuck in a block, or teleported
             if (effect == null) effect = effect(style);
-            int steps = (int) Math.clamp(Math.ceil(moved / .45), 1, 8);
+            double want = Math.min(8, moved / .45) * amount;               // fewer when the Amount slider is low
+            if (style == 5) want = amount;                                 // hearts are big: at most one per tick
+            int steps = (int) want;
+            if (random.nextDouble() < want - steps) steps++;
             for (int i = 1; i <= steps; i++) {
                 double t = i / (double) steps;
                 double x = before.x + (now.x - before.x) * t, y = before.y + (now.y - before.y) * t, z = before.z + (now.z - before.z) * t;
                 double vx = (random.nextDouble() - .5) * .02, vy = (random.nextDouble() - .5) * .02, vz = (random.nextDouble() - .5) * .02;
                 if (style == 6) vx = random.nextInt(25) / 24.0;       // a note's colour comes from its x speed
-                if (style == 5 && i != steps) continue;               // hearts are big: one per tick
                 mc.world.addParticleClient(effect, true, true, x, y, z, vx, vy, vz);
             }
         }

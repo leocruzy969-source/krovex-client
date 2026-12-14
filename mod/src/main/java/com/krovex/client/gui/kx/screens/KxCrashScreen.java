@@ -277,7 +277,7 @@ public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
 
     private String summary() {
         String loader = FabricLoader.getInstance().getModContainer("fabricloader").map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
-        return "Minecraft 1.21.11 · Krovex " + KxUpdateScreen.version() + " · Fabric Loader " + loader;
+        return "Minecraft 1.21.11 · Krovex " + KxUpdateScreen.labelAndNumber() + " · Fabric Loader " + loader;
     }
 
     private int modCount() {

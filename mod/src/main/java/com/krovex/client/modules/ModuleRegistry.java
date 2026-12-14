@@ -98,6 +98,8 @@ public final class ModuleRegistry {
                     "Wear a Krovex cape. Other Krovex players see it too (needs a Microsoft account).", true),
             new ModuleDefinition("low-fire", "Low Fire", ModuleCategory.RENDERING,
                     "Lowers the fire on your screen while you burn, so you can still see. Height and see-through amount.", true),
+            new ModuleDefinition("clear-view", "Clear View", ModuleCategory.RENDERING,
+                    "Hides the pictures that cover your screen: carved pumpkin, powder snow frost, portal swirl and the green nausea tint.", true),
             new ModuleDefinition("shield-size", "Shield Size", ModuleCategory.RENDERING,
                     "Makes the shield in your hand smaller or bigger, also while you block.", true),
             new ModuleDefinition("totem-size", "Totem Size", ModuleCategory.RENDERING,

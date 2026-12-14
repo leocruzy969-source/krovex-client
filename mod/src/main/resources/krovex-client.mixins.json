@@ -28,6 +28,8 @@
     "KrovexClearTextureMixin",
     "KrovexClearInventoryMixin",
     "KrovexMotionMixin",
+    "KrovexClearViewMixin",
+    "KrovexClearWaterMixin",
     "KrovexPortalMixin",
     "KrovexWeatherSoundMixin",
     "KrovexBackgroundFpsMixin",

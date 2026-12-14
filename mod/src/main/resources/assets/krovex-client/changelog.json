@@ -1,16 +1,18 @@
 {
-  "version": "0.1.185",
+  "version": "0.1.189",
+  "label": "Beta 1.0",
   "date": "Dec 13, 2026",
   "new": [
-    "Crosshair Indicator module: your crosshair changes while you aim at a player",
-    "Your custom crosshair makes way for the Crosshair Indicator mod"
+    "Kill Effects are short shows now, with Theme burst and Frost added",
+    "Kill Effects: Size and Particles sliders, and a calmer look without the big burst",
+    "Clear View: hides the pumpkin, frost, portal and nausea pictures on your screen"
   ],
   "improved": [
-    "Key hints show the key you really set for the Krovex menu",
-    "Drawing a crosshair: one click paints one square (Mirror is a switch)"
+    "Motion Blur is smoother when you turn",
+    "Projectile Trails: Amount slider for fewer particles",
+    "Update notes show once per update, and never on your first launch"
   ],
   "fixed": [
-    "Launcher now always brings Fabric API for instances without it",
-    "Long emote names were cut off in the emote wheel"
+    "The same update notes could show again in every instance"
   ]
 }

@@ -151,7 +151,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
         Kx.endEnter();
 
         // ---------------- version chip + credits (bottom left)
-        String ver = FabricLoader.getInstance().getModContainer("krovex-client").map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("");
+        String ver = KxUpdateScreen.label();
         float vw = Kx.chip("Minecraft 1.21.11 · Fabric · Krovex " + ver, 48, H - 36 - 26, Kx.CHIP, 12);
         float crw = Kx.chipW("Credits", 12);
         if (Kx.hover("title-credits", 48 + vw + 8, H - 36 - 26, crw, 26)) Kx.tip("Copyright Mojang AB. Do not distribute! Credits and attribution", 48 + vw + 8, H - 62, false);

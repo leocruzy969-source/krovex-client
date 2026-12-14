@@ -71,6 +71,15 @@ final class ModuleSpecs {
                 l.add(new Flag("Totem particles", "totem", true));
                 l.add(new Setting("Burst limit", 32, 256, 128, 32, false));
             }
+            case "clear-view" -> {
+                l.add(new Flag("Pumpkin (and other worn overlays)", "pumpkin", true));
+                l.add(new Flag("Powder snow frost", "frost", true));
+                l.add(new Flag("Portal swirl", "portal", true));
+                l.add(new Flag("Green nausea tint", "nausea", true));
+                l.add(new Flag("Water over the screen", "water", false));
+                l.add(new Flag("Dark screen edges (vignette)", "vignette", false));
+                l.add(new Flag("Spyglass frame", "spyglass", false));
+            }
             case "low-fire" -> {
                 l.add(new Slider("Fire height", "height", 0, 1, .4, .05, v -> v >= .995 ? "Vanilla" : pct(v)));
                 l.add(new Slider("Fire opacity", "opacity", .1, 1, .9, .05, ModuleSpecs::pct));
@@ -251,6 +260,7 @@ final class ModuleSpecs {
             case "weather-changer" -> l.add(new Pick("Weather", "weather", com.krovex.client.features.WeatherChanger.NAMES));
             case "projectile-trails" -> {
                 l.add(new Pick("Trail", "style", com.krovex.client.features.ProjectileTrails.NAMES));
+                l.add(new Slider("Amount", "amount", .1, 1, 1, .05, ModuleSpecs::pct));
                 l.add(new Flag("Only my projectiles", "mine", true));
             }
             case "custom-hotbar" -> {
@@ -263,6 +273,9 @@ final class ModuleSpecs {
             }
             case "kill-effects" -> {
                 l.add(new Pick("Effect", "effect", com.krovex.client.features.KillEffects.NAMES));
+                l.add(new Slider("Size", "size", .5, 2.5, 1.25, .05, ModuleSpecs::pct));
+                l.add(new Slider("Particles", "amount", .1, 1, 1, .05, ModuleSpecs::pct));
+                l.add(new Flag("Big burst at the end", "burst", true));
                 l.add(new Flag("Sound with the particle effects", "sound", true));
                 l.add(new Buttons(new String[] {"Test effect (closes the menu)"}, new Runnable[] {() -> {
                     var mc = net.minecraft.client.MinecraftClient.getInstance();
@@ -329,14 +342,15 @@ final class ModuleSpecs {
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
             case "particle-controls" -> "Switch off the particles you don't want to see. Only changes what you see.";
+            case "clear-view" -> "Only the pictures over your screen are hidden. Freezing, nausea and portals still work the same, and other players see no difference. The green tint only shows when Distortion Effects is turned down in Accessibility. For fire use Low Fire.";
             case "low-fire" -> "Only the fire on your own screen. Other players still see you burning.";
             case "weather-changer" -> "Only what you see changes. The game still plays by the real weather, so a Riptide trident only works in real rain.";
             case "projectile-trails" -> "Pearls, arrows, tridents, wind charges, snowballs and potions. Stuck arrows leave no trail.";
             case "custom-hotbar" -> "Items, numbers and the attack indicator stay as they are. A resource pack hotbar is hidden while this is on.";
             case "chat-heads" -> "Works in the normal chat and the Krovex chat. New messages get a face; ones already in chat stay as they are.";
-            case "kill-effects" -> "Plays where a player you hit in the last 5 seconds dies. Only you see and hear it. Lightning always thunders. Test effect plays it four blocks in front of you.";
+            case "kill-effects" -> "Plays where a player you hit in the last 5 seconds dies. Only you see and hear it. Each effect is a short show that ends in a burst. For a calmer look lower Particles or switch the big burst off. Lightning always thunders. Test effect plays it four blocks in front of you.";
             case "glint-colour" -> "Recolours the enchantment shine for you only. Resource pack glints keep their pattern and get the new colour.";
-            case "motion-blur" -> "Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
+            case "motion-blur" -> "Turns are smeared into one smooth streak. Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
             case "time-changer" -> "06:00 is sunrise, 12:00 noon, 18:00 sunset, 00:00 midnight. Only what you see changes: the real time keeps running and mobs act on it.";
             case "boss-titles" -> "Titles are the big text in the middle of the screen (and the line under it). The boss bar is the bar at the top.";
             case "totem-pops" -> "Yours on the left, theirs on the right. The other player is the last one you hit. Resets when you die or the fight goes quiet.";

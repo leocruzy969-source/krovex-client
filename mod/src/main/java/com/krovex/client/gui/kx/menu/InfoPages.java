@@ -62,7 +62,7 @@ final class InfoPages {
             Kx.box(x, y, w, hh, 28, Kx.gradStops(140, new int[] {Kx.L2, Kx.ACC2, Kx.ACC3}, new double[] {0, .7, 1}), 1, 0x59FFFFFF);
             Kx.gloss(x, y, w, hh, 28);
             Kx.head("KROVEX CLIENT", x + 28, y + 28, 30, 700, 0xFFFFFFFF);
-            Kx.text("Mod " + mod + " · Minecraft 1.21.11 · Fabric Loader " + loader, x + 28, y + 28 + 38 + 6, 14, 500, 0xFFF3EEFF);
+            Kx.text("Krovex " + com.krovex.client.gui.kx.screens.KxUpdateScreen.labelAndNumber() + " · Minecraft 1.21.11 · Fabric Loader " + loader, x + 28, y + 28 + 38 + 6, 14, 500, 0xFFF3EEFF);
             Kx.endEnter();
             float ry = y + hh + 12, rh = 70;
             Kx.enter(t - .07f, .5f, 12, .97f, x + w / 2, ry + rh / 2);

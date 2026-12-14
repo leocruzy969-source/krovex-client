@@ -279,7 +279,7 @@ final class LauncherHome extends JScrollPane {
         JPanel head = new JPanel(new BorderLayout(12, 0));
         head.setOpaque(false);
         head.setAlignmentX(LEFT_ALIGNMENT);
-        head.add(LauncherStyle.text("What's new in Krovex " + com.krovex.launcher.launch.ManagedClientMod.bundledModVersion(), 16, true, Glass.ink()), BorderLayout.WEST);
+        head.add(LauncherStyle.text("What's new in Krovex " + (changelog.get("label") instanceof String label && !label.isBlank() ? label.trim() : com.krovex.launcher.launch.ManagedClientMod.bundledModVersion()), 16, true, Glass.ink()), BorderLayout.WEST);
         if (changelog.get("date") instanceof String d) head.add(LauncherStyle.text(d, 12, false, Glass.sub()), BorderLayout.EAST);
         head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
         card.add(head);

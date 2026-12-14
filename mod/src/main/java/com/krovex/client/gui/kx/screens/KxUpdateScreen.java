@@ -37,16 +37,75 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
         return FabricLoader.getInstance().getModContainer("krovex-client").map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
     }
 
-    /** True once per version change: remembers the old version and the new one. Fresh installs are never "updated". */
+    /** The name players see for this build ("Beta 1.0"), from the bundled changelog; the plain number when it has none. */
+    public static String label() {
+        return changelog().get("label") instanceof String s && !s.isBlank() ? s.trim() : version();
+    }
+
+    /** Name plus the exact build number, for places where support needs the number: "Beta 1.0 (0.1.188)". */
+    public static String labelAndNumber() {
+        String l = label(), v = version();
+        return l.equals(v) ? v : l + " (" + v + ")";
+    }
+
+    /** A fingerprint of the notes themselves (not the version number), so the same notes are never shown twice. */
+    private static String notesId() {
+        Map<String, Object> log = changelog();
+        StringBuilder b = new StringBuilder();
+        for (String k : new String[] {"new", "improved", "fixed"}) b.append(k).append('=').append(log.get(k)).append('\n');
+        return Integer.toHexString(b.toString().hashCode()) + "-" + b.length();
+    }
+
+    /** One marker for the whole PC (all instances share it): the notes this player has already been shown. */
+    private static java.nio.file.Path seenFile() {
+        try {
+            String home = System.getProperty("krovex.home", System.getenv("KROVEX_HOME"));
+            java.nio.file.Path dir = home != null && !home.isBlank() ? java.nio.file.Path.of(home) : java.nio.file.Path.of(System.getProperty("user.home"), ".krovex");
+            return dir.resolve("update-notes-seen.txt");
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * True when the "Updated" notes should show now. Rules:
+     * - never on the first start of Krovex on this PC (nothing was updated, there is nothing to tell);
+     * - once per set of notes for the whole PC, not once per instance and not once per build number, so a new
+     *   instance or a small build with the same notes does not show them again.
+     */
     public static boolean justUpdated() {
         KxPrefs p = KxPrefs.get();
-        String now = version();
-        if (now.equals(p.lastVersion)) return false;
-        boolean updated = !p.lastVersion.isEmpty();
-        if (updated) p.previousVersion = p.lastVersion;
-        p.lastVersion = now;
-        p.save();
-        return updated;
+        String now = version(), id = notesId();
+        boolean versionChanged = !now.equals(p.lastVersion), knownHere = !p.lastVersion.isEmpty();
+        java.nio.file.Path file = seenFile();
+        String seen = null;
+        try {
+            if (file != null && java.nio.file.Files.isRegularFile(file)) seen = java.nio.file.Files.readString(file, StandardCharsets.UTF_8).trim();
+        } catch (java.io.IOException | RuntimeException ignored) { }
+        if (versionChanged) {
+            if (knownHere) p.previousVersion = p.lastVersion;
+            p.lastVersion = now;
+        }
+        boolean show;
+        if (seen != null) show = !seen.equals(id);                    // this PC has seen notes before: show only new ones
+        else if (!p.notesSeen.isEmpty()) show = !p.notesSeen.equals(id);
+        else show = knownHere && versionChanged;                      // no marker yet: an update of an install from before the marker
+        if (changelog().isEmpty()) show = false;
+        boolean wrote = false;
+        if (seen == null || !seen.equals(id)) {
+            try {
+                if (file != null) {
+                    java.nio.file.Files.createDirectories(file.getParent());
+                    java.nio.file.Files.writeString(file, id, StandardCharsets.UTF_8);
+                    wrote = true;
+                }
+            } catch (java.io.IOException | RuntimeException ignored) { }
+        }
+        if (versionChanged || !id.equals(p.notesSeen) || wrote) {
+            p.notesSeen = id;
+            p.save();
+        }
+        return show;
     }
 
     @Override public Screen vanilla() { return parent; }
@@ -78,7 +137,7 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
     protected void ui() {
         KxHost.background(.45f);
         float t = age();
-        String ver = version(), prev = KxPrefs.get().previousVersion.isEmpty() ? "the previous version" : KxPrefs.get().previousVersion;
+        String ver = label(), prev = KxPrefs.get().previousVersion.isEmpty() ? "the previous version" : KxPrefs.get().previousVersion;
         switch (state) {
             case UPDATED -> updated(t, ver, prev);
             case DOWNLOADING -> card(t, "Update", 0, "Updating Krovex", "Version " + ver + " is downloading. You can keep playing.",

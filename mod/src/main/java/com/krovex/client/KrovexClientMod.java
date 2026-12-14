@@ -208,6 +208,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.HitColour.tick(client);
         com.krovex.client.features.GlintColour.tick(client);
         com.krovex.client.features.ProjectileTrails.tick(client);
+        com.krovex.client.features.KillEffects.tick(client);
         com.krovex.client.features.ScreenshotTools.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();

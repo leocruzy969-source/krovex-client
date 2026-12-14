@@ -27,6 +27,9 @@ import java.util.OptionalInt;
  * Each texture is written by one draw from the screen and read by one draw to the screen, so VulkanMod's "every
  * full-screen draw turns the picture over" cancels out without special cases.
  * The mix amount follows real time (k = exp(-dt / tau)), so the trail is the same length at 60 and at 240 fps.
+ * On top of that the new picture is smeared along the way the camera turned since the last frame (12 taps, centred),
+ * which fills the gaps between the ghost pictures: a turn reads as one smooth streak instead of a row of copies.
+ * Frame time and turn speed are averaged over a few frames so the blur does not flicker with uneven frames.
  * Any graphics error switches the module off for this session.
  */
 public final class MotionBlur {
@@ -38,9 +41,10 @@ public final class MotionBlur {
     private static GpuTexture frame, history;
     private static GpuTextureView frameView, historyView;
     private static int width, height;
-    private static final GpuBuffer[] AMOUNTS = new GpuBuffer[LEVELS + 1];
+    private static GpuBuffer config;
     private static long lastNanos;
     private static boolean historyValid, failed;
+    private static double smoothDt, lastYaw, lastPitch, yawSpeed, pitchSpeed;
 
     private static RenderPipeline pipeline() {
         if (pipeline == null) {
@@ -88,24 +92,43 @@ public final class MotionBlur {
             double dt = (now - lastNanos) / 1e9;
             lastNanos = now;
             if (dt <= 0 || dt > .25) historyValid = false;      // first frame, or the effect was paused: no stale ghost picture
+            var camera = client.gameRenderer.getCamera();
+            double yaw = camera.getYaw(), pitch = camera.getPitch();
+            if (!historyValid) {
+                smoothDt = 0;
+                yawSpeed = pitchSpeed = 0;
+            } else {
+                smoothDt = smoothDt <= 0 ? dt : smoothDt + (dt - smoothDt) * .2;
+                double mix = Math.min(1, dt / .035);                             // turn speed in degrees a second, eased over ~35 ms
+                yawSpeed += (net.minecraft.util.math.MathHelper.wrapDegrees(yaw - lastYaw) / dt - yawSpeed) * mix;
+                pitchSpeed += ((pitch - lastPitch) / dt - pitchSpeed) * mix;
+            }
+            lastYaw = yaw;
+            lastPitch = pitch;
 
             var encoder = device.createCommandEncoder();
             GpuTextureView screen = target.getColorAttachmentView();
             if (historyValid) {
                 double strength = Math.clamp(Features.value(ID, "strength", .5), .05, 1);
-                double tau = .008 + .06 * strength;                              // seconds the trail takes to fade to about a third
-                int level = (int) Math.round(Math.min(.88, Math.exp(-dt / tau)) * LEVELS);
-                if (level > 0) {
-                    GpuBuffer amount = amount(device, level);                    // made before the pass opens
-                    FrameCopy.copy(encoder, screen, frameView);
-                    try (var pass = encoder.createRenderPass(() -> "Krovex motion blur", screen, OptionalInt.empty())) {
-                        var sampler = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
-                        pass.setPipeline(pipeline());
-                        pass.bindTexture("InSampler", frameView, sampler);
-                        pass.bindTexture("HistSampler", historyView, sampler);
-                        pass.setUniform("KrovexMotion", amount);
-                        pass.draw(0, 3);
-                    }
+                double tau = .006 + .045 * strength;                             // seconds the trail takes to fade to about a third
+                float k = (float) (Math.round(Math.min(.85, Math.exp(-smoothDt / tau)) * LEVELS) / (double) LEVELS);
+                double shutter = .004 + .022 * strength;                         // seconds of camera turn smeared into one frame
+                double fovY = Math.clamp(client.options.getFov().getValue(), 30, 140), fovX = fovY * w / (double) h;
+                double sx = yawSpeed * shutter * Math.cos(Math.toRadians(pitch)) / Math.min(fovX, 170), sy = pitchSpeed * shutter / fovY;
+                double len = Math.hypot(sx, sy), max = .09;
+                if (len > max) { sx *= max / len; sy *= max / len; }
+                if (len < .5 / w) { sx = 0; sy = 0; }
+                if (config == null) config = device.createBuffer(() -> "Krovex motion blur config", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16L);
+                try (MemoryStack stack = MemoryStack.stackPush()) {              // written before the pass opens
+                    encoder.writeToBuffer(config.slice(), Std140Builder.onStack(stack, 16).putVec4(k, (float) sx, (float) sy, 0f).get());
+                }
+                FrameCopy.copy(encoder, screen, frameView);
+                try (var pass = encoder.createRenderPass(() -> "Krovex motion blur", screen, OptionalInt.empty())) {
+                    pass.setPipeline(pipeline());
+                    pass.bindTexture("InSampler", frameView, RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
+                    pass.bindTexture("HistSampler", historyView, RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
+                    pass.setUniform("KrovexMotion", config);
+                    pass.draw(0, 3);
                 }
             }
             FrameCopy.copy(encoder, screen, historyView);
@@ -115,19 +138,6 @@ public final class MotionBlur {
             release();
             org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Motion blur disabled: {}", e.toString());
         }
-    }
-
-    /** One tiny settings buffer per mix level (made once each), so nothing is created per frame. */
-    private static GpuBuffer amount(GpuDevice device, int level) {
-        GpuBuffer buffer = AMOUNTS[level];
-        if (buffer == null) {
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                var data = Std140Builder.onStack(stack, 16).putVec4(level / (float) LEVELS, 0f, 0f, 0f).get();
-                buffer = device.createBuffer(() -> "Krovex motion blur amount", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, data);
-            }
-            AMOUNTS[level] = buffer;
-        }
-        return buffer;
     }
 
     private static void release() {

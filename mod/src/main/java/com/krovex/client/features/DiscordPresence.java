@@ -164,8 +164,7 @@ public final class DiscordPresence {
             }
             JsonObject assets = new JsonObject();
             assets.addProperty("large_image", LOGO);
-            assets.addProperty("large_text", "Krovex Client " + FabricLoader.getInstance().getModContainer("krovex-client")
-                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse(""));
+            assets.addProperty("large_text", "Krovex Client " + com.krovex.client.gui.kx.screens.KxUpdateScreen.label());
             a.add("assets", assets);
             args.add("activity", a);
         }

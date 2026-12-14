@@ -58,6 +58,7 @@ public final class ModuleState {
             Map.entry("capes", new Preset(false, 100, Map.of())),
             Map.entry("borderless-fullscreen", new Preset(true, 100, Map.of())),
             Map.entry("low-fire", new Preset(false, 100, Map.of())),
+            Map.entry("clear-view", new Preset(false, 100, Map.of())),
             Map.entry("shield-size", new Preset(false, 100, Map.of())),
             Map.entry("totem-size", new Preset(false, 100, Map.of())),
             Map.entry("hitboxes", new Preset(false, 100, Map.of())),
@@ -108,7 +109,7 @@ public final class ModuleState {
                 "low-fire", "shield-size", "totem-size", "hitboxes", "clock", "saturation",
                 "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "hit-particles", "block-overlay", "item-physics",
                 "time-changer", "boss-titles", "kill-effects", "glint-colour", "motion-blur",
-                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads", "crosshair-indicator").contains(moduleId);
+                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads", "crosshair-indicator", "clear-view").contains(moduleId);
         s.backgroundOpacity = 100;
         s.values.clear();
         return s;
