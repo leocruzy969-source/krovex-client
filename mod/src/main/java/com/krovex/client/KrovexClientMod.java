@@ -139,6 +139,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.stats.CombatTracker.register();
         com.krovex.client.gui.kx.KxKeys.register(krovexCategory);
         com.krovex.client.features.ChatClicks.register();
+        com.krovex.client.features.ShulkerPreview.register();
         com.krovex.client.features.FriendChat.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
         com.krovex.client.gui.kx.screens.KxVanillaCorner.add(net.minecraft.client.gui.screen.TitleScreen.class);

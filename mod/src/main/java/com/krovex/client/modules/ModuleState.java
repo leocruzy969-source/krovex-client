@@ -59,6 +59,7 @@ public final class ModuleState {
             Map.entry("borderless-fullscreen", new Preset(true, 100, Map.of())),
             Map.entry("low-fire", new Preset(false, 100, Map.of())),
             Map.entry("clear-view", new Preset(false, 100, Map.of())),
+            Map.entry("shulker-preview", new Preset(true, 100, Map.of())),
             Map.entry("shield-size", new Preset(false, 100, Map.of())),
             Map.entry("totem-size", new Preset(false, 100, Map.of())),
             Map.entry("hitboxes", new Preset(false, 100, Map.of())),

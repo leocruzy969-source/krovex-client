@@ -15,6 +15,12 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  */
 @Mixin(InGameHud.class)
 abstract class KrovexCrosshairMixin {
+    @org.spongepowered.asm.mixin.injection.Inject(method = "method_1736", at = @At("HEAD"), remap = false, require = 0)
+    private void krovexCrosshairBegin(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter,
+                                      org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        Crosshair.crosshairBegin();
+    }
+
     @Redirect(method = "method_1736", remap = false, require = 0,
             at = @At(value = "INVOKE", ordinal = 0, remap = false,
                     target = "Lnet/minecraft/class_332;method_52706(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/class_2960;IIII)V"))

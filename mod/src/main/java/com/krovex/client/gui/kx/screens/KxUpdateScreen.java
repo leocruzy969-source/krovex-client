@@ -206,7 +206,10 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
             listH += 12;
         }
         if (items.isEmpty()) listH = 0;
-        float ph = pad + 26 + 12 + 34 + 6 + 20 + 14 + 26 + 14 + listH + 14 + 52 + 14 + 32 + pad;
+        // the list gets the room that is left on screen; a longer list scrolls inside its box (wheel)
+        float fixed = pad + 26 + 12 + 34 + 6 + 20 + 14 + 26 + 14 + 14 + 52 + 14 + 32 + pad;
+        float viewH = items.isEmpty() ? 0 : Math.max(120, Math.min(listH, Kx.H - 60 - fixed));
+        float ph = fixed + viewH;
         float py = Math.max(30, Math.min(110, (Kx.H - ph) / 2));
         Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
@@ -222,8 +225,10 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
         for (String c : new String[] {"Settings kept", "Profiles kept", "Keybinds kept"}) { Kx.chip(c, cx, y); cx += Kx.chipW(c, 11) + 8; }
         y += 26 + 14;
         if (!items.isEmpty()) {
-            Kx.glass(x, y, w, listH, 20);
-            float ly = y + 16;
+            Kx.glass(x, y, w, viewH, 20);
+            boolean scrolls = listH > viewH + .5f;
+            float off = scrolls ? Kx.beginScroll("upd-notes", x, y + 2, w, viewH - 4, listH) : 0;
+            float ly = y + 16 - off;
             for (Object[] it : items) {
                 Kx.head((String) it[0], x + 18, ly, 13, 500, 0xFFFFFFFF);
                 ly += 24;
@@ -234,7 +239,8 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
                 }
                 ly += 12;
             }
-            y += listH + 14;
+            if (scrolls) Kx.endScroll();
+            y += viewH + 14;
         }
         if (KxHost.btn("upd-ok", "Got it", x, y, w, 52, true, true)) close();
         y += 52 + 14;

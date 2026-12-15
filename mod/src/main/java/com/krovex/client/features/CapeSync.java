@@ -32,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class CapeSync {
     private CapeSync() {}
 
-    static final String BASE = "https://krovex-capes.krovex-capes.workers.dev";
+    /** The cape server; the system property is only for tests (point it at a dead address to see "Not connected"). */
+    static final String BASE = System.getProperty("krovex.capeServer", "https://krovex-capes.krovex-capes.workers.dev");
     private static final long KEEP_NS = 5 * 60_000_000_000L, RETRY_NS = 10 * 60_000_000_000L;
     private static final long SIGN_RETRY_NS = 60_000_000_000L;
     private static final long EMOTE_POLL_NS = 4_000_000_000L, EMOTE_KEEP_NS = 8_000_000_000L, EMOTE_SERVER_NS = 6_000_000_000L;
@@ -92,9 +93,58 @@ public final class CapeSync {
             case OFFLINE -> "Offline account: other Krovex players see you marked as an offline player.";
             case OFFLINE_NAME_TAKEN -> "Another player already uses this offline name on Krovex, so your cosmetics stay on this PC only.";
             case OFFLINE_UNSUPPORTED -> "This offline name can't be used on Krovex (letters, numbers and _ only), so your cosmetics stay on this PC only.";
-            case UNREACHABLE -> "The Krovex server could not be reached. Trying again soon.";
+            case UNREACHABLE -> "Not connected to Krovex: " + reason + ". Trying again in a minute.";
             default -> "";
         };
+    }
+
+    /** Plain words for why the last sign-in failed (shown on the pages; never contains secrets). */
+    private static volatile String reason = "the Krovex server could not be reached";
+
+    private static void because(String plain) { reason = plain; }
+
+    /** What the Cosmetics / Friends pages show in their connection chip. */
+    public enum Conn { CONNECTED, CONNECTING, NOT_CONNECTED, LOCAL_ONLY, SHARING_OFF }
+
+    private static volatile boolean waking;
+
+    public static Conn connection() {
+        if (!sharing()) return Conn.SHARING_OFF;
+        if (localOnly()) return Conn.LOCAL_ONLY;
+        if (token != null) return Conn.CONNECTED;
+        if (account == Account.UNREACHABLE) return Conn.NOT_CONNECTED;
+        return Conn.CONNECTING;
+    }
+
+    /** Short chip text. */
+    public static String connectionLabel() {
+        return switch (connection()) {
+            case CONNECTED -> account == Account.OFFLINE ? "Connected (offline account)" : "Connected to Krovex";
+            case CONNECTING -> "Connecting to Krovex...";
+            case NOT_CONNECTED -> "Not connected";
+            case LOCAL_ONLY -> "Only on this PC";
+            case SHARING_OFF -> "Sharing is off";
+        };
+    }
+
+    /** The longer text for the chip's hover tip. */
+    public static String connectionDetail() {
+        return switch (connection()) {
+            case CONNECTED -> "Other Krovex players can see your cosmetics, and Friends works.";
+            case CONNECTING -> "Signing in to the Krovex server...";
+            case NOT_CONNECTED -> "Not connected to Krovex: " + reason + ". Other players don't see your cosmetics and Friends can't load. "
+                    + "Trying again in a minute.";
+            case LOCAL_ONLY -> accountNote();
+            case SHARING_OFF -> "Turn sharing on to show your cosmetics to other Krovex players.";
+        };
+    }
+
+    /** Called by the pages every frame: starts a sign-in in the background if none was tried (cheap when nothing to do). */
+    public static void wakeSignIn() {
+        if (token != null || waking || !sharing() || localOnly()) return;
+        if (account == Account.UNREACHABLE && System.nanoTime() - signFailedAt < SIGN_RETRY_NS) return;
+        waking = true;
+        Thread.ofVirtual().start(() -> { try { token(); } finally { waking = false; } });
     }
 
     // ------------------------------------------------------------------------------------------------ outfits
@@ -291,25 +341,121 @@ public final class CapeSync {
                 return t;
             }
             if (!localOnly()) { account = Account.UNREACHABLE; signFailedAt = System.nanoTime(); }
+        } catch (java.io.IOException e) {
+            because("the Krovex server could not be reached (check your internet)");
+            account = Account.UNREACHABLE;
+            signFailedAt = System.nanoTime();
         } catch (Exception e) {
+            because("the sign-in did not work (" + e.getClass().getSimpleName() + ")");
             account = Account.UNREACHABLE;
             signFailedAt = System.nanoTime();
         }
         return null;
     }
 
-    /** Mojang server-join handshake; returns the cape server token or null (Mojang down, session not valid...). */
-    private static String signInMojang(com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String name, String accessToken) throws Exception {
+    private static boolean signWarned;
+
+    /** One log line per game run when the sign-in of a Microsoft account fails, so the cause can be read later. Never logs secrets. */
+    private static void signWarn(String what) {
+        if (signWarned) return;
+        signWarned = true;
+        org.slf4j.LoggerFactory.getLogger("Krovex").warn("Krovex server sign-in failed: {}", what);
+    }
+
+    /** A Mojang-signed player key: what the game uses for chat signing. */
+    private record Cert(java.security.PrivateKey privateKey, byte[] publicKey, byte[] signature, long expiresAt) {}
+
+    /** The game's own player key pair (already fetched for chat), or one asked from Mojang when the game has none. */
+    private static Cert playerCert(MinecraftClient mc, String accessToken) {
+        try {
+            var pair = mc.getProfileKeys().fetchKeyPair().get(12, java.util.concurrent.TimeUnit.SECONDS);
+            if (pair.isPresent()) {
+                var data = pair.get().publicKey().data();
+                if (data.expiresAt().toEpochMilli() > System.currentTimeMillis() + 60_000)
+                    return new Cert(pair.get().privateKey(), data.key().getEncoded(), data.keySignature(), data.expiresAt().toEpochMilli());
+            }
+        } catch (Exception | LinkageError ignored) {
+            // no key from the game (a mod switched chat signing off): ask Mojang below
+        }
+        try {
+            HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create("https://api.minecraftservices.com/player/certificates"))
+                    .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() != 200) {
+                because(r.statusCode() == 401 ? "your Microsoft sign-in has expired (restart the game from the launcher)"
+                        : "Mojang did not give a sign-in key (HTTP " + r.statusCode() + ")");
+                signWarn("Mojang gave no player key (HTTP " + r.statusCode() + ")");
+                return null;
+            }
+            Map<String, Object> o = Json.parseObject(r.body());
+            if (!(o.get("keyPair") instanceof Map<?, ?> kp) || !(kp.get("privateKey") instanceof String priv) || !(kp.get("publicKey") instanceof String pub)
+                    || !(o.get("publicKeySignatureV2") instanceof String sig) || !(o.get("expiresAt") instanceof String exp)) {
+                signWarn("Mojang's player key answer was not understood");
+                return null;
+            }
+            var factory = java.security.KeyFactory.getInstance("RSA");
+            var privateKey = factory.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(pem(priv)));
+            return new Cert(privateKey, pem(pub), java.util.Base64.getMimeDecoder().decode(sig), java.time.Instant.parse(exp).toEpochMilli());
+        } catch (Exception e) {
+            because("Mojang could not be reached for a sign-in key");
+            signWarn("could not get a player key (" + e.getClass().getSimpleName() + ")");
+            return null;
+        }
+    }
+
+    private static byte[] pem(String pem) {
+        return java.util.Base64.getMimeDecoder().decode(pem.replaceAll("-----[A-Z ]+-----", "").trim());
+    }
+
+    /**
+     * Sign-in that needs no call from the Krovex server to Mojang (Mojang blocks Cloudflare, where that server runs):
+     * the server gets the player key Mojang signed for this account, a proof made with that key over the server's
+     * one-time id, and the profile Mojang signed (id + name). It checks all three with Mojang's public keys.
+     * The access token and the private key never leave this PC.
+     */
+    private static String signInCert(MinecraftClient mc, com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String accessToken) throws Exception {
+        Cert cert = playerCert(mc, accessToken);
+        if (cert == null) return null;
+        var result = sessions.fetchProfile(me, true);
+        com.mojang.authlib.properties.Property textures = null;
+        if (result != null && result.profile() != null)
+            for (var prop : result.profile().properties().get("textures")) if (prop.hasSignature()) { textures = prop; break; }
+        if (textures == null) { because("Mojang did not send your signed profile"); signWarn("Mojang gave no signed profile"); return null; }
         HttpResponse<String> start = HTTP.send(request("/auth/start").POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
-        if (start.statusCode() != 200) return null;
-        Object serverId = Json.parseObject(start.body()).get("serverId");
-        if (!(serverId instanceof String sid)) return null;
-        sessions.joinServer(me, accessToken, sid);
-        HttpResponse<String> fin = HTTP.send(request("/auth/finish").POST(HttpRequest.BodyPublishers.ofString(
-                "{\"name\":" + Json.write(name, false) + ",\"serverId\":\"" + sid + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
-        if (fin.statusCode() != 200) return null;
-        Object t = Json.parseObject(fin.body()).get("token");
-        return t instanceof String s ? s : null;
+        if (start.statusCode() != 200) { because("the Krovex server is not answering (HTTP " + start.statusCode() + ")"); signWarn("server /auth/start HTTP " + start.statusCode()); return null; }
+        if (!(Json.parseObject(start.body()).get("serverId") instanceof String sid) || !sid.matches("[0-9a-f]{32}")) return null;
+        var signer = java.security.Signature.getInstance("SHA256withRSA");
+        signer.initSign(cert.privateKey());
+        signer.update(("krovex-capes:" + sid).getBytes(StandardCharsets.UTF_8));
+        var b64 = java.util.Base64.getEncoder();
+        String body = "{\"serverId\":\"" + sid + "\",\"uuid\":\"" + me.toString().replace("-", "") + "\",\"expiresAt\":" + cert.expiresAt()
+                + ",\"publicKey\":\"" + b64.encodeToString(cert.publicKey()) + "\",\"keySignature\":\"" + b64.encodeToString(cert.signature())
+                + "\",\"proof\":\"" + b64.encodeToString(signer.sign()) + "\",\"textures\":" + Json.write(textures.value(), false)
+                + ",\"texturesSignature\":" + Json.write(textures.signature(), false) + "}";
+        HttpResponse<String> fin = HTTP.send(request("/auth/cert").POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+        if (fin.statusCode() != 200) {
+            String why = fin.body() == null ? "" : fin.body().replaceAll("[^A-Za-z0-9 ,.:{}\"_-]", "");
+            because("the Krovex server did not accept the sign-in (HTTP " + fin.statusCode() + ")");
+            signWarn("server /auth/cert HTTP " + fin.statusCode() + " " + (why.length() > 120 ? why.substring(0, 120) : why));
+            return null;
+        }
+        return Json.parseObject(fin.body()).get("token") instanceof String s ? s : null;
+    }
+
+    /** Microsoft account sign-in; returns the cape server token or null (reason in {@link #reason}). */
+    private static String signInMojang(com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String name, String accessToken) throws Exception {
+        try {
+            String viaCert = signInCert(MinecraftClient.getInstance(), sessions, me, accessToken);
+            if (viaCert != null) return viaCert;
+        } catch (java.io.IOException e) {
+            because("the Krovex server could not be reached (check your internet)");
+            signWarn("certificate sign-in error (" + e.getClass().getSimpleName() + ")");
+        } catch (Exception | LinkageError e) {
+            because("the sign-in did not work (" + e.getClass().getSimpleName() + ")");
+            signWarn("certificate sign-in error (" + e.getClass().getSimpleName() + ")");
+        }
+        // the old join + /auth/finish route is not tried: Mojang blocks the server's half of it, so it always failed
+        return null;
     }
 
     /**
@@ -319,13 +465,13 @@ public final class CapeSync {
     private static String signInOffline(String name) throws Exception {
         if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")) { account = Account.OFFLINE_UNSUPPORTED; return null; }
         String secret = offlineSecret();
-        if (secret == null) return null;
+        if (secret == null) { because("this PC's offline key could not be saved"); return null; }
         String uuid = offlineUuid(name).toString().replace("-", "");
         HttpResponse<String> r = HTTP.send(request("/auth/offline").POST(HttpRequest.BodyPublishers.ofString(
                 "{\"name\":\"" + name + "\",\"uuid\":\"" + uuid + "\",\"secret\":\"" + secret + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
         if (r.statusCode() == 403) { account = Account.OFFLINE_NAME_TAKEN; return null; }
         if (r.statusCode() == 400) { account = Account.OFFLINE_UNSUPPORTED; return null; }
-        if (r.statusCode() != 200) return null;
+        if (r.statusCode() != 200) { because("the Krovex server is not answering (HTTP " + r.statusCode() + ")"); return null; }
         Object t = Json.parseObject(r.body()).get("token");
         return t instanceof String s ? s : null;
     }

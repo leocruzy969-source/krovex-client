@@ -1,18 +1,20 @@
 {
-  "version": "0.1.189",
+  "version": "0.1.193",
   "label": "Beta 1.0",
-  "date": "Dec 13, 2026",
+  "date": "Dec 14, 2026",
   "new": [
-    "Kill Effects are short shows now, with Theme burst and Frost added",
-    "Kill Effects: Size and Particles sliders, and a calmer look without the big burst",
-    "Clear View: hides the pumpkin, frost, portal and nausea pictures on your screen"
+    "Shulker Box Preview: hover a shulker box to see inside it",
+    "Capes, wings, hats, pets and friends now really sync between players",
+    "Cosmetics and Friends show if you are connected to Krovex, and why not",
+    "Custom Crosshair steps aside for any indicator mod, not just one",
+    "The update notes scroll, so nothing gets cut off"
   ],
   "improved": [
-    "Motion Blur is smoother when you turn",
-    "Projectile Trails: Amount slider for fewer particles",
-    "Update notes show once per update, and never on your first launch"
+    "Motion Blur is far lighter and natural; low strengths are now really subtle",
+    "The launcher's Friends card signs in the new way too",
+    "Clear View hides the pumpkin, frost, portal and nausea pictures"
   ],
   "fixed": [
-    "The same update notes could show again in every instance"
+    "Other players never saw your Krovex cosmetics and Friends stayed empty"
   ]
 }

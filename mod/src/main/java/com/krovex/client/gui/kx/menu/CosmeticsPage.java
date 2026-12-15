@@ -57,6 +57,7 @@ final class CosmeticsPage implements Page {
         float top = 236;
         Kx.glass(x, y, w, top, 22);
         Kx.head("Capes", x + 22, y + 20, 15, 500, 0xFFFFFFFF);
+        ConnChip.draw("cos-conn", x + w - 22, y + 12);
         float rw = Ui.pillW("Reset to default");
         if (Ui.smallPill("cos-reset", "Reset to default", x + w / 2 - rw / 2, y + 10, rw, 36))
             Kx.confirmReset("Your cosmetics go back to default: no cape, no wings, no hat, no pet, no trail, emote camera on, sharing on, wavy on at 100%.", () -> {

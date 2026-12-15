@@ -110,12 +110,13 @@ public final class MotionBlur {
             GpuTextureView screen = target.getColorAttachmentView();
             if (historyValid) {
                 double strength = Math.clamp(Features.value(ID, "strength", .5), .05, 1);
-                double tau = .006 + .045 * strength;                             // seconds the trail takes to fade to about a third
-                float k = (float) (Math.round(Math.min(.85, Math.exp(-smoothDt / tau)) * LEVELS) / (double) LEVELS);
-                double shutter = .004 + .022 * strength;                         // seconds of camera turn smeared into one frame
+                double ease = strength * strength;                                   // low settings are much gentler than a straight line
+                double tau = .0002 + .0103 * ease;                             // seconds the trail takes to fade to about a third
+                float k = (float) (Math.round(Math.min(.4, Math.exp(-smoothDt / tau)) * LEVELS) / (double) LEVELS);
+                double shutter = .0002 + .0078 * ease;                         // seconds of camera turn smeared into one frame
                 double fovY = Math.clamp(client.options.getFov().getValue(), 30, 140), fovX = fovY * w / (double) h;
                 double sx = yawSpeed * shutter * Math.cos(Math.toRadians(pitch)) / Math.min(fovX, 170), sy = pitchSpeed * shutter / fovY;
-                double len = Math.hypot(sx, sy), max = .09;
+                double len = Math.hypot(sx, sy), max = .004 + .031 * strength;
                 if (len > max) { sx *= max / len; sy *= max / len; }
                 if (len < .5 / w) { sx = 0; sy = 0; }
                 if (config == null) config = device.createBuffer(() -> "Krovex motion blur config", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16L);

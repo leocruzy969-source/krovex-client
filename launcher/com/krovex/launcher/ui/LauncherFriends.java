@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
 
 /**
  * The launcher's small client for the Krovex friends server (the same server and sign-in as the game's CapeSync):
- * - Microsoft account: POST /auth/start gives a one-time id, the launcher tells Mojang "I join server [id]" with the
- *   account's Minecraft access token (that token goes ONLY to Mojang), POST /auth/finish gives the Krovex token;
+ * - Microsoft account: a Mojang-signed player key + signed profile, checked by POST /auth/cert (see signInCert);
+ *   the account's Minecraft access token goes ONLY to Mojang;
  * - offline account: POST /auth/offline with the Java offline UUID of the name and this PC's secret from
  *   [user.home]/.krovex/offline-key.txt. The launcher never creates that file: the game does on its first sign-in.
  * The Krovex token is kept in memory only and is never logged. Every method here blocks: call them off the Swing
@@ -30,7 +30,6 @@ final class LauncherFriends {
     private LauncherFriends() {}
 
     static final String BASE = "https://krovex-capes.krovex-capes.workers.dev";
-    private static final String MOJANG_JOIN = "https://sessionserver.mojang.com/session/minecraft/join";
     /** A server address the launcher is willing to hand to the game (also used before showing one). */
     static final Pattern ADDRESS = Pattern.compile("^[A-Za-z0-9._\\-:\\[\\]]{1,255}$");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -178,28 +177,68 @@ final class LauncherFriends {
         String uuid = fresh == null || fresh.minecraftUuid() == null ? "" : fresh.minecraftUuid().replace("-", "").toLowerCase(java.util.Locale.ROOT);
         if (accessToken == null || accessToken.length() < 20 || !HEX32.matcher(uuid).matches() || name == null) return State.SESSION;
 
+        return signInCert(accessToken, uuid);
+    }
+
+    /**
+     * Sign-in that needs no call from the Krovex server to Mojang (Mojang blocks Cloudflare, where that server runs; the
+     * old /auth/finish route never worked for that reason). The same method as the game's CapeSync:
+     * 1. Mojang gives this account a player key (api.minecraftservices.com/player/certificates; the access token goes
+     *    ONLY to Mojang), with Mojang's signature over (uuid, expiry, public key);
+     * 2. Mojang's session server gives the signed profile (id + name);
+     * 3. the launcher signs the server's one-time id with the player key and sends key, Mojang's signatures and the
+     *    proof to POST /auth/cert, which checks all of them with Mojang's public keys.
+     * The private key and the access token never leave this PC.
+     */
+    private static State signInCert(String accessToken, String uuid) throws Exception {
+        HttpResponse<String> certs = HTTP.send(HttpRequest.newBuilder(URI.create("https://api.minecraftservices.com/player/certificates"))
+                .timeout(Duration.ofSeconds(10)).header("authorization", "Bearer " + accessToken).header("content-type", "application/json")
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        if (certs.statusCode() == 401 || certs.statusCode() == 403) return State.SESSION;
+        if (certs.statusCode() != 200) return State.UNREACHABLE;
+        Map<String, Object> c = Json.parseObject(certs.body());
+        if (!(c.get("keyPair") instanceof Map<?, ?> kp) || !(kp.get("privateKey") instanceof String priv) || !(kp.get("publicKey") instanceof String pub)
+                || !(c.get("publicKeySignatureV2") instanceof String keySig) || !(c.get("expiresAt") instanceof String exp))
+            return State.UNREACHABLE;
+        long expiresAt = java.time.Instant.parse(exp).toEpochMilli();
+        java.security.PrivateKey privateKey = java.security.KeyFactory.getInstance("RSA")
+                .generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(pem(priv)));
+
+        HttpResponse<String> prof = HTTP.send(HttpRequest.newBuilder(URI.create(
+                "https://sessionserver.mojang.com/session/minecraft/profile/" + uuid + "?unsigned=false"))
+                .timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        if (prof.statusCode() != 200) return State.UNREACHABLE;
+        String textures = null, texturesSig = null;
+        if (Json.parseObject(prof.body()).get("properties") instanceof List<?> props)
+            for (Object o : props)
+                if (o instanceof Map<?, ?> m && "textures".equals(m.get("name")) && m.get("value") instanceof String v
+                        && m.get("signature") instanceof String s) { textures = v; texturesSig = s; break; }
+        if (textures == null) return State.UNREACHABLE;
+
         HttpResponse<String> start = HTTP.send(request("/auth/start").POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
         if (start.statusCode() != 200) return State.UNREACHABLE;
-        Object serverId = Json.parseObject(start.body()).get("serverId");
-        if (!(serverId instanceof String sid) || !sid.matches("[A-Za-z0-9_-]{8,64}")) return State.UNREACHABLE;
-
-        // Mojang's server-join check: the access token goes to Mojang only
-        String join = "{\"accessToken\":" + Json.write(accessToken, false) + ",\"selectedProfile\":\"" + uuid
-                + "\",\"serverId\":\"" + sid + "\"}";
-        HttpResponse<Void> joined = HTTP.send(HttpRequest.newBuilder(URI.create(MOJANG_JOIN)).timeout(Duration.ofSeconds(10))
-                .header("content-type", "application/json").POST(HttpRequest.BodyPublishers.ofString(join)).build(),
-                HttpResponse.BodyHandlers.discarding());
-        if (joined.statusCode() == 401 || joined.statusCode() == 403) return State.SESSION;
-        if (joined.statusCode() / 100 != 2) return State.UNREACHABLE;
-
-        HttpResponse<String> fin = HTTP.send(request("/auth/finish").POST(HttpRequest.BodyPublishers.ofString(
-                "{\"name\":" + Json.write(name, false) + ",\"serverId\":\"" + sid + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+        if (!(Json.parseObject(start.body()).get("serverId") instanceof String sid) || !HEX32.matcher(sid).matches()) return State.UNREACHABLE;
+        java.security.Signature signer = java.security.Signature.getInstance("SHA256withRSA");
+        signer.initSign(privateKey);
+        signer.update(("krovex-capes:" + sid).getBytes(StandardCharsets.UTF_8));
+        java.util.Base64.Encoder b64 = java.util.Base64.getEncoder();
+        String body = "{\"serverId\":\"" + sid + "\",\"uuid\":\"" + uuid + "\",\"expiresAt\":" + expiresAt
+                + ",\"publicKey\":\"" + b64.encodeToString(pem(pub)) + "\",\"keySignature\":\""
+                + b64.encodeToString(java.util.Base64.getMimeDecoder().decode(keySig)) + "\",\"proof\":\"" + b64.encodeToString(signer.sign())
+                + "\",\"textures\":" + Json.write(textures, false) + ",\"texturesSignature\":" + Json.write(texturesSig, false) + "}";
+        HttpResponse<String> fin = HTTP.send(request("/auth/cert").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        if (fin.statusCode() == 401 || fin.statusCode() == 403) return State.SESSION;
         if (fin.statusCode() != 200) return State.UNREACHABLE;
         Object t = Json.parseObject(fin.body()).get("token");
         if (!(t instanceof String s) || s.isEmpty()) return State.UNREACHABLE;
         token = s;
         return State.OK;
+    }
+
+    private static byte[] pem(String pem) {
+        return java.util.Base64.getMimeDecoder().decode(pem.replaceAll("-----[A-Z ]+-----", "").trim());
     }
 
     private static State signInOffline(String name) throws Exception {

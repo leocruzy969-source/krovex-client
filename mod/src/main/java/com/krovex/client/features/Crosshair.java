@@ -95,6 +95,27 @@ public final class Crosshair {
         return mobs && target instanceof net.minecraft.entity.LivingEntity;
     }
 
+    // ---- other mods drawing into the crosshair (found by watching what is drawn while the game draws the crosshair)
+    private static boolean inCrosshair, otherDrewNow, otherDrewLast;
+
+    /** The game starts drawing the crosshair: open the watch window and keep last frame's answer. */
+    public static void crosshairBegin() {
+        otherDrewLast = otherDrewNow;
+        otherDrewNow = false;
+        inCrosshair = true;
+    }
+
+    public static void crosshairEnd() { inCrosshair = false; }
+
+    public static boolean watching() { return inCrosshair; }
+
+    /** A picture was drawn while the crosshair is being drawn: one that is neither the game's nor ours is another mod's. */
+    public static void sawPicture(net.minecraft.util.Identifier id) {
+        if (!inCrosshair || id == null) return;
+        String ns = id.getNamespace();
+        if (!"minecraft".equals(ns) && !"krovex-client".equals(ns)) otherDrewNow = true;
+    }
+
     /** With the Krovex module on, the other mod's corner picture is not drawn (ours takes its place). */
     public static boolean hidesSprite(net.minecraft.util.Identifier id) {
         return id != null && OTHER_MOD.equals(id.getNamespace()) && indicatorOn();
@@ -264,7 +285,11 @@ public final class Crosshair {
             }
         }
         // the Crosshair Indicator mod draws its own crosshair right after this one: ours steps aside so only that one shows
-        if (!indicator && on() && otherIndicatorMod() && aiming(false)) return true;
+        if (!indicator && on() && Features.flag(ID, "giveway", true)) {
+            if (otherIndicatorMod() && aiming(false)) return true;
+            // any other mod that drew its own picture into the crosshair last frame while you aim at something
+            if (otherDrewLast && MinecraftClient.getInstance().targetedEntity != null) return true;
+        }
         if (!on()) return false;
         try {
             MinecraftClient mc = MinecraftClient.getInstance();

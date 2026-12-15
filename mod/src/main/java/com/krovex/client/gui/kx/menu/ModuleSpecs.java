@@ -71,6 +71,11 @@ final class ModuleSpecs {
                 l.add(new Flag("Totem particles", "totem", true));
                 l.add(new Setting("Burst limit", 32, 256, 128, 32, false));
             }
+            case "shulker-preview" -> {
+                l.add(new Flag("Colour like the box", "colour", true));
+                l.add(new Flag("Chests and other containers too", "others", true));
+                l.add(new Flag("Only while holding Shift", "shift", false));
+            }
             case "clear-view" -> {
                 l.add(new Flag("Pumpkin (and other worn overlays)", "pumpkin", true));
                 l.add(new Flag("Powder snow frost", "frost", true));
@@ -216,6 +221,7 @@ final class ModuleSpecs {
                 l.add(new Slider("Pixel size (drawn)", "pixel", 1, 6, 2, 1, v -> Math.round(v) + " px"));
                 l.add(new Slider("Opacity", "opacity", .2, 1, 1, .05, ModuleSpecs::pct));
                 l.add(new Flag("Dark outline", "outline", true));
+                l.add(new Flag("Step aside for indicator mods", "giveway", true));
             }
             case "armor-status" -> {
                 l.add(new Choice("Layout", "layout", new String[] {"Column", "Row"}));
@@ -288,7 +294,7 @@ final class ModuleSpecs {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
                 l.add(new Slider("Brightness", "strength", .3, 2, 1, .05, ModuleSpecs::pct));
             }
-            case "motion-blur" -> l.add(new Slider("Strength", "strength", .1, 1, .5, .05, ModuleSpecs::pct));
+            case "motion-blur" -> l.add(new Slider("Strength", "strength", .05, 1, .5, .05, ModuleSpecs::pct));
             case "time-changer" -> l.add(new Slider("Time of day", "hour", 0, 24, 12, .5, ModuleSpecs::hour));
             case "boss-titles" -> {
                 l.add(new Flag("Hide the boss bar", "hidebar", false));
@@ -342,6 +348,7 @@ final class ModuleSpecs {
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
             case "particle-controls" -> "Switch off the particles you don't want to see. Only changes what you see.";
+            case "shulker-preview" -> "Works in any inventory screen, also the creative one. The picture replaces the text list of the box's items. Only you see it.";
             case "clear-view" -> "Only the pictures over your screen are hidden. Freezing, nausea and portals still work the same, and other players see no difference. The green tint only shows when Distortion Effects is turned down in Accessibility. For fire use Low Fire.";
             case "low-fire" -> "Only the fire on your own screen. Other players still see you burning.";
             case "weather-changer" -> "Only what you see changes. The game still plays by the real weather, so a Riptide trident only works in real rain.";
@@ -350,7 +357,7 @@ final class ModuleSpecs {
             case "chat-heads" -> "Works in the normal chat and the Krovex chat. New messages get a face; ones already in chat stay as they are.";
             case "kill-effects" -> "Plays where a player you hit in the last 5 seconds dies. Only you see and hear it. Each effect is a short show that ends in a burst. For a calmer look lower Particles or switch the big burst off. Lightning always thunders. Test effect plays it four blocks in front of you.";
             case "glint-colour" -> "Recolours the enchantment shine for you only. Resource pack glints keep their pattern and get the new colour.";
-            case "motion-blur" -> "Turns are smeared into one smooth streak. Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
+            case "motion-blur" -> "A light, natural blur along the way you turn, like a camera. Sharp when you stand still. Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
             case "time-changer" -> "06:00 is sunrise, 12:00 noon, 18:00 sunset, 00:00 midnight. Only what you see changes: the real time keeps running and mobs act on it.";
             case "boss-titles" -> "Titles are the big text in the middle of the screen (and the line under it). The boss bar is the bar at the top.";
             case "totem-pops" -> "Yours on the left, theirs on the right. The other player is the last one you hit. Resets when you die or the fight goes quiet.";
@@ -366,7 +373,7 @@ final class ModuleSpecs {
             case "small-held-items" -> "Switching it on or off reloads resources once.";
             case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
             case "crosshair-indicator" -> "Works with or without Custom Crosshair. Replaces the Crosshair Indicator mod's corners while it is on. Drawn uses your drawn crosshair.";
-            case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it.";
+            case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it. Step aside: when another mod draws its own crosshair picture while you aim at something, yours hides so only that one shows.";
             case "toggle-sprint" -> "If the game's own Sprint: Toggle option is on, that one is used instead.";
             case "chat-plus" -> "Right-click copies the whole message to your clipboard.";
             case "own-nametag" -> "Only you see it. Shown in third person (F5).";

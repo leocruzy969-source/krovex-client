@@ -109,6 +109,7 @@ final class FriendsPage implements Page {
         float top = Friends.on() ? 276 : 110;
         Kx.glass(x, y, w, top, 22);
         Kx.head("Friends", x + 22, y + 20, 15, 500, 0xFFFFFFFF);
+        if (Friends.on()) ConnChip.draw("fr-conn", x + w - 22, y + 12);
         Kx.text("Use Krovex friends", x + 22, y + 60, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean on = Kx.toggle("fr-on", x + w - 22 - 56, y + 48, Friends.on());
         if (on != Friends.on()) { s.setFlag("friends", on); store.save(); if (on) Friends.refresh(); }
@@ -169,7 +170,7 @@ final class FriendsPage implements Page {
         float ry = ly - off;
         if (count == 0) {
             Kx.glass(x, ry, w, rh, 20);
-            Kx.text(Friends.loaded() ? "No friends yet" : "Loading...", x + 18, ry + 14, 15, 800, 0xFFFFFFFF);
+            Kx.text(Friends.loaded() ? "No friends yet" : CapeSync.connection() == CapeSync.Conn.NOT_CONNECTED ? "Can't load your friends right now" : "Loading...", x + 18, ry + 14, 15, 800, 0xFFFFFFFF);
             Kx.text("Add a friend by name. They see you once they add you back.", x + 18, ry + 36, Kx.sz(13), 500, Kx.SUB);
             ry += rh + gap;
         }

@@ -100,6 +100,8 @@ public final class ModuleRegistry {
                     "Lowers the fire on your screen while you burn, so you can still see. Height and see-through amount.", true),
             new ModuleDefinition("clear-view", "Clear View", ModuleCategory.RENDERING,
                     "Hides the pictures that cover your screen: carved pumpkin, powder snow frost, portal swirl and the green nausea tint.", true),
+            new ModuleDefinition("shulker-preview", "Shulker Box Preview", ModuleCategory.UTILITY,
+                    "Hover a shulker box in your inventory to see inside it, like opening it: the items in a grid in the box's colour.", true),
             new ModuleDefinition("shield-size", "Shield Size", ModuleCategory.RENDERING,
                     "Makes the shield in your hand smaller or bigger, also while you block.", true),
             new ModuleDefinition("totem-size", "Totem Size", ModuleCategory.RENDERING,
