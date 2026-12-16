@@ -421,15 +421,16 @@ public final class Kx {
     //   Sunset 123 #BF4100/#E38A58, Gold 144 #8F5300/#C79442, Crimson 90 #ED2C2E/#FA7E8B,
     //   Rose 57 #EA2487/#F27AC2, Midnight 318 #0C5DE0/#62A1EA, Obsidian Red 96 #E82F1E/#F87F81.
     private static final String[] THEME_NAMES = {
-        KxPrefs.PURPLE, KxPrefs.OCEAN, KxPrefs.EMERALD, KxPrefs.MINT, KxPrefs.SUNSET, KxPrefs.GOLD, KxPrefs.CRIMSON,
+        KxPrefs.PURPLE, KxPrefs.NIGHTFALL, KxPrefs.OCEAN, KxPrefs.EMERALD, KxPrefs.MINT, KxPrefs.SUNSET, KxPrefs.GOLD, KxPrefs.CRIMSON,
         KxPrefs.ROSE, KxPrefs.MIDNIGHT, KxPrefs.OBSIDIAN_RED, KxPrefs.BLACK, KxPrefs.MONO, KxPrefs.CUSTOM
     };
     /** Fixed accent rotation per theme; Custom uses KxPrefs.hue instead (see themeHue). */
-    private static final int[] THEME_HUES = {0, 291, 246, 267, 123, 144, 90, 57, 318, 96, 0, 0, 0};
+    private static final int[] THEME_HUES = {0, 0, 291, 246, 267, 123, 144, 90, 57, 318, 96, 0, 0, 0};
     /** Black glass surfaces (DeckTheme.setBlack, Kx.blacken) instead of the purple-tinted glass. */
-    private static final boolean[] THEME_BLACK = {false, false, false, false, false, false, false, false, true, true, true, false, false};
+    private static final boolean[] THEME_BLACK = {false, true, false, false, false, false, false, false, false, true, true, true, false, false};
     private static final String[] THEME_DESCRIPTIONS = {
         "Default",
+        "Deep navy with soft violet",
         "Cool cyan glass",
         "Deep green glass",
         "Fresh teal glass",
@@ -446,6 +447,7 @@ public final class Kx {
     // Card preview gradients in base-purple space; rotated by the theme hue in themePreview().
     private static final int[] PREVIEW_GLASS = {-3885571, -8635667, -12906609};
     private static final int[] PREVIEW_BLACK = {-5796870, -15264481, -16448249};
+    private static final int[] PREVIEW_NIGHT = {0xFFA78BFA, 0xFF1B1D32, 0xFF07080E};
     private static final int[] PREVIEW_MONO = {-1710101, -9735552, -15656921};
 
     /** Number of menu themes in the table. */
@@ -510,6 +512,10 @@ public final class Kx {
             return PREVIEW_MONO.clone();
         }
 
+        if (KxPrefs.NIGHTFALL.equals(theme)) {
+            return PREVIEW_NIGHT.clone();
+        }
+
         int[] cols = (themeBlack(theme) ? PREVIEW_BLACK : PREVIEW_GLASS).clone();
         int h = themeHue(theme, customHue);
         for (int k = 0; k < cols.length; k++) {
@@ -544,6 +550,7 @@ public final class Kx {
         float y = .2126f * r + .7152f * g + .0722f * b;
         float k = .42f;                                                     // keep 42% of the brightness
         float nr = (y + (r - y) * .30f) * k, ng = (y + (g - y) * .30f) * k, nb = (y + (b - y) * .30f) * k + 2;
+        if (KxPrefs.NIGHTFALL.equals(KxPrefs.get().theme)) { ng += 2; nb += 10; }   // navy instead of neutral black
         int or = Math.clamp(Math.round(r + (nr - r) * t), 0, 255);
         int og = Math.clamp(Math.round(g + (ng - g) * t), 0, 255);
         int ob = Math.clamp(Math.round(b + (nb - b) * t), 0, 255);

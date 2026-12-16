@@ -27,24 +27,27 @@ public final class Glass {
     public static final Map<String, Integer> THEMES = new LinkedHashMap<>();
     static {
         THEMES.put("Krovex Purple", 0);
+        THEMES.put("Nightfall", 0);
         THEMES.put("Krovex Green", -182);
         THEMES.put("Black", 0);
     }
     /** The dot colour shown for each theme in the picker (the design's swatches, raw). */
-    public static final Map<String, Integer> THEME_DOTS = Map.of("Krovex Purple", 0xFF7C3AED, "Krovex Green", 0xFF6FCB2E,
+    public static final Map<String, Integer> THEME_DOTS = Map.of("Krovex Purple", 0xFF7C3AED, "Nightfall", 0xFF1B1D32, "Krovex Green", 0xFF6FCB2E,
             "Black", 0xFF1A1A1A);
 
-    private static String theme = "Krovex Purple";
+    private static String theme = "Nightfall";
     private static boolean mono;
+    private static boolean night = true;
     private static float[] matrix = identity();
     private static final List<Runnable> LISTENERS = new ArrayList<>();
 
     public static String theme() { return theme; }
 
     public static void setTheme(String name) {
-        if (!THEMES.containsKey(name)) name = "Krovex Purple";
+        if (!THEMES.containsKey(name)) name = "Nightfall";
         theme = name;
         mono = name.equals("Black");
+        night = name.equals("Nightfall");
         int deg = THEMES.get(name);
         matrix = deg == 0 ? identity() : hueRotate(deg);
         COLOR_CACHE.clear();
@@ -71,10 +74,25 @@ public final class Glass {
             int y = (int) Math.round(.2126 * r + .7152 * g + .0722 * b);
             return a << 24 | y << 16 | y << 8 | y;
         }
+        if (night) return nightfall(a, r, g, b);
         float[] m = matrix;
         int nr = clamp(Math.round(m[0] * r + m[1] * g + m[2] * b)), ng = clamp(Math.round(m[3] * r + m[4] * g + m[5] * b)),
                 nb = clamp(Math.round(m[6] * r + m[7] * g + m[8] * b));
         return a << 24 | nr << 16 | ng << 8 | nb;
+    }
+
+    /**
+     * Nightfall (the website's colours, same step as the game's theme): the darker a purple is, the more it is pulled to
+     * a deep navy; bright violet accents and light text are untouched.
+     */
+    private static int nightfall(int a, int r, int g, int b) {
+        int mx = Math.max(r, Math.max(g, b));
+        if (mx >= 0xB4) return a << 24 | r << 16 | g << 8 | b;
+        float t = mx <= 0x78 ? 1f : (0xB4 - mx) / (float) (0xB4 - 0x78);
+        float y = .2126f * r + .7152f * g + .0722f * b, k = .42f;
+        float nr = (y + (r - y) * .30f) * k, ng = (y + (g - y) * .30f) * k + 2, nb = (y + (b - y) * .30f) * k + 12;
+        return a << 24 | clamp(Math.round(r + (nr - r) * t)) << 16 | clamp(Math.round(g + (ng - g) * t)) << 8
+                | clamp(Math.round(b + (nb - b) * t));
     }
 
     /** A colour that must NOT follow the theme (pictures, the user's own colours). */

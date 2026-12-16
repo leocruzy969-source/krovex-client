@@ -787,6 +787,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
                 case "Krovex Purple" -> new int[] {0xFFC4B5FD, 0xFF7C3AED};
                 case "Krovex Green" -> new int[] {0xFFBEF264, 0xFF4D7C0F};
                 case "Black" -> new int[] {0xFF3A3A44, 0xFF0A0A0F};
+                case "Nightfall" -> new int[] {0xFFA78BFA, 0xFF0D0E19};
                 default -> {
                     Color c = accents.getOrDefault(name, Glass.raw(Glass.THEME_DOTS.getOrDefault(name, Glass.ACCENT)));
                     yield new int[] {c.brighter().getRGB(), c.getRGB()};

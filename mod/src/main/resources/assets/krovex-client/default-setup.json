@@ -185,12 +185,12 @@
   "active": "overcast"
  },
  "theme": {
-  "menu": "Purple Glass",
-  "hue": 55,
+  "menu": "Nightfall",
+  "hue": 0,
   "rainbow": false,
   "rainbowSpeed": 1.0,
   "bubbly": false,
-  "hudTheme": "custom-builtin-krovex-purple"
+  "hudTheme": "builtin-nightfall"
  },
  "cg": {
   "on": true,

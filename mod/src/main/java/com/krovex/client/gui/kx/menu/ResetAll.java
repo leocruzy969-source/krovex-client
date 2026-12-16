@@ -26,7 +26,7 @@ final class ResetAll {
         var skies = KrovexClientMod.skyPresetStore();
         if (skies != null) { skies.setEnabled(false); skies.save(); }
         KxPrefs p = KxPrefs.get();
-        p.theme = KxPrefs.PURPLE;
+        p.theme = KxPrefs.NIGHTFALL;
         p.hue = 0;
         p.menuStyle = KxPrefs.STYLE_NEW;
         p.deckAccent = "violet";

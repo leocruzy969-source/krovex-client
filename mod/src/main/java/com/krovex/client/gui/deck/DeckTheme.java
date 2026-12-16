@@ -163,6 +163,7 @@ public final class DeckTheme {
         if (want) setStrong(); else setNormal();
         blackSurfaces = com.krovex.client.gui.kx.Kx.themeBlack(th);
         if (blackSurfaces) setBlack(want);
+        if (th.equals(KxPrefs.NIGHTFALL)) setNightfall(want);
         recolourAll();
         strong = want;
         ready = true;
@@ -250,6 +251,33 @@ public final class DeckTheme {
         LIVE_CHIP_FILL = rgba(4, 4, 7, .72);
         GRID_FADE = 0x08080C;
         GRID_FADE_A = strongLook ? .70 : 1;
+    }
+
+    /** Nightfall (the website's colours): setBlack's surfaces turned deep navy, thin cool borders, soft violet accents. */
+    static void setNightfall(boolean strongLook) {
+        BG = 0xFF05060A;
+        TEXT = 0xFFEEF1F8;
+        TEXT_2 = 0xFFB7BDD0;
+        MUTED = 0xFF858BA3;
+        LINE = rgba(214, 222, 245, .10);
+        LINE_2 = rgba(214, 222, 245, .18);
+        CHIP_BG = rgba(16, 18, 30, .62);
+        INPUT_BG = rgba(16, 18, 30, .72);
+        PANEL_TOP = strongLook ? 0xC01A1C30 : 0xF2141626;
+        PANEL_MID = strongLook ? 0xC40F111E : 0xF40D0E19;
+        PANEL_BOTTOM = strongLook ? 0xC8090A12 : 0xF6080911;
+        if (!strongLook) {
+            CARD_TOP = rgba(19, 21, 34, .94);
+            CARD_MID = rgba(16, 17, 29, .94);
+            CARD_BOTTOM = rgba(13, 14, 24, .94);
+        }
+        SWITCH_TRACK_OFF = 0xFF262A3D;
+        KNOB_OFF = 0xFF9298AE;
+        SLIDER_TRACK = 0xFF222537;
+        SWATCH_RING_INNER = 0xFF0B0C15;
+        PREVIEW_TOP = 0xFF111425;
+        PREVIEW_BOTTOM = 0xFF06070E;
+        GRID_FADE = 0x0B0C15;
     }
 
     /** The normal look: purple for everything active, the design's near-black (slightly purple) as the second colour. */

@@ -67,6 +67,10 @@ public final class ThemePresets {
                 .build();
     }
 
+    public static KrovexTheme nightfall() {
+        return make("builtin-nightfall", "Nightfall", 0xFFA78BFA, 0xFF0B0D16, 0xFF121422, 0xFFEEF1F8);
+    }
+
     public static KrovexTheme monochrome() {
         return KrovexTheme.builder()
                 .id("builtin-monochrome")
@@ -110,6 +114,7 @@ public final class ThemePresets {
                 make("builtin-amber-night", "Amber Night", 0xFFFFA630, 0xFF0C0F1C, 0xFF151A2E, 0xFFFFF4E0),
                 // Added presets (accent, background, panel, text). ThemeStore writes any missing builtin file
                 // on startup, so existing installs pick these up without touching edited themes.
+                nightfall(),
                 make("builtin-sakura", "Sakura", 0xFFFF9EC4, 0xFF170C14, 0xFF241420, 0xFFFFF0F6),
                 make("builtin-neon", "Neon", 0xFF39FF88, 0xFF08120C, 0xFF0F1E15, 0xFFE9FFF1),
                 make("builtin-sky", "Sky", 0xFF5AC8FA, 0xFF0A1218, 0xFF111D27, 0xFFEAF6FD),

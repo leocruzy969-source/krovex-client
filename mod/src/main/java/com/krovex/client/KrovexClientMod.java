@@ -91,7 +91,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         if (ui.freshFile) { ui.setupDone = hadConfig; ui.save(); }
         com.krovex.client.gui.kx.DefaultSetup.schedule(hadConfig);   // brand-new instance: the shipped default setup (PvP)
         themeStore = new ThemeStore(KrovexConfigPaths.configDir());
-        themeStore.setDefaultTheme(com.krovex.theme.ThemePresets::krovexPurple);   // shipped default theme of the client (the launcher keeps its own)
+        themeStore.setDefaultTheme(com.krovex.theme.ThemePresets::nightfall);   // shipped default theme of the client (the launcher keeps its own)
         themeStore.initializeIfNeeded();
 
         hudProfileStore = new HudProfileStore(KrovexConfigPaths.configDir());

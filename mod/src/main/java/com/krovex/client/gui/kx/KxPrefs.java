@@ -25,12 +25,13 @@ public final class KxPrefs {
     public static final String PURPLE = "Purple Glass", MONO = "Monochrome", CUSTOM = "Custom", BLACK = "Black";
     // Fixed-accent menu themes. The string is the value saved in ui-settings.json, so never rename one.
     // Hue, surfaces, description and card order live in the theme table in Kx.
+    public static final String NIGHTFALL = "Nightfall";
     public static final String OCEAN = "Ocean", EMERALD = "Emerald", MINT = "Mint", SUNSET = "Sunset", GOLD = "Gold",
             CRIMSON = "Crimson", ROSE = "Rose", MIDNIGHT = "Midnight", OBSIDIAN_RED = "Obsidian Red";
     /** Every menu theme name, in the Theme page's order. */
     public static boolean validTheme(String s) { return Kx.themeIndex(s) >= 0; }
 
-    public String theme = PURPLE;
+    public String theme = NIGHTFALL;
     public int hue = 0;                 // Custom theme accent: hue rotation in degrees from the purple
     public boolean reduceAnimations, reduceBlur, largerText, highContrast, colourBlind;
     public boolean clickSounds = true, customMenu = true, customChat = true, playIntro = true;

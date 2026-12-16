@@ -224,11 +224,11 @@ extends JFrame {
     }
 
     /**
-     * Theme (Krovex Purple, Krovex Green, Black) and font, from launcher-theme.txt / launcher-font.txt. The old accent
-     * file (launcher-accent.txt) is ignored on purpose; no file = Krovex Purple.
+     * Theme (Krovex Purple, Nightfall, Krovex Green, Black) and font, from launcher-theme.txt / launcher-font.txt. The old accent
+     * file (launcher-accent.txt) is ignored on purpose; no file = Nightfall.
      */
     private void loadAppearance() {
-        String name = "Krovex Purple", font = "Inter";   // the deck design is set in Inter (Deck.sans uses its own cuts for it)
+        String name = "Nightfall", font = "Inter";   // the deck design is set in Inter (Deck.sans uses its own cuts for it)
         try { name = java.nio.file.Files.readString(appearanceFile()).strip(); } catch (java.io.IOException ignored) { }
         try { font = java.nio.file.Files.readString(fontFile()).strip(); } catch (java.io.IOException ignored) { }
         Glass.setTheme(name);

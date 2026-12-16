@@ -1,8 +1,9 @@
 {
-  "version": "0.1.219",
+  "version": "0.1.222",
   "label": "Beta 1.1",
   "date": "Dec 15, 2026",
   "new": [
+    "Nightfall: a new deep navy theme, now the default",
     "A redesigned launcher and Settings page",
     "9 menu themes, 8 HUD colours and 8 skies",
     "A new Krovex menu with tabs, module cards and live previews (classic menu under Settings > Menu)",

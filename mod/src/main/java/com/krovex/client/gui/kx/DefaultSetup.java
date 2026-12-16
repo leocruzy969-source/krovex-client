@@ -1,7 +1,6 @@
 package com.krovex.client.gui.kx;
 
 import com.krovex.client.KrovexClientMod;
-import com.krovex.theme.ThemePresets;
 import com.krovex.theme.json.Json;
 import net.minecraft.client.MinecraftClient;
 
@@ -16,9 +15,6 @@ import java.util.Map;
  * Existing installs are never touched.
  */
 public final class DefaultSetup {
-    /** The author's HUD theme: Krovex Purple with the Poppins font. */
-    static final String THEME_ID = "custom-builtin-krovex-purple";
-
     private static boolean pending;
 
     private DefaultSetup() {}
@@ -38,8 +34,8 @@ public final class DefaultSetup {
             Map<String, Object> snap = Json.parseObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             var themes = KrovexClientMod.themeStore();
             KxSnapshot.apply(snap);
-            // the author's HUD look = the Krovex Purple preset itself + Poppins as the picked font (no "(edited)" copy)
-            if (themes != null) themes.setActiveThemeId(ThemePresets.krovexPurple().id());
+            // the author's HUD look = the Nightfall preset itself + Poppins as the picked font (no "(edited)" copy)
+            if (themes != null) themes.setActiveThemeId("builtin-nightfall");
             KxPrefs p = KxPrefs.get();
             p.hudFont = "Poppins";
             p.save();
