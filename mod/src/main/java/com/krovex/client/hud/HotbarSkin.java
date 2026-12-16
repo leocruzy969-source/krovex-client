@@ -32,7 +32,7 @@ public final class HotbarSkin {
         try {
             float k = (float) Math.clamp(Features.value(ID, "opacity", .6), 0, 1);
             boolean themed = Features.flag(ID, "accent", true);
-            int accent = Features.accent() | 0xFF000000;
+            int accent = com.krovex.client.features.ModuleColour.accent(ID, Features.accent()) | 0xFF000000;
             switch (kind) {
                 case 0 -> slab(c, gs, x, y, w, h, k);
                 case 1 -> {

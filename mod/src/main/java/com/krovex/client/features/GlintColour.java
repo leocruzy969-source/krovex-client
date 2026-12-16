@@ -32,8 +32,7 @@ public final class GlintColour {
         if (mc.getOverlay() != null || mc.getTextureManager() == null) return;      // a resource reload is running
         int want = VANILLA;
         if (Features.on(ID)) {
-            int i = (int) Math.clamp(Math.round(Features.value(ID, "colour", 0)), 0, HitColour.NAMES.length - 1);
-            int rgb = i == 0 ? Features.accentBright() & 0xFFFFFF : HitColour.rgb(i);
+            int rgb = HitColour.colourFor(ID, (int) Math.round(Features.value(ID, "colour", 0)));
             int k = (int) Math.round(Math.clamp(Features.value(ID, "strength", 1), .3, 2) * 20);
             want = k << 24 | quant(rgb);
         }

@@ -7,6 +7,9 @@ import com.krovex.launcher.network.LoaderCatalog;
 import com.krovex.launcher.network.VersionCatalogService;
 import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
+import com.krovex.launcher.ui.deck.Deck;
+import com.krovex.launcher.ui.deck.DeckButton;
+import com.krovex.launcher.ui.deck.DeckIcons;
 import com.krovex.launcher.ui.components.InstanceLogo;
 import com.krovex.theme.KrovexTheme;
 import java.awt.BasicStroke;
@@ -105,9 +108,9 @@ extends JDialog {
         heading.setOpaque(false);
         heading.setBorder(BorderFactory.createEmptyBorder(24, 24, 14, 24));
         JLabel title = dialogTitle = new JLabel("Create instance");
-        title.setFont(Glass.head(false, 24));
-        title.setForeground(LauncherStyle.INK);
-        title.setIcon(com.krovex.launcher.ui.MockupChrome.icon("brand", 34));
+        title.setFont(Deck.sans(500, 22, -.02f));
+        title.setForeground(Color.WHITE);
+        title.setIcon(com.krovex.launcher.ui.MockupChrome.icon("brand", 30));
         title.setIconTextGap(14);
         heading.add(title, BorderLayout.CENTER);
         JPanel closeHolder = new JPanel(new java.awt.GridBagLayout());
@@ -153,11 +156,12 @@ extends JDialog {
                 Shape shape = new RoundRectangle2D.Float(0, 0, w, h, r * 2, r * 2);
                 Shape old = g.getClip();
                 g.clip(shape);
-                Glass.backdrop(g, w, h);
-                g.setPaint(new GradientPaint(0, 0, Glass.c(0x8C28125A), w * .35f, h, Glass.c(0xA6160934)));
-                g.fill(shape);
+                Deck.backdrop(g, w, h);
                 g.setClip(old);
-                Glass.glass(g, 0, 0, w, h, r, true, false);
+                Graphics2D face = (Graphics2D) g.create();
+                face.clip(shape);
+                Deck.panel(face, 0, 0, w, h, r);
+                face.dispose();
                 g.dispose();
             }
         };
@@ -167,13 +171,9 @@ extends JDialog {
         return root;
     }
 
-    /** The design's 38px glass close button with the ✕ glyph. */
+    /** The design's 38px glass close button with the \u2715 glyph. */
     static JButton closeButton(Runnable action, String accessibleName) {
-        JButton close = LauncherStyle.button("✕", false, action);
-        close.setFont(Glass.body(true, 14));
-        close.setBorder(BorderFactory.createEmptyBorder());
-        close.setPreferredSize(new Dimension(38, 38));
-        close.setToolTipText("Close");
+        JButton close = DeckButton.iconButton("close", "Close", action).height(36);
         close.getAccessibleContext().setAccessibleName(accessibleName);
         return close;
     }
@@ -187,7 +187,7 @@ extends JDialog {
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         area.setBorder(BorderFactory.createEmptyBorder());
-        area.setFont(Glass.body(bold, size));
+        area.setFont(Deck.sans(bold ? 500 : 400, size));
         area.setForeground(colour);
         area.setAlignmentX(LEFT_ALIGNMENT);
         return area;
@@ -217,7 +217,7 @@ extends JDialog {
         outer.setOpaque(false);
         outer.setLayout(new BoxLayout(outer, 1));
         outer.setBorder(BorderFactory.createEmptyBorder(0, 18, 18, 18));
-        JLabel intro = typography("Choose how to create your Minecraft instance.", 13, false, Glass.c(Glass.SUB));
+        JLabel intro = typography("Choose how to create your Minecraft instance.", 13, false, Deck.text2());
         intro.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
         outer.add(intro);
         outer.add(Box.createVerticalStrut(8));
@@ -238,13 +238,11 @@ extends JDialog {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
                 float x = inset, y = inset, w = getWidth() - 2 * inset, h = getHeight() - 2 * inset;
-                if (primary) Glass.shadow(g, x, y, w, h, 22, 0, 26, 0x73A78BFA);
-                Glass.glass(g, x, y, w, h, 22, false, false);
-                if (primary) {
-                    g.setColor(Glass.c(0xB3C4B5FD));
-                    g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, 43, 43));
+                Deck.card(g, x, y, w, h, Deck.CARD_R, primary || hover[0]);
+                if (hover[0]) {
+                    g.setColor(Deck.c(0x0FFFFFFF));
+                    g.fill(Deck.round(x, y, w, h, Deck.CARD_R));
                 }
-                Glass.hover(g, x, y, w, h, 22, hover[0] ? 1f : 0f);
                 g.dispose();
             }
         };
@@ -257,33 +255,18 @@ extends JDialog {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
                 int w = getWidth(), h = getHeight();
-                if (primary) {
-                    g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFA78BFA), w * .55f, h, Glass.c(0xFF7C3AED)));
-                    g.fill(new RoundRectangle2D.Float(0, 0, w, h, 36, 36));
-                    Glass.gloss(g, 0, 0, w, h, 18);
-                    g.setColor(Glass.c(0x66FFFFFF));
-                } else {
-                    g.setColor(Glass.c(0xB31A0B3D));
-                    g.fill(new RoundRectangle2D.Float(0, 0, w, h, 36, 36));
-                    g.setColor(Glass.c(0x40FFFFFF));
+                if (primary) Deck.tile(g, 0, 0, w, 12, 0, 0);
+                else {
+                    g.setColor(Deck.c(Deck.CHIP));
+                    g.fill(Deck.round(0, 0, w, h, 12));
+                    g.setColor(Deck.line2());
+                    g.draw(Deck.round(.5f, .5f, w - 1, h - 1, 11.5f));
                 }
-                g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 35, 35));
-                g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.setColor(Glass.c(Glass.INK));
-                int cx = w / 2, cy = h / 2;
-                if (primary) {
-                    g.drawRoundRect(cx - 10, cy - 10, 20, 20, 7, 7);
-                    g.drawLine(cx, cy - 5, cx, cy + 5);
-                    g.drawLine(cx - 5, cy, cx + 5, cy);
-                } else {
-                    g.drawLine(cx, cy - 10, cx, cy + 6);
-                    g.drawPolyline(new int[] {cx - 6, cx, cx + 6}, new int[] {cy, cy + 6, cy}, 3);
-                    g.drawLine(cx - 10, cy + 11, cx + 10, cy + 11);
-                }
+                DeckIcons.paint(g, primary ? "plus" : "download", w * .29f, h * .29f, w * .42f, Color.WHITE, 2f);
                 g.dispose();
             }
         };
-        symbol.setPreferredSize(new Dimension(62, 62));
+        symbol.setPreferredSize(new Dimension(48, 48));
         JPanel tile = new JPanel(new java.awt.GridBagLayout());
         tile.setOpaque(false);
         tile.add(symbol);
@@ -296,17 +279,17 @@ extends JDialog {
         button.setBorderPainted(false);
         button.setFocusPainted(false);
         button.setOpaque(false);
-        button.setForeground(LauncherStyle.INK);
+        button.setForeground(Color.WHITE);
         button.setMargin(new java.awt.Insets(0, 0, 0, 0));
         button.setBorder(BorderFactory.createEmptyBorder());
-        button.setFont(Glass.body(true, 18));
+        button.setFont(Deck.sans(500, 16, -.02f));
         button.addActionListener(event -> onClick.run());
         button.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) { hover[0] = true; row.repaint(); }
             @Override public void focusLost(java.awt.event.FocusEvent event) { hover[0] = false; row.repaint(); }
         });
         words.add(button);
-        JLabel detail = typography(subtitle, 13, false, Glass.c(Glass.SUB));
+        JLabel detail = typography(subtitle, 13, false, Deck.text2());
         detail.setToolTipText(subtitle);
         words.add(detail);
         JPanel centred = new JPanel(new java.awt.GridBagLayout());
@@ -315,7 +298,15 @@ extends JDialog {
         fill.weightx = 1; fill.fill = java.awt.GridBagConstraints.HORIZONTAL;
         centred.add(words, fill);
         row.add(centred, BorderLayout.CENTER);
-        JLabel arrow = typography("›", 22, false, LauncherStyle.INK);
+        JLabel arrow = new JLabel(DeckIcons.icon("chevron", 16, Deck.text2())) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Deck.aa(graphics);
+                g.rotate(-Math.PI / 2, getWidth() / 2.0, getHeight() / 2.0);
+                DeckIcons.paint(g, "chevron", (getWidth() - 16) / 2f, (getHeight() - 16) / 2f, 16, Deck.text2(), 1.8f);
+                g.dispose();
+            }
+        };
+        arrow.setPreferredSize(new Dimension(20, 20));
         row.add(arrow, BorderLayout.EAST);
         var activate = new java.awt.event.MouseAdapter() {
             @Override public void mouseClicked(java.awt.event.MouseEvent event) {
@@ -335,6 +326,9 @@ extends JDialog {
 
     // ------------------------------------------------------------------ import: drop zone
 
+    /** Opens the dialog on its "Import modpack" step (the Instances tab's Import modpack button). Call before setVisible. */
+    public void openImport() { handleImportModpackClicked(); }
+
     private void handleImportModpackClicked() {
         boolean[] dragOver = {false};
         JPanel target = new JPanel(new BorderLayout(0, 14));
@@ -344,17 +338,17 @@ extends JDialog {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
                 int w = getWidth(), h = getHeight();
-                g.setColor(Glass.c(dragOver[0] ? 0x8C2A1260 : 0x8C0A031C));
-                g.fill(new RoundRectangle2D.Float(0, 0, w, h, 44, 44));
-                g.setColor(Glass.c(dragOver[0] ? 0xE6C4B5FD : 0x59FFFFFF));
+                g.setColor(Deck.c(dragOver[0] ? 0x8C2A1260 : 0x6B090812));
+                g.fill(Deck.round(0, 0, w, h, Deck.CARD_R));
+                g.setColor(Deck.c(dragOver[0] ? 0xE6C4B5FD : 0x40FFFFFF));
                 g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10, new float[] {7, 6}, 0));
-                g.draw(new RoundRectangle2D.Float(1, 1, w - 2, h - 2, 42, 42));
+                g.draw(Deck.round(1, 1, w - 2, h - 2, Deck.CARD_R - 1));
                 g.dispose();
             }
         };
         zone.setOpaque(false);
         zone.setBorder(BorderFactory.createEmptyBorder(18, 20, 18, 20));
-        JLabel symbol = new JLabel(com.krovex.launcher.ui.MockupChrome.icon("download", 30));
+        JLabel symbol = new JLabel(DeckIcons.icon("download", 30, Deck.text2()));
         symbol.setHorizontalAlignment(JLabel.CENTER);
         zone.add(symbol, BorderLayout.NORTH);
         JLabel hint = new JLabel() {
@@ -364,16 +358,16 @@ extends JDialog {
             }
         };
         hint.setText("Drag one .mrpack or .krovexpack from File Explorer into this window.");
-        hint.setFont(Glass.body(true, 14));
-        hint.setForeground(Glass.c(Glass.TEXT));
+        hint.setFont(Deck.sans(500, 14));
+        hint.setForeground(Deck.text());
         hint.setHorizontalAlignment(JLabel.CENTER);
         hint.setVerticalAlignment(JLabel.TOP);
         zone.add(hint, BorderLayout.CENTER);
         target.add(zone, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         buttons.setOpaque(false);
-        buttons.add(LauncherStyle.button("Back", false, () -> showStep("choice", 360)));
-        buttons.add(LauncherStyle.button("Open File Explorer", true, () -> ExplorerFiles.open(hint::setText)));
+        buttons.add(new DeckButton("Back", Deck.Look.NORMAL, () -> showStep("choice", 360)).icon("arrowLeft").height(38));
+        buttons.add(new DeckButton("Open File Explorer", Deck.Look.PRIMARY, () -> ExplorerFiles.open(hint::setText)).icon("folder").height(38));
         target.add(buttons, BorderLayout.SOUTH);
         var drop = ExplorerFiles.drop(files -> {
             if (files.size() != 1 || !files.getFirst().isFile()
@@ -424,30 +418,33 @@ extends JDialog {
         nameField = new JTextField() {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
-                Glass.input(g, 0, 0, getWidth(), getHeight(), 12, isFocusOwner());
+                g.setColor(Deck.c(Deck.INPUT));
+                g.fill(Deck.round(0, 0, getWidth(), getHeight(), 12));
+                g.setColor(isFocusOwner() ? Deck.c(0xCCC4B5FD) : Deck.line2());
+                g.draw(Deck.round(.5f, .5f, getWidth() - 1, getHeight() - 1, 11.5f));
                 g.dispose();
                 super.paintComponent(graphics);
                 if (!getText().isEmpty()) return;
                 Graphics2D t = Glass.aa(graphics);
                 t.setFont(getFont());
-                t.setColor(Glass.c(Glass.MUTED));
+                t.setColor(Deck.muted());
                 var metrics = t.getFontMetrics();
                 String hint = defaultName();
                 int room = getWidth() - getInsets().left - getInsets().right;
                 if (metrics.stringWidth(hint) > room) {
-                    while (hint.length() > 1 && metrics.stringWidth(hint + "…") > room) hint = hint.substring(0, hint.length() - 1);
-                    hint = hint + "…";
+                    while (hint.length() > 1 && metrics.stringWidth(hint + "\u2026") > room) hint = hint.substring(0, hint.length() - 1);
+                    hint = hint + "\u2026";
                 }
                 t.drawString(hint, getInsets().left, (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
                 t.dispose();
             }
         };
         nameField.setOpaque(false);
-        nameField.setFont(Glass.body(false, 14));
-        nameField.setForeground(LauncherStyle.INK);
-        nameField.setCaretColor(LauncherStyle.INK);
-        nameField.setSelectionColor(Glass.c(0xFF6D28D9));
-        nameField.setSelectedTextColor(LauncherStyle.INK);
+        nameField.setFont(Deck.sans(400, 14));
+        nameField.setForeground(Color.WHITE);
+        nameField.setCaretColor(Color.WHITE);
+        nameField.setSelectionColor(Deck.c(0xFF6D28D9));
+        nameField.setSelectedTextColor(Color.WHITE);
         nameField.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
         nameField.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) { nameField.repaint(); }
@@ -503,20 +500,18 @@ extends JDialog {
         filters.add(this.showHistorical);
         panel.add(filters);
         panel.add(Box.createVerticalStrut(12));
-        this.compatibilityLabel = wrapText(" ", 13, false, Glass.c(Glass.MUTED));
+        this.compatibilityLabel = wrapText(" ", 13, false, Deck.muted());
         this.compatibilityLabel.setAlignmentX(0.0f);
         panel.add(this.compatibilityLabel);
         panel.add(Box.createVerticalStrut(4));
-        clientSupportWarning = typography(" ", 13, true, Glass.c(Glass.ACCENT_PALE));
+        clientSupportWarning = typography(" ", 13, true, Deck.warn());
         panel.add(clientSupportWarning);
         panel.add(Box.createVerticalGlue());
-        JButton jButton = LauncherStyle.button("←  Back", false, () -> showStep("choice", 360));
-        createButton = LauncherStyle.button("Create instance", true, this::handleCreate);
-        createButton.setBorder(BorderFactory.createEmptyBorder(13, 22, 13, 22));
-        jButton.setBorder(BorderFactory.createEmptyBorder(13, 20, 13, 20));
+        JButton jButton = new DeckButton("Back", Deck.Look.NORMAL, () -> showStep("choice", 360)).icon("arrowLeft").height(40);
+        createButton = new DeckButton("Create instance", Deck.Look.PRIMARY, this::handleCreate).icon("plus").height(40);
         JPanel buttonRow = new JPanel(new BorderLayout()) {
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(Glass.c(0x26FFFFFF));
+                graphics.setColor(Deck.line());
                 graphics.fillRect(0, 0, getWidth(), 1);
             }
         };
@@ -561,7 +556,7 @@ extends JDialog {
         panel.add(Box.createVerticalStrut(15));
         JComponent divider = new JComponent() {
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(Glass.c(0x1FFFFFFF));
+                graphics.setColor(Deck.line());
                 graphics.fillRect(0, 0, getWidth(), 1);
             }
         };
@@ -586,7 +581,7 @@ extends JDialog {
         String name = nameField.getText().strip();
         previewName.setText(name.isEmpty() ? defaultName() : name);
         previewName.setToolTipText(previewName.getText());
-        previewMetadata.setText(defaultName() + "  ·  " + loaderLabel(selectedLoader));
+        previewMetadata.setText(defaultName() + "  \u00b7  " + loaderLabel(selectedLoader));
         previewArt.repaint();
         nameField.repaint();
     }
@@ -594,7 +589,7 @@ extends JDialog {
     private JPanel previewPanel() {
         JPanel side = new JPanel() {
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(Glass.c(0x26FFFFFF));
+                graphics.setColor(Deck.line());
                 graphics.fillRect(0, 0, 1, getHeight());
             }
         };
@@ -602,13 +597,13 @@ extends JDialog {
         side.setLayout(new BoxLayout(side, BoxLayout.Y_AXIS));
         side.setPreferredSize(new Dimension(405, 0));
         side.setBorder(BorderFactory.createEmptyBorder(4, 24, 16, 24));
-        JLabel heading = typography("Live preview", 18, false, LauncherStyle.INK);
-        heading.setFont(Glass.head(false, 18));
+        JLabel heading = typography("Live preview", 18, false, Color.WHITE);
+        heading.setFont(Deck.sans(500, 17, -.02f));
         side.add(heading);
         side.add(Box.createVerticalStrut(4));
-        side.add(typography("This is how your instance will look in Krovex.", 13, false, Glass.c(Glass.SUB)));
+        side.add(typography("This is how your instance will look in Krovex.", 13, false, Deck.text2()));
         side.add(Box.createVerticalStrut(18));
-        JPanel card = LauncherStyle.card(new BorderLayout(), 0);
+        JPanel card = new com.krovex.launcher.ui.deck.DeckCard(new BorderLayout());
         card.setAlignmentX(LEFT_ALIGNMENT);
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 335));
         previewArt = new JPanel() {
@@ -648,8 +643,11 @@ extends JDialog {
         details.setOpaque(false);
         details.setBorder(BorderFactory.createEmptyBorder(14, 18, 16, 18));
         details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
-        previewName = typography("", 17, true, LauncherStyle.INK);
-        previewMetadata = typography("", 13, false, Glass.c(Glass.SUB));
+        previewName = typography("", 17, true, Color.WHITE);
+        previewMetadata = typography("", 13, false, Deck.text2());
+        previewMetadata.setFont(Deck.mono(400, 11.5f, 0));
+        previewName.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        previewMetadata.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
         details.add(previewName);
         details.add(Box.createVerticalStrut(6));
         details.add(previewMetadata);
@@ -670,12 +668,14 @@ extends JDialog {
     }
 
     private JLabel sectionLabel(String text) {
-        return typography(text, 15, true, LauncherStyle.INK);
+        JLabel label = typography(text.toUpperCase(java.util.Locale.ROOT), 11, false, Deck.muted());
+        label.setFont(Deck.eyebrow());
+        return label;
     }
 
     private JLabel typography(String text, int size, boolean bold, Color color) {
         JLabel label = new JLabel(text);
-        label.setFont(Glass.body(bold, size));
+        label.setFont(Deck.sans(bold ? 500 : 400, size));
         label.setForeground(color);
         label.setAlignmentX(LEFT_ALIGNMENT);
         return label;
@@ -688,24 +688,13 @@ extends JDialog {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
                 int w = getWidth(), h = getHeight();
-                RoundRectangle2D shape = new RoundRectangle2D.Float(0, 0, w, h, 24, 24);
-                if (isSelected()) {
-                    g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFA78BFA), w * .55f, h, Glass.c(0xFF7C3AED)));
-                    g.fill(shape);
-                    Glass.gloss(g, 0, 0, w, h, 12);
-                    g.setColor(Glass.c(0x73FFFFFF));
-                } else {
-                    g.setColor(Glass.c(0x991A0B3D));
-                    g.fill(shape);
-                    g.setColor(Glass.c(0x33FFFFFF));
-                }
-                g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 23, 23));
+                Deck.pill(g, 0, 0, w, h, -1, isSelected() ? Deck.Look.ACTIVE : Deck.Look.NORMAL,
+                        hover[0] && !isSelected() ? 1f : 0f, true);
                 if (isFocusOwner()) {
-                    g.setColor(Glass.c(0xCCC4B5FD));
+                    g.setColor(Deck.c(0xCCC4B5FD));
                     g.setStroke(new BasicStroke(1.5f));
-                    g.draw(new RoundRectangle2D.Float(1, 1, w - 2, h - 2, 22, 22));
+                    g.draw(Deck.round(1, 1, w - 2, h - 2, h / 2f - 1));
                 }
-                Glass.hover(g, 0, 0, w, h, 12, hover[0] && !isSelected() ? 1f : 0f);
                 g.dispose();
                 super.paintComponent(graphics);
             }
@@ -713,8 +702,8 @@ extends JDialog {
         button.setContentAreaFilled(false);
         button.setFocusPainted(false);
         button.setOpaque(false);
-        button.setForeground(LauncherStyle.INK);
-        button.setFont(Glass.body(true, 13));
+        button.setForeground(Color.WHITE);
+        button.setFont(Deck.sans(500, 13));
         button.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
         button.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseEntered(java.awt.event.MouseEvent event) { hover[0] = true; button.repaint(); }
@@ -739,8 +728,8 @@ extends JDialog {
         JCheckBox box = new JCheckBox(text);
         box.setOpaque(false);
         box.setFocusPainted(false);
-        box.setForeground(Glass.c(Glass.TEXT));
-        box.setFont(Glass.body(true, 13));
+        box.setForeground(Deck.text());
+        box.setFont(Deck.sans(400, 13));
         box.setIconTextGap(9);
         box.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
         box.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -763,16 +752,18 @@ extends JDialog {
                 Graphics2D g = Glass.aa(graphics);
                 g.translate(x, y);
                 if (on) {
-                    g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFC4B5FD), 14, 20, Glass.c(0xFF7C3AED)));
-                    g.fill(new RoundRectangle2D.Float(0, 0, 20, 20, 12, 12));
-                    g.setColor(Glass.c(0x80FFFFFF));
-                    g.draw(new RoundRectangle2D.Float(.5f, .5f, 19, 19, 11, 11));
-                    g.setColor(Glass.c(Glass.INK));
+                    g.setPaint(new GradientPaint(0, 0, Deck.c(0xFFA78BFA), 14, 20, Deck.c(0xFF6D28D9)));
+                    g.fill(Deck.round(0, 0, 20, 20, 6));
+                    g.setColor(Deck.c(0x80FFFFFF));
+                    g.draw(Deck.round(.5f, .5f, 19, 19, 5.5f));
+                    g.setColor(Color.WHITE);
                     g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     g.drawPolyline(new int[] {5, 9, 15}, new int[] {10, 14, 6}, 3);
                 } else {
-                    Glass.input(g, 0, 0, 20, 20, 6, owner.isFocusOwner());
-                    if (owner.getModel().isRollover()) Glass.hover(g, 0, 0, 20, 20, 6, 1f);
+                    g.setColor(Deck.c(Deck.INPUT));
+                    g.fill(Deck.round(0, 0, 20, 20, 6));
+                    g.setColor(owner.isFocusOwner() || owner.getModel().isRollover() ? Deck.c(0xB3C4B5FD) : Deck.line2());
+                    g.draw(Deck.round(.5f, .5f, 19, 19, 5.5f));
                 }
                 g.dispose();
             }
@@ -780,9 +771,9 @@ extends JDialog {
     }
 
     private void styleField(JComponent field) {
-        field.setBackground(Glass.c(0xFF160832));
-        field.setForeground(LauncherStyle.INK);
-        field.setFont(Glass.body(false, 14));
+        field.setBackground(Deck.c(0xFF14121F));
+        field.setForeground(Color.WHITE);
+        field.setFont(Deck.sans(400, 14));
         field.setAlignmentX(0.0f);
         field.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         field.setPreferredSize(new Dimension(200, 44));
@@ -860,16 +851,16 @@ extends JDialog {
         return (list, value, index, isSelected, cellHasFocus) -> {
             JLabel label = new JLabel(value == null ? "" : value.id());
             label.setOpaque(true);
-            label.setFont(Glass.body(false, 14));
-            label.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-            label.setForeground(LauncherStyle.INK);
-            label.setBackground(isSelected ? Glass.c(0xFF3B1E7A) : LauncherStyle.SURFACE);
+            label.setFont(Deck.sans(400, 14));
+            label.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+            label.setForeground(Color.WHITE);
+            label.setBackground(isSelected ? Deck.c(0xFF3B1E7A) : Deck.c(0xFF14121F));
             return label;
         };
     }
 
     private void loadVersionsAsync() {
-        this.compatibilityLabel.setText("Loading Minecraft versions…");
+        this.compatibilityLabel.setText("Loading Minecraft versions\u2026");
         new SwingWorker<List<MinecraftVersion>, Void>(){
 
             @Override
@@ -921,7 +912,7 @@ extends JDialog {
             this.compatibilityLabel.setText(" ");
             return;
         }
-        this.compatibilityLabel.setText("Checking " + loader.name() + " compatibility…");
+        this.compatibilityLabel.setText("Checking " + loader.name() + " compatibility\u2026");
         new SwingWorker<Boolean, Void>(){
 
             @Override
@@ -959,12 +950,12 @@ extends JDialog {
     private void handleCreate() {
         MinecraftVersion version = (MinecraftVersion)this.versionCombo.getSelectedItem();
         if (version == null) {
-            JOptionPane.showMessageDialog(this, "Pick a Minecraft version first.");
+            com.krovex.launcher.ui.DeckAlert.show(getRootPane(), "No version picked", "Pick a Minecraft version first.", true);
             return;
         }
         if (!com.krovex.launcher.launch.ManagedClientMod.supports(version.id(), selectedLoader)
                 && !acknowledgedClientWarning) {
-            clientSupportWarning.setText("<html>Krovex’s in-game features currently require Minecraft 1.21.11 with Fabric."
+            clientSupportWarning.setText("<html>Krovex\u2019s in-game features currently require Minecraft 1.21.11 with Fabric."
                     + "<br>You can still create this instance and play without those features.</html>");
             createButton.setText("Create without Krovex features");
             acknowledgedClientWarning = true;

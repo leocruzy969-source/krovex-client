@@ -15,7 +15,7 @@ abstract class KrovexEntityColorMixin {
     @Inject(method = "method_22861", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private void krovexAccentOutline(CallbackInfoReturnable<Integer> cir) {
         if (Features.playerOutline() && (Object) this == MinecraftClient.getInstance().player) {
-            cir.setReturnValue(Features.accentBright());
+            cir.setReturnValue(Features.playerOutlineColour());
         }
     }
 }

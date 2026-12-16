@@ -28,7 +28,15 @@ final class MusicPage implements Page {
         Kx.gloss(x, y, cw, h, 22);
         float art = h - 22 - 22 - 16 - 50 - 16 - 6 - 16 - 44 - 22;
         Kx.box(x + 22, y + 22, cw - 44, art, 20, Kx.gradStops(145, new int[] {Kx.L1, Kx.ACC, 0xFF3B0F8F}, new double[] {0, .55, 1}), 1, 0x4DFFFFFF);
-        Kx.icon(KxMenuScreen.ICONS.get("Music"), x + cw / 2 - 48, y + 22 + art / 2 - 48, 96, 1.5f, 0xD9FFFFFF);
+        var cover = playing ? com.krovex.client.music.CoverArt.current() : null;
+        if (cover != null) {
+            // the album cover, square, centred in the art box
+            float cs = Math.min(cw - 44, art) - 24;
+            float ax = x + cw / 2 - cs / 2, ay = y + 22 + art / 2 - cs / 2;
+            int px = Math.round(Kx.px(ax)), py = Math.round(Kx.px(ay)), ps = Math.round(Kx.px(cs));
+            Kx.c.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, cover, px, py, 0f, 0f, ps, ps, 64, 64, 64, 64, 0xFFFFFFFF);
+            Kx.outline(ax, ay, cs, cs, 2, 1, 0x40FFFFFF);
+        } else Kx.icon(KxMenuScreen.ICONS.get("Music"), x + cw / 2 - 48, y + 22 + art / 2 - 48, 96, 1.5f, 0xD9FFFFFF);
         float ty = y + 22 + art + 16;
         String title = !prefs.enabled() ? "Music is off" : playing ? track.title() : "Nothing is playing";
         String sub = !prefs.enabled() ? "Turn it on to see what Spotify is playing, with lyrics" : playing ? track.artist() + " · Spotify now playing" : "Start a song in Spotify and it appears here.";
@@ -52,7 +60,8 @@ final class MusicPage implements Page {
         String[][] rows = {{"Music card", "Song, controls and the line being sung on your HUD"}, {"Sky lyrics", "Lyrics drawn across the sky"},
                 {"Music pill", "Compact now-playing pill on the HUD"}, {"Song time label", "Show elapsed and total time"}};
         float rh = 70;
-        float total = rows.length * (rh + 12) + 8 * (rh + 12) + 90;
+        // the real height of the list, measured on the frame before (the old fixed sum had fallen behind the rows)
+        float total = listHeight > 0 ? listHeight : rows.length * (rh + 12) + 13 * (rh + 12) + 90;
         float off = Kx.beginScroll("music-list", rx - 4, y - 4, rw + 8, h + 8, total + 8);
         float ry = y - off;
         for (int i = 0; i < rows.length; i++) {
@@ -110,6 +119,30 @@ final class MusicPage implements Page {
         if (Math.abs(bg / 100 - prefs.hudBackground()) > .001f) prefs.setHudBackground(bg / 100);
         if (ModulesPage.released("music-bg")) save(prefs);
         ry += 78 + 12;
+        // own colour for the music pill and lyrics card (theme accent by default), like the HUD modules' Colour choice
+        float colH = prefs.ownColour() ? rh + 10 + Kx.PICKER_H + 16 : rh;
+        Kx.glass(rx, ry, rw, colH, 22);
+        Kx.text("Pill and card colour", rx + 18, ry + rh / 2 - 17, 15, 800, 0xFFFFFFFF);
+        Kx.text(prefs.ownColour() ? "Your own colour" : "Follows your theme colour", rx + 18, ry + rh / 2 + 3, Kx.sz(12), 500, Kx.SUB);
+        float cbx = rx + rw - 18;
+        for (int k = 1; k >= 0; k--) {
+            String lbl = k == 0 ? "Theme" : "Custom";
+            float bw2 = Ui.pillW(lbl);
+            cbx -= bw2;
+            if (Ui.tabPill("music-colour-" + k, lbl, cbx, ry + (rh - 36) / 2, 36, prefs.ownColour() == (k == 1)) && prefs.ownColour() != (k == 1)) {
+                prefs.setOwnColour(k == 1);
+                save(prefs);
+            }
+            cbx -= 8;
+        }
+        if (prefs.ownColour()) {
+            int picked = Kx.colourPicker("music-colour-pick", prefs.customColour(), rx + 18, ry + rh + 10, rw - 36);
+            if (picked != prefs.customColour()) prefs.setCustomColour(picked);
+            // save once when a drag on either bar ends (the picker's own ids are <id>-hue / <id>-shade)
+            boolean endH = ModulesPage.released("music-colour-pick-hue"), endS = ModulesPage.released("music-colour-pick-shade");
+            if (endH || endS) save(prefs);
+        }
+        ry += colH + 12;
         nv = Ui.toggleRow("music-hide", "Hide the pill when nothing plays", null, rx, ry, rw, rh, prefs.hideWhenStopped());
         if (nv != prefs.hideWhenStopped()) { prefs.setHideWhenStopped(nv); save(prefs); }
         ry += rh + 12;
@@ -123,8 +156,11 @@ final class MusicPage implements Page {
                 KxBind.start(keys[i], names[i]);
             ry += rh + 12;
         }
+        listHeight = ry + off - y;
         Kx.endScroll();
     }
+
+    private static float listHeight;
 
     static void save(MusicPreferences prefs) { prefs.save(KrovexConfigPaths.musicPreferencesFile()); }
 

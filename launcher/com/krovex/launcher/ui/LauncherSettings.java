@@ -1,9 +1,19 @@
 package com.krovex.launcher.ui;
 
 import com.krovex.launcher.model.MicrosoftAccount;
+import com.krovex.launcher.ui.deck.Deck;
+import com.krovex.launcher.ui.deck.DeckButton;
+import com.krovex.launcher.ui.deck.DeckCard;
+import com.krovex.launcher.ui.deck.DeckChip;
+import com.krovex.launcher.ui.deck.DeckField;
+import com.krovex.launcher.ui.deck.DeckIcons;
+import com.krovex.launcher.ui.deck.DeckPage;
+import com.krovex.launcher.ui.deck.DeckScroll;
+import com.krovex.launcher.ui.deck.DeckSwitch;
+import com.krovex.launcher.ui.deck.DeckText;
+import com.krovex.launcher.ui.deck.DeckTile;
+import com.krovex.launcher.ui.deck.PageHead;
 import java.awt.*;
-import java.awt.font.TextAttribute;
-import java.awt.geom.RoundRectangle2D;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.*;
@@ -18,12 +28,12 @@ import java.util.function.Supplier;
 import javax.swing.*;
 
 /**
- * Launcher settings in the purple glass look (design/launcher-redesign/LauncherSettingsNew.dc.html): a dark glass section
- * list on the left (DISPLAY / ACCOUNT / INSTANCE DEFAULTS), a big dark glass panel on the right with the
- * "LAUNCHER SETTINGS" eyebrow, the section title in the heading font, Back, and glass rows (title, wrapped sub line,
- * control on the right, or below the text when the window is too narrow).
+ * Launcher settings in the deck look (design/launcher-deck shots/settings.png): page head ("Settings \u00b7 Display",
+ * section title, Back), a nav card on the left (DISPLAY / ACCOUNT / INSTANCE DEFAULTS) and the section's cards on the
+ * right (icon tile, title, description, hairline, then the controls). Every setting saves to launcher-settings.properties
+ * through {@link LauncherPreferences}; theme and font apply to the window at once.
  */
-final class LauncherSettings extends JPanel {
+final class LauncherSettings extends JPanel implements DeckPage {
     private final LauncherPreferences prefs;
     private final Path home;
     private final Map<String, Color> accents;
@@ -33,12 +43,25 @@ final class LauncherSettings extends JPanel {
     private String current = "Appearance";
     private final Supplier<MicrosoftAccount> account;
     private final Runnable changed;
-    private final Runnable back;
-    private final JPanel navigation = new Track();
-    private final JPanel body;
     private final Map<String, Runnable> sections = new LinkedHashMap<>();
-    private JPanel form;
-    private JPanel header;
+    private final PageHead head;
+    private final JPanel navList = new JPanel();
+    private final DeckScroll.Body stack = new DeckScroll.Body(null);
+    private final JScrollPane stackScroll;
+
+    private static final String[][] SECTIONS = {
+            // name, group, nav icon, accent words
+            {"Appearance", "Display", "palette", "make it yours."},
+            {"Features", "Display", "spark", "pick your tabs."},
+            {"Behavior", "Display", "sliders", "how it acts."},
+            {"Language", "Display", "globe", "your words."},
+            {"Profile", "Account", "user", "that's you."},
+            {"Social", "Account", "friends", "play together."},
+            {"Privacy", "Account", "lock", "your data stays yours."},
+            {"Java and memory", "Instance defaults", "cpu", "for new instances."},
+            {"Game window", "Instance defaults", "window", "for new instances."},
+            {"Launch hooks", "Instance defaults", "hook", "run things around play."},
+    };
 
     /**
      * @param accents  theme name -> swatch colour (Glass.THEMES), shown as the Theme picker
@@ -49,7 +72,7 @@ final class LauncherSettings extends JPanel {
     LauncherSettings(LauncherPreferences prefs, Path home, Map<String, Color> accents,
                      Consumer<String> setAccent, Consumer<String> setFont, Supplier<MicrosoftAccount> account,
                      Runnable changed, Runnable back, String start) {
-        super(new BorderLayout(16, 0));
+        super(new BorderLayout());
         this.prefs = prefs;
         this.home = home;
         this.accents = accents;
@@ -57,72 +80,45 @@ final class LauncherSettings extends JPanel {
         this.setFont = setFont;
         this.account = account;
         this.changed = changed;
-        this.back = back;
         setOpaque(false);
-        setBorder(BorderFactory.createEmptyBorder(4, 4, 16, 16));
-        navigation.setLayout(new BoxLayout(navigation, BoxLayout.Y_AXIS));
-        navigation.setOpaque(false);
+
         section("Appearance", this::appearance);
         section("Features", this::features);
         section("Behavior", this::behavior);
-        section("Language", () -> row("English (United States)",
-                "Krovex currently ships with English launcher text.", LauncherControls.checkBadge()));
+        section("Language", this::language);
         section("Profile", this::profile);
-        section("Social", () -> row("Social services",
-                "Friends, shared-instance invites, hosting invites, and blocked users need a Krovex account service.",
-                softChip("Needs sign-in")));
-        section("Privacy", () -> {
-            row("Telemetry", "Krovex does not collect launcher analytics.", softChip("Disabled"));
-            row("Advertising", "Krovex does not serve ads or store advertising preferences.", softChip("Disabled"));
-            // read by the game (Krovex Client mod, DiscordPresence) from launcher-settings.properties
-            toggle("Discord Rich Presence", "Shows Krovex Client with the purple K logo on your Discord profile while you play.",
-                    "discord.presence", true);
-            // read by InstancePage (Content tab): at most one automatic check per instance every 30 minutes
-            toggle("Check Modrinth for mod updates automatically",
-                    "When you open an instance's Content tab, the launcher asks Modrinth if newer versions of your mods and packs exist. "
-                            + "Only file hashes, the Minecraft version and the loader are sent. "
-                            + "Off: nothing is sent until you press Check for updates.",
-                    "updates.modrinth.auto", true);
-            // read by FriendsCard (Home): no sign-in and no request happens while this is off
-            toggle("Friends on the Home page",
-                    "Shows which of your Krovex friends are online and lets you join them. "
-                            + "The launcher signs in to the Krovex server with your Minecraft account (checked by Mojang, your password and "
-                            + "access token are never sent to Krovex) and reads your friends list about once a minute while Home is open.",
-                    FriendsCard.KEY, false);
-        });
+        section("Social", this::social);
+        section("Privacy", this::privacy);
         section("Java and memory", this::javaSettings);
         section("Game window", this::gameWindow);
         section("Launch hooks", this::launchHooks);
 
-        // left: the dark glass section list
-        JScrollPane railScroll = clearScroll(navigation);
-        JPanel rail = new JPanel(new BorderLayout()) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                Glass.glass(g, 0, 0, getWidth(), getHeight(), 26, true, false);
-                g.dispose();
-            }
-            @Override public Dimension getPreferredSize() {
-                int parent = LauncherSettings.this.getWidth();
-                int w = parent <= 0 ? 250 : Math.max(190, Math.min(250, Math.round(parent * .22f)));
-                return new Dimension(w, 300);
-            }
-        };
-        rail.setOpaque(false);
-        rail.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        rail.add(railScroll, BorderLayout.CENTER);
-        add(rail, BorderLayout.WEST);
+        head = new PageHead("Settings", "Appearance", "make it yours.");
+        head.right().add(new DeckButton("Back", Deck.Look.NORMAL, back).icon("arrowLeft").height(34).padX(15));
+        add(head, BorderLayout.NORTH);
 
-        // right: the big dark glass panel
-        body = new JPanel(new BorderLayout(0, 14)) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                Glass.glass(g, 0, 0, getWidth(), getHeight(), 30, true, false);
-                g.dispose();
+        // left: the nav card
+        navList.setOpaque(false);
+        navList.setLayout(new BoxLayout(navList, BoxLayout.Y_AXIS));
+        JScrollPane navScroll = DeckScroll.of(navList);
+        DeckCard nav = new DeckCard(new BorderLayout()) {
+            @Override public Dimension getPreferredSize() {
+                int page = LauncherSettings.this.getWidth();
+                return new Dimension(page > 0 && page < 1060 ? 196 : 230, 200);
             }
-        };
+        }.well().pad(4, 8, 8, 8);
+        nav.add(navScroll, BorderLayout.CENTER);
+
+        // right: the section cards
+        stack.setLayout(new Stack(14));
+        stack.setBorder(BorderFactory.createEmptyBorder(2, 2, 18, 10));
+        stackScroll = DeckScroll.of(stack);
+
+        JPanel body = new JPanel(new BorderLayout(18, 0));
         body.setOpaque(false);
-        body.setBorder(BorderFactory.createEmptyBorder(24, 26, 20, 20));
+        body.setBorder(BorderFactory.createEmptyBorder(18, Deck.PAD, 16, Deck.PAD - 8));
+        body.add(nav, BorderLayout.WEST);
+        body.add(stackScroll, BorderLayout.CENTER);
         add(body, BorderLayout.CENTER);
         showSection(start != null && sections.containsKey(start) ? start : "Appearance");
     }
@@ -130,149 +126,210 @@ final class LauncherSettings extends JPanel {
     /** The section on screen (kept when the window rebuilds this page after a theme / font change). */
     String currentSection() { return current; }
 
+    @Override public String footerHint() { return "Changes save at once and apply to this window right away."; }
+
     private void section(String name, Runnable render) { sections.put(name, render); }
+
+    private static String[] info(String name) {
+        for (String[] s : SECTIONS) if (s[0].equals(name)) return s;
+        return new String[] {name, "Display", "gear", ""};
+    }
 
     private void showSection(String selected) {
         current = selected;
-        navigation.removeAll();
-        for (var section : sections.entrySet()) {
-            String name = section.getKey();
-            String group = switch (name) { case "Appearance" -> "DISPLAY"; case "Profile" -> "ACCOUNT";
-                case "Java and memory" -> "INSTANCE DEFAULTS"; default -> ""; };
-            if (!group.isEmpty()) navigation.add(category(group));
-            navigation.add(sectionButton(name, name.equals(selected)));
-            navigation.add(Box.createVerticalStrut(2));
-        }
-        navigation.add(Box.createVerticalGlue());
-
-        // header: eyebrow + title (heading font) on the left, Back on the right
-        JPanel heading = new JPanel();
-        heading.setOpaque(false);
-        heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
-        JLabel eyebrow = label("LAUNCHER SETTINGS", Glass.body(true, 12).deriveFont(Map.of(TextAttribute.TRACKING, .12f)), Glass.sub());
-        JLabel title = label(selected, Glass.head(false, 26), Glass.ink());
-        title.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        heading.add(eyebrow);
-        heading.add(title);
-        JButton backButton = LauncherStyle.button("← Back", false, back);
-        backButton.setFont(Glass.body(true, 14));
-        backButton.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
-        backButton.setPreferredSize(new Dimension(Math.max(100, backButton.getPreferredSize().width), 40));
-        JPanel backHolder = new JPanel(new GridBagLayout());
-        backHolder.setOpaque(false);
-        backHolder.add(backButton);
-        header = new JPanel(new BorderLayout(12, 0));
-        header.setOpaque(false);
-        header.add(heading, BorderLayout.CENTER);
-        header.add(backHolder, BorderLayout.EAST);
-
-        form = new Track();
-        form.setOpaque(false);
-        form.setLayout(new Stack(10));
-        form.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 8));
-        sections.get(selected).run();
-        JScrollPane scroll = clearScroll(form);
-        body.removeAll();
-        body.add(header, BorderLayout.NORTH);
-        body.add(scroll, BorderLayout.CENTER);
-        revalidate();
-        repaint();
-    }
-
-    /** Category label (.cat): 11px, wide letter spacing, muted. */
-    private static JComponent category(String text) {
-        JLabel label = label(text, Glass.body(true, 11).deriveFont(Map.of(TextAttribute.TRACKING, .14f)), Glass.muted());
-        label.setBorder(BorderFactory.createEmptyBorder(10, 12, 4, 12));
-        label.setMaximumSize(new Dimension(Integer.MAX_VALUE, label.getPreferredSize().height));
-        return label;
-    }
-
-    /** A section entry (.sn / .sn.on): 40px, radius 12, the selected face when active, soft hover otherwise. */
-    private JButton sectionButton(String name, boolean active) {
-        Hover[] hover = new Hover[1];
-        JButton button = new JButton(name) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                if (active) Glass.selected(g, 0, 0, getWidth(), getHeight(), 12);
-                else if (hover[0] != null && hover[0].amount() > 0.01f) {
-                    g.setColor(new Color(255, 255, 255, Math.round(18 * hover[0].amount())));
-                    g.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 24, 24));
-                }
-                g.dispose();
-                setForeground(active ? Glass.ink() : Glass.text());
-                super.paintComponent(graphics);
+        String[] info = info(selected);
+        head.setTexts("Settings  \u00b7  " + info[1], selected, info[3]);
+        navList.removeAll();
+        String group = null;
+        for (String[] s : SECTIONS) {
+            if (!s[1].equals(group)) {
+                group = s[1];
+                navList.add(navGroup(group));
             }
-        };
-        hover[0] = new Hover(button);
-        button.setContentAreaFilled(false);
-        button.setBorderPainted(false);
-        button.setFocusPainted(false);
-        button.setOpaque(false);
-        button.setRolloverEnabled(true);
-        button.setFont(Glass.body(true, 13.5f));
-        button.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 10));
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        button.addActionListener(event -> showSection(name));
-        button.setAlignmentX(LEFT_ALIGNMENT);
-        button.setHorizontalAlignment(SwingConstants.LEFT);
-        button.setPreferredSize(new Dimension(120, 40));
-        button.setMinimumSize(new Dimension(40, 40));
-        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
-        return button;
+            navList.add(new NavItem(s[0], s[2], s[0].equals(selected)));
+            navList.add(Box.createVerticalStrut(2));
+        }
+        navList.add(Box.createVerticalGlue());
+        navList.revalidate();
+        navList.repaint();
+
+        stack.removeAll();
+        sections.get(selected).run();
+        stack.revalidate();
+        stack.repaint();
+        SwingUtilities.invokeLater(() -> stackScroll.getVerticalScrollBar().setValue(0));
+    }
+
+    private static JComponent navGroup(String text) {
+        DeckText label = new DeckText(text.toUpperCase(java.util.Locale.ROOT), Deck.mono(400, 10, .2f), Deck.muted());
+        JPanel holder = new JPanel(new BorderLayout());
+        holder.setOpaque(false);
+        holder.setBorder(BorderFactory.createEmptyBorder(12, 12, 6, 12));
+        holder.add(label);
+        holder.setAlignmentX(LEFT_ALIGNMENT);
+        holder.setMaximumSize(new Dimension(Integer.MAX_VALUE, holder.getPreferredSize().height));
+        return holder;
+    }
+
+    /** A nav entry (.nav item): 32 high, round; the active one gets the lit violet face. */
+    private final class NavItem extends JButton {
+        private final String icon;
+        private final boolean active;
+        private final Hover hover;
+
+        NavItem(String name, String icon, boolean active) {
+            super(name);
+            this.icon = icon;
+            this.active = active;
+            hover = new Hover(this);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setAlignmentX(LEFT_ALIGNMENT);
+            addActionListener(e -> showSection(name));
+            getAccessibleContext().setAccessibleName(name);
+        }
+
+        @Override public Font getFont() { return Deck.sans(active ? 500 : 400, 13.5f); }
+        @Override public Dimension getPreferredSize() { return new Dimension(120, 34); }
+        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 34); }
+        @Override public Dimension getMinimumSize() { return new Dimension(40, 34); }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Deck.aa(graphics);
+            int w = getWidth(), h = getHeight();
+            float y = 1, bh = h - 2;
+            Deck.pill(g, 0, y, w, bh, -1, active ? Deck.Look.ACTIVE : Deck.Look.PLAIN, hover.amount(), true);
+            Color ink = active ? Color.WHITE : Deck.text2();
+            DeckIcons.paint(g, icon, 13, (h - 15) / 2f, 15, ink, 1.6f);
+            Font f = getFont();
+            FontMetrics m = g.getFontMetrics(f);
+            String t = getText();
+            int room = w - 37 - 10;
+            if (m.stringWidth(t) > room) {
+                while (t.length() > 1 && m.stringWidth(t + "\u2026") > room) t = t.substring(0, t.length() - 1);
+                t += "\u2026";
+            }
+            Deck.centredText(g, t, f, ink, 37, 0, h);
+            if (isFocusOwner()) {
+                g.setColor(Deck.c(0xB3C4B5FD));
+                g.draw(Deck.round(.5f, y + .5f, w - 1, bh - 1, bh / 2f));
+            }
+            g.dispose();
+        }
     }
 
     // ------------------------------------------------------------------ sections
 
     private void appearance() {
-        row("Theme", "The colour of buttons, glow and selected items. Pick one and watch this window change.", null);
-        Flow themes = new Flow(2, true, new Insets(10, 14, 10, 14));
+        Card theme = card("palette", "Theme", "The colour of buttons, glow and selected items. Pick one and watch this window change.");
+        JPanel themes = new JPanel(new GridLayout(1, 0, 12, 0));
+        themes.setOpaque(false);
         List<String> names = new ArrayList<>(accents.isEmpty() ? Glass.THEMES.keySet() : accents.keySet());
-        for (String name : names) {
-            Color dot = accents.getOrDefault(name, Glass.raw(Glass.THEME_DOTS.getOrDefault(name, Glass.ACCENT)));
-            themes.add(themeButton(name, dot, name.equals(Glass.theme())));
-        }
-        put(themes);
-        row("Font", "The text style used across the whole launcher.", null);
-        Flow fonts = new Flow(10, true, new Insets(14, 18, 14, 18));
-        for (String name : Glass.FONTS) fonts.add(fontButton(name, name.equals(Glass.font())));
-        put(fonts);
-        row("Same as the client", "Krovex Client and the launcher share one look. Pick the same theme and font in the client menu.",
-                LauncherStyle.chip("Krovex Purple default"));
-        information("Cross-device sync", "Appearance preferences are stored on this device.");
+        for (String name : names) themes.add(new ThemeCard(name, name.equals(Glass.theme())));
+        theme.body(themes);
+
+        Card font = card("type", "Font", "The text style used across the whole launcher.");
+        Flow fonts = new Flow(7);
+        for (String name : Glass.FONTS) fonts.add(new FontPill(name, name.equals(Glass.font())));
+        font.body(fonts);
+
+        Card same = card("link", "Same as the client", "Krovex Client and the launcher share one look. Pick the same theme and font in the client menu.");
+        JPanel grid = new JPanel(new GridLayout(1, 0, 24, 0));
+        grid.setOpaque(false);
+        grid.add(labelled("Client theme now", new DeckChip("Krovex Purple default").live()));
+        grid.add(labelled("Cross-device sync", new DeckChip("This device only")));
+        grid.add(labelled("Font now", new DeckChip(Glass.font())));
+        same.body(grid);
     }
 
     private void features() {
-        toggle("Show Files tab", "Browse the instance directory.", "tabs.files", true);
-        toggle("Show Worlds tab", "Open the instance’s saves folder.", "tabs.worlds", true);
-        toggle("Show Screenshots tab", "Open the instance’s screenshots folder.", "tabs.screenshots", false);
-        toggle("Screenshots shortcut", "Add a sidebar shortcut to screenshot folders for all instances.", "sidebar.screenshots", false);
-        JSpinner quick = spinner(prefs.integer("sidebar.quick", 0), 0, 20, 1);
-        quick.addChangeListener(event -> save("sidebar.quick", quick.getValue().toString()));
-        row("Quick instances", "Maximum number of instance shortcuts in the sidebar.", quick);
-        information("Skin selector", "Skin management is currently unavailable.");
+        Card tabs = card("grid", "Instance tabs", "Choose which extra tabs an instance page shows.");
+        tabs.rows(toggleRow("Files tab", "Browse the instance directory.", "tabs.files", true),
+                toggleRow("Worlds tab", "Open the instance\u2019s saves folder.", "tabs.worlds", true),
+                toggleRow("Screenshots tab", "Open the instance\u2019s screenshots folder.", "tabs.screenshots", false));
+        card("user", "Skin selector", "Skin management is currently unavailable.").control(new DeckChip("Unavailable").caps());
     }
 
     private void behavior() {
-        toggle("Minimize when Minecraft starts", "Keep the launcher out of the way while playing.", "behavior.minimize", true);
-        toggle("Refocus when Minecraft closes", "Restore the launcher after a session ends.", "behavior.refocus", false);
-        toggle("Hide account sidebar", "Use the Accounts button to show or hide the sidebar.", "sidebar.hide", false);
-        toggle("Compact library", "Use a single-column instance list.", "home.compact", false);
-        toggle("Show play time", "Display total play time in the instance header.", "instance.playtime", true);
+        Card play = card("play", "While you play", "What the launcher does when Minecraft starts and stops.");
+        play.rows(toggleRow("Minimize when Minecraft starts", "Keep the launcher out of the way while playing.", "behavior.minimize", true),
+                toggleRow("Refocus when Minecraft closes", "Restore the launcher after a session ends.", "behavior.refocus", false));
+        Card library = card("list", "Library", "How instances are listed.");
+        library.rows(toggleRow("Compact library", "Use a single-column instance list.", "home.compact", false),
+                toggleRow("Show play time", "Display total play time in the instance header.", "instance.playtime", true));
+    }
+
+    private void language() {
+        card("globe", "English (United States)", "Krovex currently ships with English launcher text.")
+                .control(new DeckChip("Selected").icon("check").accent());
+    }
+
+    private void social() {
+        card("friends", "Social services",
+                "Friends, shared-instance invites, hosting invites, and blocked users need a Krovex account service.")
+                .control(new DeckChip("Needs sign-in"));
+    }
+
+    private void privacy() {
+        Card never = card("lock", "What Krovex never collects", "No analytics, no ads, no advertising preferences.");
+        never.rows(row("Telemetry", "Krovex does not collect launcher analytics.", new DeckChip("Disabled").caps()),
+                row("Advertising", "Krovex does not serve ads or store advertising preferences.", new DeckChip("Disabled").caps()));
+        // read by the game (Krovex Client mod, DiscordPresence) from launcher-settings.properties
+        card("spark", "Discord Rich Presence", "Shows Krovex Client with the purple K logo on your Discord profile while you play.")
+                .control(toggle("Discord Rich Presence", "discord.presence", true));
+        // read by InstancePage (Content tab): at most one automatic check per instance every 30 minutes
+        card("refresh", "Check Modrinth for mod updates automatically",
+                "When you open an instance's Content tab, the launcher asks Modrinth if newer versions of your mods and packs exist. "
+                        + "Only file hashes, the Minecraft version and the loader are sent. "
+                        + "Off: nothing is sent until you press Check for updates.")
+                .control(toggle("Check Modrinth for mod updates automatically", "updates.modrinth.auto", true));
+        // read by FriendsCard (Home): no sign-in and no request happens while this is off
+        card("friends", "Friends on the Home page",
+                "Shows which of your Krovex friends are online and lets you join them. "
+                        + "The launcher signs in to the Krovex server with your Minecraft account (checked by Mojang, your password and "
+                        + "access token are never sent to Krovex) and reads your friends list about once a minute while Home is open.")
+                .control(toggle("Friends on the Home page", FriendsCard.KEY, false));
     }
 
     private void profile() {
         MicrosoftAccount current = account.get();
-        information("Minecraft account", current == null ? "No active Minecraft account." : current.minecraftUsername());
+        card("user", "Minecraft account", current == null ? "No active Minecraft account." : "Signed in as " + current.minecraftUsername() + ".")
+                .control(current == null ? new DeckChip("None") : new DeckChip(current.minecraftUsername()).live());
+
         Path avatar = home.resolve("launcher-profile.png");
-        JLabel image = new JLabel();
-        if (Files.isRegularFile(avatar)) image.setIcon(new ImageIcon(avatar.toString()));
-        Flow picture = new Flow(8, false, new Insets(0, 0, 0, 0));
-        picture.add(image);
-        JLabel imageDrop = label("Drop a PNG or JPEG here", Glass.body(false, 12), Glass.sub());
-        picture.add(imageDrop);
-        picture.add(compact(LauncherStyle.button("Choose image", false,
-                () -> com.krovex.launcher.ui.screens.ExplorerFiles.open(imageDrop::setText)), 130));
-        picture.setTransferHandler(com.krovex.launcher.ui.screens.ExplorerFiles.drop(files -> {
+        Card picture = card("user", "Profile picture", "Visible in your local profile. Drop a PNG or JPEG on this card, or choose one.");
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        row.setOpaque(false);
+        JComponent image = new JComponent() {
+            private final Image picture = Files.isRegularFile(avatar) ? new ImageIcon(avatar.toString()).getImage() : null;
+            @Override public Dimension getPreferredSize() { return new Dimension(48, 48); }
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Deck.aa(graphics);
+                Shape clip = Deck.round(0, 0, 48, 48, 12);
+                g.setColor(Deck.c(Deck.INPUT));
+                g.fill(clip);
+                if (picture != null) {
+                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g.clip(clip);
+                    g.drawImage(picture, 0, 0, 48, 48, null);
+                    g.setClip(null);
+                } else {
+                    DeckIcons.paint(g, "user", 14, 14, 20, Deck.muted(), 1.6f);
+                }
+                g.setColor(Deck.line2());
+                g.draw(Deck.round(.5f, .5f, 47, 47, 11.5f));
+                g.dispose();
+            }
+        };
+        DeckText imageDrop = new DeckText("Drop a PNG or JPEG here", Deck.sans(400, 12.5f), Deck.text2());
+        row.add(image);
+        row.add(imageDrop);
+        row.add(new DeckButton("Choose image", Deck.Look.NORMAL,
+                () -> com.krovex.launcher.ui.screens.ExplorerFiles.open(imageDrop::setText)).height(34));
+        TransferHandler drop = com.krovex.launcher.ui.screens.ExplorerFiles.drop(files -> {
             if (files.size() != 1) {
                 imageDrop.setText("Drop one PNG or JPEG.");
                 return;
@@ -304,110 +361,134 @@ final class LauncherSettings extends JPanel {
                 }
                 showSection("Profile");
             } catch (IOException error) {
-                JOptionPane.showMessageDialog(this, error.getMessage(), "Profile picture", JOptionPane.WARNING_MESSAGE);
+                DeckAlert.show(this, "Profile picture", error.getMessage(), true);
             }
-        }));
-        imageDrop.setTransferHandler(picture.getTransferHandler());
-        image.setTransferHandler(picture.getTransferHandler());
-        if (Files.isRegularFile(avatar)) picture.add(compact(LauncherStyle.button("Remove image", false, () -> {
+        });
+        picture.setTransferHandler(drop);
+        row.setTransferHandler(drop);
+        imageDrop.setTransferHandler(drop);
+        image.setTransferHandler(drop);
+        if (Files.isRegularFile(avatar)) row.add(new DeckButton("Remove image", Deck.Look.NORMAL, () -> {
             try {
                 Files.deleteIfExists(avatar);
                 showSection("Profile");
             } catch (IOException error) {
-                JOptionPane.showMessageDialog(this, error.getMessage());
+                DeckAlert.show(this, "Profile picture", error.getMessage(), true);
             }
-        }), 130));
-        row("Profile picture", "Visible in your local profile.", picture);
-        JTextField name = sized(LauncherControls.field(prefs.text("profile.name", ""), 18), 240);
-        JTextField bio = sized(LauncherControls.field(prefs.text("profile.bio", ""), 22), 240);
-        row("Display name", "A local launcher profile name.", name);
-        row("Bio", "A local launcher bio of up to 160 characters.", bio);
-        Flow actions = new Flow(8, false, new Insets(0, 0, 0, 0));
-        actions.add(compact(LauncherStyle.button("Save profile", true, () -> {
-            if (bio.getText().length() > 160) {
-                JOptionPane.showMessageDialog(this, "Bio must be 160 characters or fewer.");
-                return;
-            }
-            save(Map.of("profile.name", name.getText().strip(), "profile.bio", bio.getText()));
-        }), 130));
-        actions.add(compact(LauncherStyle.button("Refresh profile", false, () -> showSection("Profile")), 140));
-        row("Profile details", "Stored on this device.", actions);
+        }).height(34));
+        picture.body(row);
+
+        Card details = card("type", "Profile details", "A local launcher name and bio, stored on this device.");
+        DeckField name = new DeckField("Display name", false).width(240).height(36);
+        name.setText(prefs.text("profile.name", ""));
+        DeckField bio = new DeckField("Up to 160 characters", false).width(240).height(36);
+        bio.setText(prefs.text("profile.bio", ""));
+        DeckText status = new DeckText("", Deck.sans(400, 12.5f), Deck.text2());
+        details.rows(row("Display name", "A local launcher profile name.", name),
+                row("Bio", "A local launcher bio of up to 160 characters.", bio),
+                actions(status,
+                        new DeckButton("Refresh", Deck.Look.NORMAL, () -> showSection("Profile")).height(34),
+                        new DeckButton("Save profile", Deck.Look.PRIMARY, () -> {
+                            if (bio.getText().length() > 160) {
+                                problem(status, "Bio must be 160 characters or fewer.");
+                                return;
+                            }
+                            if (save(Map.of("profile.name", name.getText().strip(), "profile.bio", bio.getText()))) saved(status);
+                        }).height(34).padX(18)));
     }
 
     private void javaSettings() {
-        JTextField path = sized(LauncherControls.field(prefs.text("java.path", ""), 19), 320);
-        JSpinner minimum = spinner(prefs.integer("memory.min", 512), 256, 65536, 256);
-        JSpinner maximum = spinner(prefs.integer("memory.max", 4096), 256, 65536, 256);
-        row("Java executable", "Leave blank to detect Java automatically.", path);
-        row("Minimum memory (MB)", "For newly created instances.", minimum);
-        row("Maximum memory (MB)", "For newly created instances.", maximum);
-        row("", "", compact(LauncherStyle.button("Save defaults", true, () -> {
-            String executable = path.getText().strip();
-            try {
-                if (!executable.isEmpty() && (!Path.of(executable).isAbsolute() || !Files.isRegularFile(Path.of(executable)))) {
-                    JOptionPane.showMessageDialog(this, "Enter an absolute path to the Java executable.");
-                    return;
-                }
-            } catch (InvalidPathException error) {
-                JOptionPane.showMessageDialog(this, "The Java path is invalid.");
-                return;
-            }
-            if ((int) minimum.getValue() > (int) maximum.getValue()) {
-                JOptionPane.showMessageDialog(this, "Minimum memory must be at most the maximum.");
-                return;
-            }
-            save(Map.of("java.path", executable, "memory.min", minimum.getValue().toString(),
-                    "memory.max", maximum.getValue().toString()));
-        }), 150));
+        Card java = card("cpu", "Java and memory", "Defaults for newly created instances. Leave the Java path blank to detect Java automatically.");
+        DeckField path = new DeckField("Detect automatically", false).width(320).height(36);
+        path.setText(prefs.text("java.path", ""));
+        Stepper minimum = new Stepper(prefs.integer("memory.min", 512), 256, 65536, 256, "Minimum memory");
+        Stepper maximum = new Stepper(prefs.integer("memory.max", 4096), 256, 65536, 256, "Maximum memory");
+        DeckText status = new DeckText("", Deck.sans(400, 12.5f), Deck.text2());
+        java.rows(row("Java executable", "An absolute path to java.exe or javaw.exe.", path),
+                row("Minimum memory (MB)", "For newly created instances.", minimum),
+                row("Maximum memory (MB)", "For newly created instances.", maximum),
+                actions(status, new DeckButton("Save defaults", Deck.Look.PRIMARY, () -> {
+                    String executable = path.getText().strip();
+                    try {
+                        if (!executable.isEmpty() && (!Path.of(executable).isAbsolute() || !Files.isRegularFile(Path.of(executable)))) {
+                            problem(status, "Enter an absolute path to the Java executable.");
+                            return;
+                        }
+                    } catch (InvalidPathException error) {
+                        problem(status, "The Java path is invalid.");
+                        return;
+                    }
+                    if (minimum.value() > maximum.value()) {
+                        problem(status, "Minimum memory must be at most the maximum.");
+                        return;
+                    }
+                    if (save(Map.of("java.path", executable, "memory.min", Integer.toString(minimum.value()),
+                            "memory.max", Integer.toString(maximum.value())))) saved(status);
+                }).height(34).padX(18)));
     }
 
     private void gameWindow() {
-        JSpinner width = spinner(prefs.integer("window.width", 1280), 320, 8192, 16);
-        JSpinner height = spinner(prefs.integer("window.height", 720), 240, 8192, 16);
-        JCheckBox full = LauncherControls.checkBox("Full screen", prefs.flag("window.fullscreen", false));
-        full.setFont(Glass.body(true, 13));
-        full.setForeground(Glass.ink());
-        row("Default width", "For newly created instances.", width);
-        row("Default height", "For newly created instances.", height);
-        row("Window mode", "", full);
-        row("", "", compact(LauncherStyle.button("Save defaults", true, () -> save(Map.of(
-                "window.width", width.getValue().toString(), "window.height", height.getValue().toString(),
-                "window.fullscreen", Boolean.toString(full.isSelected())))), 150));
+        Card window = card("window", "Game window", "The window size new instances start with.");
+        Stepper width = new Stepper(prefs.integer("window.width", 1280), 320, 8192, 16, "Default width");
+        Stepper height = new Stepper(prefs.integer("window.height", 720), 240, 8192, 16, "Default height");
+        DeckSwitch full = new DeckSwitch(prefs.flag("window.fullscreen", false), null);
+        full.getAccessibleContext().setAccessibleName("Full screen");
+        DeckText status = new DeckText("", Deck.sans(400, 12.5f), Deck.text2());
+        window.rows(row("Default width", "In pixels.", width),
+                row("Default height", "In pixels.", height),
+                row("Full screen", "Start new instances in full screen.", full),
+                actions(status, new DeckButton("Save defaults", Deck.Look.PRIMARY, () -> {
+                    if (save(Map.of("window.width", Integer.toString(width.value()), "window.height", Integer.toString(height.value()),
+                            "window.fullscreen", Boolean.toString(full.isSelected())))) saved(status);
+                }).height(34).padX(18)));
     }
 
     private void launchHooks() {
-        JTextField before = sized(LauncherControls.field(prefs.text("hook.before", ""), 21), 320);
-        JTextField after = sized(LauncherControls.field(prefs.text("hook.after", ""), 21), 320);
-        row("Before launch", "Waits for this executable before starting Minecraft.", before);
-        row("After exit", "Starts this executable when Minecraft closes.", after);
-        row("", "Use absolute executable paths. Leave blank to disable a hook.",
-                compact(LauncherStyle.button("Save hooks", true, () -> {
+        Card hooks = card("hook", "Launch hooks", "Use absolute executable paths. Leave blank to disable a hook.");
+        DeckField before = new DeckField("No hook", false).width(320).height(36);
+        before.setText(prefs.text("hook.before", ""));
+        DeckField after = new DeckField("No hook", false).width(320).height(36);
+        after.setText(prefs.text("hook.after", ""));
+        DeckText status = new DeckText("", Deck.sans(400, 12.5f), Deck.text2());
+        hooks.rows(row("Before launch", "Waits for this executable before starting Minecraft.", before),
+                row("After exit", "Starts this executable when Minecraft closes.", after),
+                actions(status, new DeckButton("Save hooks", Deck.Look.PRIMARY, () -> {
                     String pre = before.getText().strip();
                     String post = after.getText().strip();
                     try {
-                        for (String value : java.util.List.of(pre, post)) {
+                        for (String value : List.of(pre, post)) {
                             if (value.isBlank()) continue;
                             Path executable = Path.of(value);
                             if (!executable.isAbsolute() || !Files.isRegularFile(executable)) {
                                 throw new IOException("Enter an absolute path to an existing executable.");
                             }
                         }
-                        save(Map.of("hook.before", pre, "hook.after", post));
+                        if (save(Map.of("hook.before", pre, "hook.after", post))) saved(status);
                     } catch (IOException | InvalidPathException error) {
-                        JOptionPane.showMessageDialog(this, error.getMessage(), "Launch hooks", JOptionPane.WARNING_MESSAGE);
+                        problem(status, error.getMessage());
                     }
-                }), 140));
+                }).height(34).padX(18)));
     }
 
-    private void toggle(String title, String description, String key, boolean fallback) {
-        JToggleButton toggle = LauncherControls.pillSwitch(prefs.flag(key, fallback));
-        toggle.setPreferredSize(new Dimension(56, 30));
-        toggle.getAccessibleContext().setAccessibleName(title);
-        toggle.addActionListener(event -> {
-            boolean selected = toggle.isSelected();
-            if (!save(key, Boolean.toString(selected))) toggle.setSelected(!selected);
+    // ------------------------------------------------------------------ saving
+
+    private DeckSwitch toggle(String title, String key, boolean fallback) {
+        boolean[] reverting = {false};
+        DeckSwitch[] holder = new DeckSwitch[1];
+        holder[0] = new DeckSwitch(prefs.flag(key, fallback), on -> {
+            if (reverting[0]) return;
+            if (!save(key, Boolean.toString(on))) {
+                reverting[0] = true;
+                holder[0].setSelected(!on);
+                reverting[0] = false;
+            }
         });
-        row(title, description, toggle);
+        holder[0].getAccessibleContext().setAccessibleName(title);
+        return holder[0];
+    }
+
+    private JComponent toggleRow(String title, String description, String key, boolean fallback) {
+        return row(title, description, toggle(title, key, fallback));
     }
 
     private boolean save(String key, String value) { return save(Map.of(key, value)); }
@@ -419,109 +500,384 @@ final class LauncherSettings extends JPanel {
             changed.run();
             return true;
         } catch (IOException error) {
-            JOptionPane.showMessageDialog(this, error.getMessage(), "Settings could not be saved", JOptionPane.ERROR_MESSAGE);
+            DeckAlert.show(this, "Settings could not be saved", error.getMessage(), true);
             return false;
         }
     }
 
-    private static JSpinner spinner(int value, int minimum, int maximum, int step) {
-        JSpinner spinner = LauncherControls.stepper(value, minimum, maximum, step);
-        spinner.setFont(Glass.body(true, 13));
-        if (spinner.getEditor() instanceof JSpinner.DefaultEditor editor) editor.getTextField().setFont(Glass.body(true, 13));
-        spinner.setPreferredSize(new Dimension(120, 38));
-        return spinner;
+    private static void problem(DeckText status, String message) {
+        status.setColour(Deck.warn());
+        status.setText(message);
     }
 
-    private void information(String title, String description) { row(title, description, null); }
+    private static void saved(DeckText status) {
+        status.setColour(Deck.live());
+        status.setText("Saved.");
+    }
 
-    private void row(String title, String description, JComponent control) { put(new Row(title, description, control)); }
+    // ------------------------------------------------------------------ cards and rows
 
-    /** Adds a piece to the section's form (rows and picker boxes). */
-    private void put(JComponent piece) { form.add(piece); }
+    private Card card(String icon, String title, String description) {
+        Card card = new Card(icon, title, description);
+        stack.add(card);
+        return card;
+    }
+
+    /** A section card (More > Menus style): tile, title, description; optional control on the right, optional body. */
+    private static final class Card extends DeckCard {
+        private final JPanel header = new JPanel(new BorderLayout(14, 0));
+
+        Card(String icon, String title, String description) {
+            super(new BorderLayout());
+            pad(18, 20, 18, 20);
+            header.setOpaque(false);
+            JPanel tile = new JPanel(new BorderLayout());
+            tile.setOpaque(false);
+            tile.add(new DeckTile(38, 10, icon), BorderLayout.NORTH);
+            header.add(tile, BorderLayout.WEST);
+            JPanel text = new JPanel();
+            text.setOpaque(false);
+            text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
+            text.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+            DeckText name = DeckText.wrap(title, Deck.sans(500, 16, -.025f), Color.WHITE, 2);
+            name.setAlignmentX(LEFT_ALIGNMENT);
+            text.add(name);
+            if (description != null && !description.isBlank()) {
+                text.add(Box.createVerticalStrut(2));
+                DeckText sub = DeckText.wrap(description, Deck.sans(400, 13), Deck.text2(), 0).lineGap(1.5f);
+                sub.setAlignmentX(LEFT_ALIGNMENT);
+                text.add(sub);
+            }
+            header.add(text, BorderLayout.CENTER);
+            add(header, BorderLayout.NORTH);
+        }
+
+        Card control(JComponent control) {
+            JPanel holder = new JPanel(new GridBagLayout());
+            holder.setOpaque(false);
+            holder.add(control);
+            header.add(holder, BorderLayout.EAST);
+            return this;
+        }
+
+        /** The content under the hairline. */
+        Card body(JComponent content) {
+            JPanel holder = new JPanel(new BorderLayout()) {
+                @Override protected void paintComponent(Graphics graphics) {
+                    Graphics2D g = Deck.aa(graphics);
+                    Deck.divider(g, 0, 16, getWidth());
+                    g.dispose();
+                }
+            };
+            holder.setOpaque(false);
+            holder.setBorder(BorderFactory.createEmptyBorder(31, 0, 0, 0));
+            holder.add(content);
+            add(holder, BorderLayout.CENTER);
+            return this;
+        }
+
+        /** Rows under the hairline, with hairlines between them. */
+        Card rows(JComponent... rows) {
+            JPanel list = new JPanel(new Stack(0));
+            list.setOpaque(false);
+            for (int i = 0; i < rows.length; i++) {
+                if (i > 0 && rows[i] instanceof Row row) row.line = true;
+                list.add(rows[i]);
+            }
+            return body(list);
+        }
+
+        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+    }
+
+    private static JComponent row(String title, String description, JComponent control) {
+        return new Row(title, description, control);
+    }
+
+    /** Status text on the left, buttons on the right (the save line of a card). */
+    private static JComponent actions(DeckText status, JComponent... buttons) {
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.setOpaque(false);
+        for (JComponent b : buttons) right.add(b);
+        Row row = new Row("", "", right);
+        row.status(status);
+        return row;
+    }
+
+    /** A labelled cell (the design's .lbl over a value). */
+    private static JComponent labelled(String label, JComponent value) {
+        JPanel cell = new JPanel(new BorderLayout(0, 8));
+        cell.setOpaque(false);
+        cell.add(new DeckText(label, Deck.sans(400, 12.5f), Deck.text2()), BorderLayout.NORTH);
+        JPanel holder = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        holder.setOpaque(false);
+        holder.add(value);
+        cell.add(holder, BorderLayout.CENTER);
+        return cell;
+    }
+
+    /**
+     * A settings row: title + wrapped description on the left, the control on the right (under the text when the card is
+     * too narrow for both). {@code line} draws the hairline above it.
+     */
+    private static final class Row extends JPanel {
+        private static final int GAP = 16, TEXT_MIN = 180, PAD = 12;
+        private final DeckText title, sub;
+        private DeckText status;
+        private final JComponent control;
+        boolean line;
+
+        Row(String titleText, String description, JComponent control) {
+            super(null);
+            setOpaque(false);
+            title = titleText.isBlank() ? null : DeckText.wrap(titleText, Deck.sans(500, 13.5f), Color.WHITE, 2);
+            sub = description.isBlank() ? null : DeckText.wrap(description, Deck.sans(400, 12.5f), Deck.text2(), 0).lineGap(1.45f);
+            this.control = control;
+            if (title != null) add(title);
+            if (sub != null) add(sub);
+            if (control != null) add(control);
+        }
+
+        void status(DeckText status) {
+            this.status = status;
+            add(status);
+        }
+
+        private boolean hasText() { return title != null || sub != null || status != null; }
+
+        private int textHeight(int width) {
+            int h = 0;
+            if (title != null) h += wrapHeight(title, width);
+            if (sub != null) h += (title != null ? 3 : 0) + wrapHeight(sub, width);
+            if (status != null) h = Math.max(h, status.getPreferredSize().height);
+            return h;
+        }
+
+        private static int wrapHeight(DeckText text, int width) {
+            if (text.getWidth() != width) text.setSize(width, Math.max(1, text.getHeight()));
+            return text.getPreferredSize().height;
+        }
+
+        private boolean side(int width) {
+            if (control == null || !hasText()) return true;
+            return width - control.getPreferredSize().width - GAP >= TEXT_MIN || status != null;
+        }
+
+        private int heightFor(int width) {
+            Dimension c = control == null ? new Dimension(0, 0) : control.getPreferredSize();
+            if (side(width)) {
+                int textW = Math.max(40, width - (control == null ? 0 : c.width + GAP));
+                return Math.max(c.height, hasText() ? textHeight(textW) : 0) + PAD * 2;
+            }
+            return textHeight(width) + 8 + c.height + PAD * 2;
+        }
+
+        @Override public Dimension getPreferredSize() {
+            int w = getWidth() > 0 ? getWidth() : 520;
+            return new Dimension(w, heightFor(w));
+        }
+
+        @Override public void doLayout() {
+            int w = getWidth(), h = getHeight();
+            Dimension c = control == null ? new Dimension(0, 0) : control.getPreferredSize();
+            boolean side = side(w);
+            int textW = side ? Math.max(40, w - (control == null ? 0 : c.width + GAP)) : w;
+            int textH = textHeight(textW);
+            int y = side ? (h - textH) / 2 : PAD;
+            if (title != null) {
+                int th = wrapHeight(title, textW);
+                title.setBounds(0, y, textW, th);
+                y += th + 3;
+            }
+            if (sub != null) {
+                int sh = wrapHeight(sub, textW);
+                sub.setBounds(0, y, textW, sh);
+                y += sh;
+            }
+            if (status != null) {
+                int sh = status.getPreferredSize().height;
+                status.setBounds(0, (h - sh) / 2, textW, sh);
+            }
+            if (control != null) {
+                if (side) control.setBounds(w - c.width, (h - c.height) / 2, c.width, c.height);
+                else control.setBounds(0, h - PAD - c.height, Math.min(c.width, w), c.height);
+            }
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            if (!line) return;
+            Graphics2D g = Deck.aa(graphics);
+            Deck.divider(g, 0, 0, getWidth());
+            g.dispose();
+        }
+    }
+
+    /** A number box with - and + pills (memory and window sizes). */
+    private static final class Stepper extends JPanel {
+        private final int minimum, maximum, step;
+        private final DeckField field = new DeckField("", false).width(96).height(34);
+        private int value;
+
+        Stepper(int start, int minimum, int maximum, int step, String name) {
+            super(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+            this.minimum = minimum;
+            this.maximum = maximum;
+            this.step = step;
+            setOpaque(false);
+            field.setHorizontalAlignment(SwingConstants.CENTER);
+            field.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+            field.getAccessibleContext().setAccessibleName(name);
+            set(start);
+            field.addActionListener(e -> commit());
+            field.addFocusListener(new java.awt.event.FocusAdapter() {
+                @Override public void focusLost(java.awt.event.FocusEvent e) { commit(); }
+            });
+            DeckButton less = DeckButton.iconButton("min", "Less", () -> { commit(); set(value - step); }).height(34);
+            DeckButton more = DeckButton.iconButton("plus", "More", () -> { commit(); set(value + step); }).height(34);
+            add(less);
+            add(field);
+            add(more);
+        }
+
+        private void commit() {
+            try {
+                set(Integer.parseInt(field.getText().strip()));
+            } catch (NumberFormatException error) {
+                set(value);
+            }
+        }
+
+        private void set(int v) {
+            value = Math.max(minimum, Math.min(maximum, v));
+            field.setText(Integer.toString(value));
+        }
+
+        int value() {
+            commit();
+            return value;
+        }
+    }
 
     // ------------------------------------------------------------------ pickers
 
-    /** A theme button (.sw / .sw.on): colour dot + name; selected = white border and glow. 4px around for the glow. */
-    private JButton themeButton(String name, Color dot, boolean active) {
-        Hover[] hover = new Hover[1];
-        Font font = Glass.body(true, 13);
-        JButton button = new JButton(name) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                float x = 4, y = 4, w = getWidth() - 8, h = getHeight() - 8, r = h / 2f;
-                if (active) Glass.shadow(g, x, y, w, h, r, 0, 12, 0xD9C4B5FD);
-                g.setColor(Glass.c(0x991A0B3D));
-                g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
-                if (hover[0] != null) Glass.hover(g, x, y, w, h, r, hover[0].amount());
-                g.setColor(active ? Color.WHITE : Glass.c(0x38FFFFFF));
-                g.setStroke(new BasicStroke(active ? 1.5f : 1f));
-                g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
-                float dx = x + 14, dy = y + (h - 16) / 2f;
-                g.setColor(dot);
-                g.fill(new java.awt.geom.Ellipse2D.Float(dx, dy, 16, 16));
+    /** A theme card (.theme): swatch strip, name, check when selected; lavender border + ring when on. */
+    private final class ThemeCard extends JButton {
+        private final String name;
+        private final boolean active;
+        private final Hover hover;
+
+        ThemeCard(String name, boolean active) {
+            super(name);
+            this.name = name;
+            this.active = active;
+            hover = new Hover(this);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addActionListener(e -> { if (!name.equals(Glass.theme())) setAccent.accept(name); });
+            getAccessibleContext().setAccessibleName("Theme " + name);
+        }
+
+        @Override public Dimension getPreferredSize() { return new Dimension(150, 88); }
+
+        private int[] swatch() {
+            return switch (name) {
+                case "Krovex Purple" -> new int[] {0xFFC4B5FD, 0xFF7C3AED};
+                case "Krovex Green" -> new int[] {0xFFBEF264, 0xFF4D7C0F};
+                case "Black" -> new int[] {0xFF3A3A44, 0xFF0A0A0F};
+                default -> {
+                    Color c = accents.getOrDefault(name, Glass.raw(Glass.THEME_DOTS.getOrDefault(name, Glass.ACCENT)));
+                    yield new int[] {c.brighter().getRGB(), c.getRGB()};
+                }
+            };
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Deck.aa(graphics);
+            float x = 3, y = 3, w = getWidth() - 6, h = getHeight() - 6, r = 14;
+            if (active) {
+                g.setColor(Deck.c(0x597C3AED));
+                g.setStroke(new BasicStroke(3f));
+                g.draw(Deck.round(x - 1.5f, y - 1.5f, w + 3, h + 3, r + 1.5f));
                 g.setStroke(new BasicStroke(1f));
-                g.setColor(new Color(255, 255, 255, 128));
-                g.draw(new java.awt.geom.Ellipse2D.Float(dx + .5f, dy + .5f, 15, 15));
-                g.setFont(font);
-                FontMetrics fm = g.getFontMetrics();
-                g.setColor(Glass.ink());
-                g.drawString(name, dx + 16 + 8, y + (h - fm.getHeight()) / 2f + fm.getAscent());
-                g.dispose();
             }
-            @Override public Dimension getPreferredSize() {
-                return new Dimension(8 + 14 + 16 + 8 + getFontMetrics(font).stringWidth(name) + 14, 48);
+            g.setColor(Deck.c(0x6B090812));
+            g.fill(Deck.round(x, y, w, h, r));
+            if (hover.amount() > .01f) {
+                g.setColor(new Color(255, 255, 255, Math.round(14 * hover.amount())));
+                g.fill(Deck.round(x, y, w, h, r));
             }
-        };
-        hover[0] = new Hover(button);
-        pickerButton(button, font, () -> { if (!name.equals(Glass.theme())) setAccent.accept(name); });
-        return button;
+            g.setColor(active ? Deck.c(0xBFC4B5FD) : Deck.line2());
+            g.draw(Deck.round(x + .5f, y + .5f, w - 1, h - 1, r - .5f));
+            int[] s = swatch();
+            g.setPaint(new GradientPaint(x + 12, 0, Glass.raw(s[0]), x + w - 12, 0, Glass.raw(s[1])));
+            g.fill(Deck.round(x + 12, y + 12, w - 24, 30, 9));
+            g.setColor(new Color(255, 255, 255, 36));
+            g.draw(Deck.round(x + 12.5f, y + 12.5f, w - 25, 29, 8.5f));
+            Font f = Deck.sans(500, 13);
+            FontMetrics m = g.getFontMetrics(f);
+            String shown = name;
+            int room = (int) w - 24 - (active ? 22 : 0);
+            if (m.stringWidth(shown) > room) {
+                while (shown.length() > 1 && m.stringWidth(shown + "\u2026") > room) shown = shown.substring(0, shown.length() - 1);
+                shown += "\u2026";
+            }
+            Deck.centredText(g, shown, f, Color.WHITE, x + 12, y + 48, h - 54);
+            if (active) DeckIcons.paint(g, "check", x + w - 12 - 14, y + 48 + (h - 54 - 14) / 2f, 14, Deck.c(Deck.L1), 1.8f);
+            if (isFocusOwner()) {
+                g.setColor(Deck.c(0xB3C4B5FD));
+                g.draw(Deck.round(x + 1.5f, y + 1.5f, w - 3, h - 3, r - 1.5f));
+            }
+            g.dispose();
+        }
     }
 
-    /** A font button (.fl / .fl.on), its name written in its own font; selected = the accent gradient. */
-    private JButton fontButton(String name, boolean active) {
-        Hover[] hover = new Hover[1];
-        Font font = ownFont(name);
-        JButton button = new JButton(name) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                float w = getWidth(), h = getHeight(), r = 12;
-                RoundRectangle2D face = new RoundRectangle2D.Float(0, 0, w, h, r * 2, r * 2);
-                if (active) g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFA78BFA), w * .55f, h, Glass.c(0xFF7C3AED)));
-                else g.setColor(Glass.c(0x991A0B3D));
-                g.fill(face);
-                if (hover[0] != null) Glass.hover(g, 0, 0, w, h, r, hover[0].amount());
-                g.setColor(active ? Glass.c(0x73FFFFFF) : Glass.c(0x33FFFFFF));
-                g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
-                g.setFont(font);
-                FontMetrics fm = g.getFontMetrics();
-                g.setColor(Glass.ink());
-                g.drawString(name, (w - fm.stringWidth(name)) / 2f, (h - fm.getHeight()) / 2f + fm.getAscent());
-                g.dispose();
-            }
-            @Override public Dimension getPreferredSize() {
-                return new Dimension(getFontMetrics(font).stringWidth(name) + 28, 34);
-            }
-        };
-        hover[0] = new Hover(button);
-        pickerButton(button, font, () -> { if (!name.equals(Glass.font())) setFont.accept(name); });
-        return button;
-    }
+    /** A font pill (.pill / .pill.on), its name written in its own font. */
+    private final class FontPill extends JButton {
+        private final boolean active;
+        private final Hover hover;
+        private final Font own;
 
-    private static void pickerButton(JButton button, Font font, Runnable action) {
-        button.setFont(font);
-        button.setContentAreaFilled(false);
-        button.setBorderPainted(false);
-        button.setFocusPainted(false);
-        button.setOpaque(false);
-        button.setRolloverEnabled(true);
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        button.addActionListener(event -> action.run());
+        FontPill(String name, boolean active) {
+            super(name);
+            this.active = active;
+            own = ownFont(name);
+            hover = new Hover(this);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addActionListener(e -> { if (!name.equals(Glass.font())) setFont.accept(name); });
+            getAccessibleContext().setAccessibleName("Font " + name);
+        }
+
+        @Override public Dimension getPreferredSize() {
+            return new Dimension(getFontMetrics(own).stringWidth(getText()) + 26, 30);
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Deck.aa(graphics);
+            float h = 28, y = (getHeight() - h) / 2f;
+            Deck.pill(g, 0, y, getWidth(), h, -1, active ? Deck.Look.ACTIVE : Deck.Look.NORMAL, hover.amount(), true);
+            g.setFont(own);
+            FontMetrics m = g.getFontMetrics();
+            g.setColor(active ? Color.WHITE : Deck.text2());
+            g.drawString(getText(), (getWidth() - m.stringWidth(getText())) / 2f, y + (h - m.getHeight()) / 2f + m.getAscent());
+            if (isFocusOwner()) {
+                g.setColor(Deck.c(0xB3C4B5FD));
+                g.draw(Deck.round(.5f, y + .5f, getWidth() - 1, h - 1, h / 2f));
+            }
+            g.dispose();
+        }
     }
 
     private static final Map<String, Font> OWN_FONTS = new ConcurrentHashMap<>();
 
     /**
-     * The bold cut of {@code family} at 12 px, loaded straight from the bundled file for the picker label only (not
+     * The regular cut of {@code family} at 12.5 px, loaded straight from the bundled file for the picker label only (not
      * registered, so the launcher's own font is untouched). Falls back to the current body font.
      */
     private static Font ownFont(String family) {
@@ -531,101 +887,45 @@ final class LauncherSettings extends JPanel {
                 case "Press Start 2P" -> "pressstart2p";
                 default -> name.toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
             };
-            try (InputStream in = LauncherSettings.class.getResourceAsStream("/assets/fonts/" + key + "_bold.ttf")) {
-                if (in != null) {
-                    float size = name.equals("Press Start 2P") ? 9f : 12f;
-                    return Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Font.PLAIN, size);
-                }
-            } catch (Exception ignored) { }
-            return Glass.body(true, 12);
-        });
-    }
-
-    // ------------------------------------------------------------------ small helpers
-
-    /** A soft accent chip (status like "Disabled" / "Needs sign-in"): themed, no hard-coded status colours. */
-    private static JComponent softChip(String text) {
-        JLabel label = new JLabel(text, SwingConstants.CENTER) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                g.setColor(Glass.c(0x38A78BFA));
-                g.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 16, 16));
-                g.setColor(Glass.c(0x4DC4B5FD));
-                g.draw(new RoundRectangle2D.Float(.5f, .5f, getWidth() - 1, getHeight() - 1, 15, 15));
-                g.dispose();
-                super.paintComponent(graphics);
+            for (String cut : new String[] {"_regular", "_bold"}) {
+                try (InputStream in = LauncherSettings.class.getResourceAsStream("/assets/fonts/" + key + cut + ".ttf")) {
+                    if (in != null) {
+                        float size = name.equals("Press Start 2P") ? 9f : 12.5f;
+                        return Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Font.PLAIN, size);
+                    }
+                } catch (Exception ignored) { }
             }
-        };
-        label.setForeground(Glass.c(Glass.ACCENT_PALE));
-        label.setFont(Glass.body(true, 11));
-        label.setBorder(BorderFactory.createEmptyBorder(4, 9, 4, 9));
-        return label;
-    }
-
-    /** The design's small row buttons: 38px high, 13px text, at least {@code width} wide. */
-    private static JButton compact(JButton button, int width) {
-        button.setFont(Glass.body(true, 13));
-        button.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 16));
-        button.setPreferredSize(new Dimension(Math.max(width, button.getPreferredSize().width), 38));
-        return button;
-    }
-
-    private static JTextField sized(JTextField field, int width) {
-        field.setFont(Glass.body(false, 13));
-        field.setPreferredSize(new Dimension(width, 38));
-        field.setMinimumSize(new Dimension(80, 38));
-        return field;
-    }
-
-    private static JScrollPane clearScroll(JComponent view) {
-        JScrollPane scroll = new JScrollPane(view);
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.setBorder(null);
-        scroll.setViewportBorder(null);
-        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
-        scroll.getVerticalScrollBar().setOpaque(false);
-        return scroll;
-    }
-
-    private static JLabel label(String text, Font font, Color color) {
-        JLabel label = new JLabel();
-        label.putClientProperty("html.disable", true);
-        label.setText(text);
-        label.setForeground(color);
-        label.setFont(font);
-        label.setAlignmentX(LEFT_ALIGNMENT);
-        return label;
+            return Glass.body(false, 12.5f);
+        });
     }
 
     // ------------------------------------------------------------------ layout pieces
 
-    /** A component whose height depends on the width it gets (wrapped text, wrapping button boxes, rows). */
-    private interface Sized { int heightFor(int width); }
-
-    /** A panel that always takes the viewport's width, so the content wraps instead of scrolling sideways. */
-    private static final class Track extends JPanel implements Scrollable {
-        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
-        @Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 18; }
-        @Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return Math.max(18, r.height - 36); }
-        @Override public boolean getScrollableTracksViewportWidth() { return true; }
-        @Override public boolean getScrollableTracksViewportHeight() { return false; }
-    }
-
-    /** Vertical stack with a gap; asks {@link Sized} children for their height at the stack's width. */
+    /** Vertical stack with a gap; each child gets the full width and its preferred height at that width. */
     private static final class Stack implements LayoutManager {
         private final int gap;
         Stack(int gap) { this.gap = gap; }
+
         private static int width(Container target) {
-            int w = target.getParent() instanceof JViewport viewport ? viewport.getWidth() : target.getWidth();
+            int w = target.getWidth();
+            if (w <= 0 && target.getParent() instanceof JViewport viewport) w = viewport.getWidth();
             if (w <= 0) w = 640;
             Insets in = target.getInsets();
             return Math.max(1, w - in.left - in.right);
         }
-        private int height(Component child, int width) {
-            return child instanceof Sized sized ? sized.heightFor(width) : child.getPreferredSize().height;
+
+        private static int height(Component child, int width) {
+            if (child.getWidth() != width) child.setSize(width, Math.max(1, child.getHeight()));
+            for (int pass = 0; pass < 2; pass++) if (child instanceof Container c) layoutTree(c);
+            return child.getPreferredSize().height;
         }
+
+        /** Lays a subtree out at its current widths, so wrapped text inside knows how wide it is. */
+        private static void layoutTree(Container c) {
+            c.doLayout();
+            for (Component k : c.getComponents()) if (k instanceof Container kc && !(k instanceof JScrollPane)) layoutTree(kc);
+        }
+
         @Override public Dimension preferredLayoutSize(Container target) {
             int w = width(target), h = 0, n = 0;
             for (Component child : target.getComponents()) {
@@ -635,7 +935,9 @@ final class LauncherSettings extends JPanel {
             Insets in = target.getInsets();
             return new Dimension(w + in.left + in.right, h + in.top + in.bottom);
         }
-        @Override public Dimension minimumLayoutSize(Container target) { return preferredLayoutSize(target); }
+
+        @Override public Dimension minimumLayoutSize(Container target) { return new Dimension(1, preferredLayoutSize(target).height); }
+
         @Override public void layoutContainer(Container target) {
             Insets in = target.getInsets();
             int w = Math.max(1, target.getWidth() - in.left - in.right), y = in.top;
@@ -646,232 +948,45 @@ final class LauncherSettings extends JPanel {
                 y += h + gap;
             }
         }
+
         @Override public void addLayoutComponent(String name, Component comp) { }
         @Override public void removeLayoutComponent(Component comp) { }
     }
 
-    /** Word-wrapped text (titles and sub lines never run out of their box). */
-    private static final class Wrap extends JComponent implements Sized {
-        private final String text;
-
-        @Override public javax.accessibility.AccessibleContext getAccessibleContext() {
-            if (accessibleContext == null) accessibleContext = new AccessibleJComponent() {
-                @Override public javax.accessibility.AccessibleRole getAccessibleRole() { return javax.accessibility.AccessibleRole.LABEL; }
-            };
-            return accessibleContext;
-        }
-        Wrap(String text, Font font, Color color) {
-            this.text = text;
-            setFont(font);
-            setForeground(color);
-            getAccessibleContext().setAccessibleName(text);
-        }
-        private List<String> lines(int width) {
-            FontMetrics fm = getFontMetrics(getFont());
-            List<String> out = new ArrayList<>();
-            StringBuilder line = new StringBuilder();
-            for (String word : text.split(" ")) {
-                String next = line.isEmpty() ? word : line + " " + word;
-                if (fm.stringWidth(next) <= width || line.isEmpty() && fm.stringWidth(word) <= width) {
-                    line.setLength(0);
-                    line.append(next);
-                    continue;
-                }
-                if (!line.isEmpty()) { out.add(line.toString()); line.setLength(0); }
-                // a word longer than the line: break it by characters
-                String rest = word;
-                while (fm.stringWidth(rest) > width && rest.length() > 1) {
-                    int cut = rest.length() - 1;
-                    while (cut > 1 && fm.stringWidth(rest.substring(0, cut)) > width) cut--;
-                    out.add(rest.substring(0, cut));
-                    rest = rest.substring(cut);
-                }
-                line.append(rest);
-            }
-            if (!line.isEmpty() || out.isEmpty()) out.add(line.toString());
-            return out;
-        }
-        int naturalWidth() { return getFontMetrics(getFont()).stringWidth(text); }
-        @Override public int heightFor(int width) {
-            return lines(Math.max(1, width)).size() * getFontMetrics(getFont()).getHeight();
-        }
-        @Override public Dimension getPreferredSize() {
-            int w = getWidth() > 0 ? getWidth() : naturalWidth();
-            return new Dimension(naturalWidth(), heightFor(w));
-        }
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            g.setFont(getFont());
-            g.setColor(getForeground());
-            FontMetrics fm = g.getFontMetrics();
-            int y = fm.getAscent();
-            for (String line : lines(Math.max(1, getWidth()))) {
-                g.drawString(line, 0, y);
-                y += fm.getHeight();
-            }
-            g.dispose();
-        }
-    }
-
-    /**
-     * Children left to right, wrapping onto new lines, each line's children centred vertically. Optionally painted as
-     * a glass box (the picker boxes); used bare for button groups inside rows.
-     */
-    private static final class Flow extends JPanel implements Sized {
+    /** Children left to right, wrapping onto new lines (the font pills). */
+    private static final class Flow extends JPanel {
         private final int gap;
-        private final boolean glass;
-        private final Insets pad;
-        Flow(int gap, boolean glass, Insets pad) {
+
+        Flow(int gap) {
             super(null);
             this.gap = gap;
-            this.glass = glass;
-            this.pad = pad;
             setOpaque(false);
         }
-        /** Lays out (when {@code place}) and returns the content height for the given outer width. */
+
         private int flow(int width, boolean place) {
-            int inner = Math.max(1, width - pad.left - pad.right);
+            int inner = Math.max(1, width);
             int x = 0, y = 0, lineH = 0;
-            List<Component> line = new ArrayList<>();
             for (Component child : getComponents()) {
-                if (!child.isVisible()) continue;
                 Dimension d = child.getPreferredSize();
                 int w = Math.min(d.width, inner);
-                if (!line.isEmpty() && x + w > inner) {
-                    if (place) placeLine(line, y, lineH);
+                if (x > 0 && x + w > inner) {
                     y += lineH + gap;
                     x = 0;
                     lineH = 0;
-                    line.clear();
                 }
-                line.add(child);
+                if (place) child.setBounds(x, y, w, d.height);
                 x += w + gap;
                 lineH = Math.max(lineH, d.height);
             }
-            if (!line.isEmpty() && place) placeLine(line, y, lineH);
-            return y + lineH + pad.top + pad.bottom;
+            return y + lineH;
         }
-        private void placeLine(List<Component> line, int y, int lineH) {
-            int inner = Math.max(1, getWidth() - pad.left - pad.right);
-            int x = 0;
-            for (Component child : line) {
-                Dimension d = child.getPreferredSize();
-                int w = Math.min(d.width, inner);
-                child.setBounds(pad.left + x, pad.top + y + (lineH - d.height) / 2, w, d.height);
-                x += w + gap;
-            }
-        }
-        int singleLineWidth() {
-            int w = 0, n = 0;
-            for (Component child : getComponents()) {
-                if (!child.isVisible()) continue;
-                w += child.getPreferredSize().width + (n++ > 0 ? gap : 0);
-            }
-            return w + pad.left + pad.right;
-        }
-        @Override public int heightFor(int width) { return flow(width, false); }
-        @Override public Dimension getPreferredSize() {
-            int w = singleLineWidth();
-            return new Dimension(w, heightFor(getWidth() > 0 ? getWidth() : w));
-        }
-        @Override public Dimension getMinimumSize() { return new Dimension(1, 1); }
-        @Override public void doLayout() { flow(getWidth(), true); }
-        @Override protected void paintComponent(Graphics graphics) {
-            if (!glass) return;
-            Graphics2D g = Glass.aa(graphics);
-            Glass.glass(g, 0, 0, getWidth(), getHeight(), 16, false, false);
-            g.dispose();
-        }
-    }
 
-    /**
-     * A settings row (.glass.row): radius 16, min 60 high, padding 8/14/8/18, title 14 bold, sub 12 in the sub colour,
-     * control on the right; when the row is too narrow for both, the control moves under the text.
-     */
-    private static final class Row extends JPanel implements Sized {
-        private static final int LEFT = 18, RIGHT = 14, TOP = 8, BOTTOM = 8, GAP = 14, TEXT_MIN = 170;
-        private final Wrap title, sub;
-        private final JComponent control;
-        private final int minHeight;
-
-        Row(String titleText, String description, JComponent control) {
-            super(null);
-            setOpaque(false);
-            title = titleText.isBlank() ? null : new Wrap(titleText, Glass.body(true, 14), Glass.ink());
-            sub = description.isBlank() ? null : new Wrap(description, Glass.body(false, 12), Glass.sub());
-            this.control = control;
-            minHeight = title == null ? 56 : 60;
-            if (title != null) add(title);
-            if (sub != null) add(sub);
-            if (control != null) add(control);
-        }
-        private boolean hasText() { return title != null || sub != null; }
-        private int textHeight(int width) {
-            int h = 0;
-            if (title != null) h += title.heightFor(width);
-            if (title != null && sub != null) h += 2;
-            if (sub != null) h += sub.heightFor(width);
-            return h;
-        }
-        private Dimension controlSize(int inner, boolean side) {
-            Dimension d = control.getPreferredSize();
-            if (side) {
-                int w = Math.min(d.width, inner);
-                return new Dimension(w, control instanceof Sized sized ? sized.heightFor(w) : d.height);
-            }
-            int w = control instanceof Sized ? inner : Math.min(d.width, inner);
-            int h = control instanceof Sized sized ? sized.heightFor(w) : d.height;
-            return new Dimension(w, h);
-        }
-        private boolean side(int inner) {
-            if (control == null || !hasText()) return true;
-            return inner - control.getPreferredSize().width - GAP >= TEXT_MIN;
-        }
-        @Override public int heightFor(int width) {
-            int inner = Math.max(1, width - LEFT - RIGHT);
-            if (control == null) return Math.max(minHeight, textHeight(inner) + TOP + BOTTOM);
-            if (side(inner)) {
-                Dimension c = controlSize(inner, true);
-                int textW = hasText() ? Math.max(1, inner - c.width - GAP) : 0;
-                return Math.max(minHeight, Math.max(hasText() ? textHeight(textW) : 0, c.height) + TOP + BOTTOM);
-            }
-            Dimension c = controlSize(inner, false);
-            return Math.max(minHeight, textHeight(inner) + 8 + c.height + TOP + BOTTOM);
-        }
         @Override public Dimension getPreferredSize() {
             int w = getWidth() > 0 ? getWidth() : 600;
-            return new Dimension(w, heightFor(w));
+            return new Dimension(w, flow(w, false));
         }
-        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
-        @Override public void doLayout() {
-            int w = getWidth(), h = getHeight();
-            int inner = Math.max(1, w - LEFT - RIGHT);
-            boolean side = side(inner);
-            int textW = inner;
-            Dimension c = null;
-            if (control != null) {
-                c = controlSize(inner, side);
-                if (side && hasText()) textW = Math.max(1, inner - c.width - GAP);
-            }
-            int textH = textHeight(textW);
-            int y;
-            if (side) y = (h - textH) / 2;
-            else y = TOP + Math.max(0, (h - TOP - BOTTOM - (textH + 8 + (c == null ? 0 : c.height))) / 2);
-            if (title != null) {
-                int th = title.heightFor(textW);
-                title.setBounds(LEFT, y, textW, th);
-                y += th + (sub != null ? 2 : 0);
-            }
-            if (sub != null) sub.setBounds(LEFT, y, textW, sub.heightFor(textW));
-            if (control != null) {
-                if (side) control.setBounds(w - RIGHT - c.width, (h - c.height) / 2, c.width, c.height);
-                else control.setBounds(LEFT, y + (sub != null ? sub.heightFor(textW) : 0) + 8, c.width, c.height);
-            }
-        }
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            Glass.glass(g, 0, 0, getWidth(), getHeight(), 16, false, false);
-            g.dispose();
-        }
+
+        @Override public Dimension getMinimumSize() { return new Dimension(1, 1); }
+        @Override public void doLayout() { flow(getWidth(), true); }
     }
 }

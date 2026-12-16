@@ -18,6 +18,8 @@
     "KrovexOverlayVisualsMixin",
     "KrovexFirstPersonItemMixin",
     "KrovexHitboxMixin",
+    "KrovexGuiEntityFadeMixin",
+    "KrovexFadeQuadMixin",
     "KrovexHitboxStyleMixin",
     "KrovexSkyMixin",
     "KrovexCloudMixin",
@@ -77,7 +79,9 @@
     "KrovexAlwaysSharpMixin",
     "KrovexBlockOverlayMixin",
     "KrovexItemStateMixin",
-    "KrovexItemPhysicsMixin"
+    "KrovexItemPhysicsMixin",
+    "KrovexPauseCamMixin",
+    "KrovexPauseHandMixin"
   ],
   "injectors": {
     "defaultRequire": 1

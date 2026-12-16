@@ -1,20 +1,25 @@
 {
-  "version": "0.1.193",
+  "version": "0.1.218",
   "label": "Beta 1.0",
-  "date": "Dec 14, 2026",
+  "date": "Dec 15, 2026",
   "new": [
-    "Shulker Box Preview: hover a shulker box to see inside it",
-    "Capes, wings, hats, pets and friends now really sync between players",
-    "Cosmetics and Friends show if you are connected to Krovex, and why not",
-    "Custom Crosshair steps aside for any indicator mod, not just one",
-    "The update notes scroll, so nothing gets cut off"
+    "A redesigned launcher and Settings page",
+    "9 menu themes, 8 HUD colours and 8 skies",
+    "A new Krovex menu with tabs, module cards and live previews (classic menu under Settings > Menu)",
+    "Pick your own colour for HUD modules, outlines, crosshair, music pill and more",
+    "Black menu theme, and the new look for the quick popup",
+    "A new pause menu with your spinning skin, music and performance cards (more looks under Settings > Pause)"
   ],
   "improved": [
-    "Motion Blur is far lighter and natural; low strengths are now really subtle",
-    "The launcher's Friends card signs in the new way too",
-    "Clear View hides the pumpkin, frost, portal and nausea pictures"
+    "Module categories now include Interface",
+    "Share codes are about 14x shorter",
+    "Search finds settings inside modules too",
+    "Home shows the song cover and the line being sung",
+    "HUD colours keep one Custom set instead of many (edited) copies",
+    "Menu opens on Home; Music is on Home, Settings and Profile are tabs",
+    "Custom Crosshair starts white"
   ],
   "fixed": [
-    "Other players never saw your Krovex cosmetics and Friends stayed empty"
+    "The Music page now scrolls to its last setting"
   ]
 }

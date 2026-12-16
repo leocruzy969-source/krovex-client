@@ -61,7 +61,9 @@ public final class KrovexFontRegistry {
         if (now - cachedAt > 300_000_000L) {
             try {
                 var store = KrovexClientMod.themeStore();
-                if (store != null) cachedFamily = store.getActiveTheme().fontFamily();
+                String picked = com.krovex.client.gui.kx.KxPrefs.get().hudFont;
+                if (picked != null && !picked.isBlank()) cachedFamily = picked;
+                else if (store != null) cachedFamily = store.getActiveTheme().fontFamily();
             } catch (RuntimeException ignored) {
                 // keep the last known family
             }

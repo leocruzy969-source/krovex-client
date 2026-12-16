@@ -2,8 +2,9 @@ package com.krovex.launcher.ui.components;
 
 import com.krovex.launcher.auth.AccountManager;
 import com.krovex.launcher.model.MicrosoftAccount;
-import com.krovex.launcher.ui.Glass;
-import com.krovex.launcher.ui.LauncherStyle;
+import com.krovex.launcher.ui.deck.Deck;
+import com.krovex.launcher.ui.deck.DeckButton;
+import com.krovex.launcher.ui.deck.DeckIcons;
 import com.krovex.launcher.ui.screens.SignInDialog;
 import com.krovex.theme.KrovexTheme;
 import java.awt.*;
@@ -20,70 +21,77 @@ public final class AccountSidebarPanel extends JPanel {
         this.accounts = accounts;
         this.changed = changed;
         setOpaque(false);
-        setBorder(BorderFactory.createEmptyBorder(8, 8, 10, 16));
-        setPreferredSize(new Dimension(294, 0));
+        setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
         rebuild();
     }
 
     public void rebuild() {
         removeAll();
-        // the design's accounts panel: dark glass, radius 24
-        JPanel card = LauncherStyle.panel(new BorderLayout(), 16, 24);
-        JLabel heading = new JLabel("Playing as");
-        heading.setForeground(Glass.sub());
-        heading.setFont(Glass.body(true, 14));
+        // content of the floating accounts card under the title-bar pill (MainWindow paints the card itself)
         JPanel items = new JPanel();
         items.setOpaque(false);
         items.setLayout(new BoxLayout(items, BoxLayout.Y_AXIS));
-        card.add(items);
+        JLabel heading = new JLabel("PLAYING AS");
+        heading.setForeground(Deck.muted());
+        heading.setFont(Deck.eyebrow());
+        heading.setAlignmentX(LEFT_ALIGNMENT);
+        heading.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
         items.add(heading);
-        items.add(Box.createVerticalStrut(8));
+        items.add(Box.createVerticalStrut(10));
         var active = accounts.activeAccount().orElse(null);
-        String username = active == null ? "Player" : active.minecraftUsername();
-        String state = active == null || active.isOffline() ? "Offline" : "Microsoft account";
-        var select = LauncherStyle.button("", false, () -> {});
+        String username = active == null ? "No account" : active.minecraftUsername();
+        String state = active == null ? "Add an account to play online" : active.isOffline() ? "Offline" : "Microsoft account";
+        JButton select = row();
         select.getAccessibleContext().setAccessibleName(username + ", " + state + ", choose account");
         select.setLayout(new BorderLayout(12, 0));
         select.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         if (active != null && !active.isOffline()) AccountAvatar.load(active, select);
-        JPanel text = new JPanel(new GridLayout(2, 1));
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
         text.setOpaque(false);
         JLabel name = new JLabel(username);
         name.putClientProperty("html.disable", true);
-        name.setFont(Glass.body(true, 15));
-        name.setForeground(Glass.ink());
+        name.setFont(Deck.sans(500, 15, -.01f));
+        name.setForeground(Color.WHITE);
         text.add(name);
-        JLabel subtitle = new JLabel("●  " + state);
-        subtitle.setForeground(Glass.sub());
-        subtitle.setFont(Glass.body(false, 12));
+        JLabel subtitle = new JLabel(state) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = Deck.aa(graphics);
+                if (active != null) Deck.dot(g, 4, getHeight() / 2f, 6, active.isOffline() ? Deck.muted() : Deck.live());
+                g.dispose();
+                super.paintComponent(graphics);
+            }
+        };
+        subtitle.setBorder(BorderFactory.createEmptyBorder(0, active != null ? 13 : 0, 0, 0));
+        subtitle.setForeground(Deck.text2());
+        subtitle.setFont(Deck.mono(400, 10.5f, 0));
         text.add(subtitle);
         select.add(text, BorderLayout.CENTER);
         if (active != null) {
-            select.add(new JLabel(com.krovex.launcher.ui.LauncherComboBoxUI.chevron()), BorderLayout.EAST);
+            select.add(new JLabel(DeckIcons.icon("chevron", 14, Deck.text2())), BorderLayout.EAST);
         } else {
             select.setEnabled(false);
         }
         select.setAlignmentX(LEFT_ALIGNMENT);
-        select.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
+        select.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
         items.add(select);
         if (active != null) {
-            JPanel disclosure = new JPanel(new BorderLayout());
+            JPanel disclosure = new JPanel(new BorderLayout(0, 6));
             disclosure.setOpaque(false);
             disclosure.setAlignmentX(LEFT_ALIGNMENT);
-            var remove = LauncherStyle.button("Remove account", false, () -> confirmRemoval(active));
-            remove.setIcon(AccountAvatar.removeIcon());
-            disclosure.add(remove);
-            JPanel others = new JPanel(new GridLayout(0, 1, 0, 4));
+            disclosure.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+            JPanel others = new JPanel(new GridLayout(0, 1, 0, 6));
             others.setOpaque(false);
             for (var account : accounts.accounts()) {
                 if (account.accountId().equals(active.accountId())) continue;
-                others.add(LauncherStyle.button("Switch to " + account.minecraftUsername(), false, () -> {
+                others.add(new DeckButton("Switch to " + account.minecraftUsername(), Deck.Look.NORMAL, () -> {
                     accounts.setActive(account);
                     rebuild();
                     changed.run();
-                }));
+                }).icon("user").height(36).stretch());
             }
-            if (others.getComponentCount() > 0) disclosure.add(others, BorderLayout.SOUTH);
+            if (others.getComponentCount() > 0) disclosure.add(others, BorderLayout.NORTH);
+            disclosure.add(new DeckButton("Remove account", Deck.Look.DANGER, () -> confirmRemoval(active))
+                    .icon("trash").height(36).stretch(), BorderLayout.SOUTH);
             int height = disclosure.getPreferredSize().height;
             disclosure.setMaximumSize(new Dimension(Integer.MAX_VALUE, 0));
             disclosure.setVisible(false);
@@ -91,54 +99,53 @@ public final class AccountSidebarPanel extends JPanel {
             select.addActionListener(event -> AccountAvatar.slide(disclosure, height));
         }
         items.add(Box.createVerticalStrut(12));
-        var add = LauncherStyle.button("+  Add account", true, this::signIn);
+        var add = new DeckButton("Add account", Deck.Look.PRIMARY, this::signIn).icon("plus").height(40).stretch();
         add.setAlignmentX(LEFT_ALIGNMENT);
-        add.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        add.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         items.add(add);
-        add(card, BorderLayout.NORTH);
+        add(items, BorderLayout.NORTH);
         revalidate();
         repaint();
     }
 
-    private void confirmRemoval(MicrosoftAccount account) {
-        var root = SwingUtilities.getRootPane(this);
-        if (root == null) return;
-        var previous = root.getGlassPane();
-        boolean wasVisible = previous.isVisible();
-        var focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-        JPanel overlay = new JPanel(new GridBagLayout()) {
+    /** The current-account row: a dark deck pill face (radius 12) with a hover lift; children paint on top. */
+    private static JButton row() {
+        JButton button = new JButton() {
+            private float hover;
+            private final javax.swing.Timer fade = new com.krovex.launcher.ui.FrameTimer(event -> {
+                float target = getModel().isRollover() && isEnabled() ? 1f : 0f;
+                hover += (target - hover) * com.krovex.launcher.ui.FrameTimer.ease(.06);
+                if (Math.abs(target - hover) < .02f) { hover = target; ((javax.swing.Timer) event.getSource()).stop(); }
+                repaint();
+            });
+            { getModel().addChangeListener(event -> { if (isShowing()) fade.start(); }); }
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(Glass.c(0x9C0A021E));
-                graphics.fillRect(0, 0, getWidth(), getHeight());
+                Graphics2D g = Deck.aa(graphics);
+                Deck.pill(g, 0, 0, getWidth(), getHeight(), 12, Deck.Look.NORMAL, hover, true);
+                if (isFocusOwner()) {
+                    g.setColor(Deck.c(0xB3C4B5FD));
+                    g.draw(Deck.round(1.5f, 1.5f, getWidth() - 3, getHeight() - 3, 10.5f));
+                }
+                g.dispose();
             }
         };
-        overlay.setOpaque(false);
-        overlay.addMouseListener(new java.awt.event.MouseAdapter() {});
-        Runnable close = () -> {
-            overlay.setVisible(false);
-            root.setGlassPane(previous);
-            previous.setVisible(wasVisible);
-            if (focus != null) focus.requestFocusInWindow();
-        };
-        JPanel card = LauncherStyle.panel(new BorderLayout(0, 16), 22, 24);
-        card.add(LauncherStyle.text("Are you sure you would like to remove your account?", 14, true, Glass.ink()), BorderLayout.CENTER);
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        controls.setOpaque(false);
-        var cancel = LauncherStyle.button("Cancel", false, close);
-        controls.add(LauncherStyle.button("Yes", true, () -> {
-            close.run();
-            accounts.signOut(account);
-            rebuild();
-            changed.run();
-        }));
-        controls.add(cancel);
-        card.add(controls, BorderLayout.SOUTH);
-        overlay.add(card);
-        overlay.registerKeyboardAction(event -> close.run(), KeyStroke.getKeyStroke("ESCAPE"), WHEN_IN_FOCUSED_WINDOW);
-        overlay.setFocusCycleRoot(true);
-        root.setGlassPane(overlay);
-        overlay.setVisible(true);
-        cancel.requestFocusInWindow();
+        button.setOpaque(false);
+        button.setContentAreaFilled(false);
+        button.setBorderPainted(false);
+        button.setFocusPainted(false);
+        button.setRolloverEnabled(true);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
+    }
+
+    private void confirmRemoval(MicrosoftAccount account) {
+        com.krovex.launcher.ui.DeckAlert.confirm(this, "Remove account?",
+                "Remove " + account.minecraftUsername() + " from this launcher? You can sign in again at any time.",
+                "Remove", "Cancel", true, () -> {
+                    accounts.signOut(account);
+                    rebuild();
+                    changed.run();
+                });
     }
 
     private void signIn() {
@@ -153,5 +160,15 @@ public final class AccountSidebarPanel extends JPanel {
     /** Puts the account's real skin face on {@code target} (a BorderLayout component) when it can be loaded. */
     public static void loadFace(com.krovex.launcher.model.MicrosoftAccount account, javax.swing.JButton target) {
         AccountAvatar.load(account, target);
+    }
+
+    /**
+     * Loads the account's skin head (8x8 face + hat, scale it with nearest-neighbour) off the event thread and gives it
+     * to {@code done} on the event thread; nothing happens for offline accounts or when the skin can't be read.
+     */
+    public static void loadHead(com.krovex.launcher.model.MicrosoftAccount account,
+                                java.util.function.Consumer<java.awt.image.BufferedImage> done) {
+        if (account == null || account.isOffline()) return;
+        AccountAvatar.loadSkin(account, skin -> done.accept(AccountAvatar.head(skin)));
     }
 }

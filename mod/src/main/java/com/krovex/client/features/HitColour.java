@@ -13,13 +13,24 @@ import net.minecraft.client.texture.NativeImageBackedTexture;
 public final class HitColour {
     private HitColour() {}
 
-    public static final String[] NAMES = {"Theme", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Pink", "White"};
+    /** "Custom" is appended last (ModuleColour): saved indices never move. Shared by Hit Colour, Hitboxes, Block Overlay, Enchant Glint. */
+    public static final String[] NAMES = ModuleColour.withCustom("Theme", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Pink", "White");
     private static final int[] RGB = {-1, 0xFF0000, 0xFF7A1A, 0xFFE03B, 0x3BFF6E, 0x3BE8FF, 0x3B6BFF, 0xFF4FC3, 0xFFFFFF};
     private static final int VANILLA = 0xB2FF0000;
 
     /** The RGB of colour {@code i} in NAMES (index 0 = Theme has no fixed colour and gives white here). */
     public static int rgb(int i) {
         return i <= 0 || i >= RGB.length ? 0xFFFFFF : RGB[i];
+    }
+
+    /**
+     * Colour {@code i} of NAMES for module {@code moduleId}: 0 = the (bright) theme accent, the last entry = the module's
+     * custom colour, otherwise the fixed colour. RGB, no alpha.
+     */
+    public static int colourFor(String moduleId, int i) {
+        i = Math.clamp(i, 0, NAMES.length - 1);
+        if (ModuleColour.isCustom(NAMES, i)) return ModuleColour.custom(moduleId);
+        return RGB[i] < 0 ? Features.accentBright() & 0xFFFFFF : RGB[i];
     }
     private static int applied = VANILLA;
     private static java.lang.reflect.Field textureField;
@@ -28,8 +39,7 @@ public final class HitColour {
         if (client.gameRenderer == null) return;
         int want = VANILLA;
         if (Features.on("hit-colour")) {
-            int i = (int) Math.clamp(Math.round(Features.value("hit-colour", "colour", 0)), 0, NAMES.length - 1);
-            int rgb = RGB[i] < 0 ? Features.accentBright() & 0xFFFFFF : RGB[i];
+            int rgb = colourFor("hit-colour", (int) Math.round(Features.value("hit-colour", "colour", 0)));
             int a = Math.round((float) Math.clamp(Features.value("hit-colour", "strength", .7), .1, 1) * 255);
             want = a << 24 | rgb;
         }
@@ -55,8 +65,7 @@ public final class HitColour {
      */
     public static int armorTint(int argb) {
         if (!armorHurt || !Features.on("hit-colour")) return argb;
-        int i = (int) Math.clamp(Math.round(Features.value("hit-colour", "colour", 0)), 0, NAMES.length - 1);
-        int rgb = RGB[i] < 0 ? Features.accentBright() & 0xFFFFFF : RGB[i];
+        int rgb = colourFor("hit-colour", (int) Math.round(Features.value("hit-colour", "colour", 0)));
         float s = (float) Math.clamp(Features.value("hit-colour", "strength", .7), .1, 1) * .8f;
         int out = argb & 0xFF000000;
         for (int sh = 0; sh <= 16; sh += 8) {

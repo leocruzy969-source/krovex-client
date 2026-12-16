@@ -181,7 +181,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         float colH = y + h - 20 - 44 - 10 - ry;
         float listH = 0;
         List<ModuleSpecs.Control> controls = ModuleSpecs.controls(d.id());
-        for (ModuleSpecs.Control c : controls) listH += height(c) + 10;
+        for (ModuleSpecs.Control c : controls) { float ch = height(c, s); if (ch > 0) listH += ch + 10; }
         float off = Kx.beginScroll("mod-cfg-" + d.id(), rx - 2, ry - 2, rw + 8, colH + 4, 60 + 10 + 60 + 10 + listH);
         float cy = ry - off;
         // Enabled
@@ -208,7 +208,8 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         if (binding != null && Kx.area("cfg-key-" + d.id(), kx, cy + 8, kw, 44)) KxBind.start(binding, d.displayName());
         cy += 70;
         for (ModuleSpecs.Control c : controls) {
-            float hh = height(c);
+            float hh = height(c, s);
+            if (hh <= 0) continue;                 // a hidden control (the colour picker while "Custom" is not picked)
             control(d, s, c, rx, cy, rw, hh);
             cy += hh + 10;
         }
@@ -231,8 +232,14 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
 
     private static void row(float x, float y, float w, float h) { Kx.glass(x, y, w, h, 16); }
 
-    private static float height(ModuleSpecs.Control c) {
+    /** Text in the custom-colour hex boxes while they are being typed in (module id + key -> text). */
+    private static final java.util.Map<String, String> HEX = new java.util.HashMap<>();
+    /** The colour each hex box last showed (to notice changes made elsewhere). */
+    private static final java.util.Map<String, Integer> HEX_RGB = new java.util.HashMap<>();
+
+    private static float height(ModuleSpecs.Control c, ModuleState st) {
         return switch (c) {
+            case ModuleSpecs.CustomColour cc -> cc.shown(st) ? 14 + 18 + 8 + 40 + 10 + Kx.PICKER_H + 14 : 0;
             case ModuleSpecs.Slider s -> 78;
             case ModuleSpecs.Setting s -> s.onOff() ? 60 : 78;
             case ModuleSpecs.Scale s -> 78;
@@ -298,7 +305,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             case ModuleSpecs.Pick pk -> {
                 row(x, y, w, h);
                 Kx.text(pk.label(), x + 14, y + 14, 14, 800, 0xFFFFFFFF);
-                int cur = (int) Math.round(s.value(pk.key(), 0));
+                int cur = (int) Math.round(s.value(pk.key(), pk.def()));
                 float px = x + 14, py = y + 42, maxX = x + w - 14;
                 for (int i = 0; i < pk.options().length; i++) {
                     float bw = Ui.pillW(pk.options()[i]);
@@ -320,6 +327,29 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
                     if (Kx.pill(id + "b" + i, b.labels()[i], x + i * (bw + 8), y, bw, 44, Pill.GLASS)) b.actions()[i].run();
             }
             case ModuleSpecs.WaypointList wl -> waypointList(x, y, w, h);
+            case ModuleSpecs.CustomColour cc -> {
+                row(x, y, w, h);
+                int rgb = (int) Math.round(s.value(cc.key(), com.krovex.client.features.ModuleColour.DEF)) & 0xFFFFFF;
+                Kx.text("Your colour", x + 14, y + 14, 14, 800, 0xFFFFFFFF);
+                Kx.rectRaw(x + w - 14 - 22, y + 12, 22, 22, 7, 0xFF000000 | rgb);
+                String hexKey = d.id() + ":" + cc.key();
+                // the value changed somewhere else (reset, share code): show it in the box again
+                if (!Integer.valueOf(rgb).equals(HEX_RGB.get(hexKey))) { HEX.put(hexKey, String.format("#%06X", rgb)); HEX_RGB.put(hexKey, rgb); }
+                String nv = Kx.field(id + "hex", HEX.get(hexKey), "#RRGGBB", x + 14, y + 40, w - 28, 40, 14, null, 7);
+                int picked = Kx.colourPicker(id + "pick", rgb, x + 14, y + 40 + 40 + 10, w - 28);
+                boolean dragged = picked != rgb;
+                if (dragged) nv = String.format("#%06X", picked);
+                HEX.put(hexKey, nv);
+                if (nv.matches("#?[0-9a-fA-F]{6}")) {
+                    int want = Integer.parseInt(nv.replace("#", ""), 16);
+                    if (want != rgb) {
+                        s.setValue(cc.key(), want);
+                        HEX_RGB.put(hexKey, want);
+                        if (!dragged) store.save();      // typed: save now; dragged: saved on release below
+                    }
+                }
+                if (released(id + "pick-hue") || released(id + "pick-shade")) store.save();
+            }
             case ModuleSpecs.Conflicts cf -> {
                 row(x, y, w, h);
                 var list = KeybindConflicts.current();
@@ -416,16 +446,38 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
     private float previewMaxW = 400, previewMaxH = 200;
 
     private void preview(ModuleDefinition d, ModuleState s, float cx, float cy) {
-        if (ModuleSpecs.HUD.contains(d.id())) {          // the real redesigned module, at its HUD scale (fitted)
-            float[] sz = com.krovex.client.hud.HudPreview.size(d.id());
+        if (drawRealPreview(d.id(), s, cx, cy, previewMaxW, previewMaxH)) return;
+        fallbackPreview(d, s, cx, cy);
+    }
+
+    /**
+     * True when {@link #drawRealPreview} draws something real for this module (its HUD widget, the crosshair, or one of
+     * {@link VisualPreviews}); the other modules only get the classic page's text chip. Used by the new menu's aside.
+     */
+    public static boolean hasRealPreview(String id) {
+        // every module has one now: its HUD widget, the crosshair, VisualPreviews, a ModulePreviews sketch, or (for the
+        // few with nothing to show) ModulePreviews' generic icon + description
+        return id != null;
+    }
+
+    /** Bridge for the new menu: the module's real live preview, centred on (cx, cy) in Kx units, inside maxW x maxH. */
+    public static boolean drawRealPreview(String id, float cx, float cy, float maxW, float maxH) {
+        var store = KrovexClientMod.moduleStateStore();
+        if (store == null) return false;
+        return drawRealPreview(id, store.stateFor(id), cx, cy, maxW, maxH);
+    }
+
+    private static boolean drawRealPreview(String id, ModuleState s, float cx, float cy, float previewMaxW, float previewMaxH) {
+        if (ModuleSpecs.HUD.contains(id)) {          // the real redesigned module, at its HUD scale (fitted)
+            float[] sz = com.krovex.client.hud.HudPreview.size(id);
             if (sz != null) {
-                float layoutScale = KrovexClientMod.hudProfileStore().active().layoutFor(d.id()).scale();
+                float layoutScale = KrovexClientMod.hudProfileStore().active().layoutFor(id).scale();
                 float k = Math.min(layoutScale * 1.15f, Math.min(previewMaxW / sz[0], previewMaxH / sz[1]));
-                com.krovex.client.hud.HudPreview.draw(d.id(), cx - sz[0] * k / 2, cy - sz[1] * k / 2, k);
-                return;
+                com.krovex.client.hud.HudPreview.draw(id, cx - sz[0] * k / 2, cy - sz[1] * k / 2, k);
+                return true;
             }
         }
-        if (d.id().equals(com.krovex.client.features.Crosshair.INDICATOR)) {      // the indicator crosshair, enlarged
+        if (id.equals(com.krovex.client.features.Crosshair.INDICATOR)) {      // the indicator crosshair, enlarged
             var cm = com.krovex.client.features.Crosshair.indicatorMask();
             int pixel = com.krovex.client.features.Crosshair.indicatorPixel();
             int k = Math.max(1, Math.round(Math.min(previewMaxW, previewMaxH) * Kx.guiScale() * .5f / Math.max(1, cm.n() * pixel)));
@@ -438,9 +490,9 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             com.krovex.client.features.Crosshair.paint(Kx.c, cm, -size / 2, -size / 2, k, com.krovex.client.features.Crosshair.indicatorColour(),
                     (float) s.value("opacity", 1), s.flag("outline", true));
             m.popMatrix();
-            return;
+            return true;
         }
-        if (d.id().equals(com.krovex.client.features.Crosshair.ID)) {      // the real crosshair, 4x
+        if (id.equals(com.krovex.client.features.Crosshair.ID)) {      // the real crosshair, 4x
             var cm = com.krovex.client.features.Crosshair.mask();
             int pixel = com.krovex.client.features.Crosshair.style() == com.krovex.client.features.Crosshair.DRAWN
                     ? (int) Math.clamp(Math.round(s.value("pixel", 2)), 1, 6) : 1;
@@ -454,9 +506,14 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             com.krovex.client.features.Crosshair.paint(Kx.c, cm, -size / 2, -size / 2, k, com.krovex.client.features.Crosshair.colour(),
                     (float) s.value("opacity", 1), s.flag("outline", true));
             m.popMatrix();
-            return;
+            return true;
         }
-        if (VisualPreviews.draw(d.id(), s, cx, cy, previewMaxW, previewMaxH)) return;
+        if (VisualPreviews.draw(id, s, cx, cy, previewMaxW, previewMaxH)) return true;
+        return ModulePreviews.draw(id, s, cx, cy, previewMaxW, previewMaxH);       // a sketch, or the icon fallback
+    }
+
+    /** The classic page's text chip for modules without a real preview (unchanged from before the split). */
+    private void fallbackPreview(ModuleDefinition d, ModuleState s, float cx, float cy) {
         String text;
         float scale = 1, alpha = 1, border = 1;
         int borderColor = 0x4DFFFFFF;

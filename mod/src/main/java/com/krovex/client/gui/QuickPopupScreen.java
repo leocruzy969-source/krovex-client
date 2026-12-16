@@ -29,8 +29,26 @@ public final class QuickPopupScreen extends KxScreen {
     @Override public boolean shouldPause() { return false; }
     public void handleKrovexKeyPressedWhileOpen() { close(); }
 
+    /** The new menu's look (gui.deck), made on first use; null while the classic style is chosen. */
+    private com.krovex.client.gui.deck.DeckQuickPopup deck;
+
+    /** True when Settings > Menu style is the new menu (anything but "classic", like KxMenuScreen.open). */
+    private static boolean newStyle() { return !KxPrefs.STYLE_CLASSIC.equals(KxPrefs.get().menuStyle); }
+
+    private com.krovex.client.gui.deck.DeckQuickPopup deck() {
+        if (deck == null) deck = new com.krovex.client.gui.deck.DeckQuickPopup(this, QuickPopupScreen::stepSky);
+        return deck;
+    }
+
+    @Override
+    public boolean mouseClicked(net.minecraft.client.gui.Click click, boolean doubled) {
+        if (newStyle()) return deck().mouseClicked(click.button());
+        return super.mouseClicked(click, doubled);
+    }
+
     @Override
     protected void ui() {
+        if (newStyle()) { deck().ui(); return; }
         float W = Kx.W, H = Kx.H, t = age();
         Kx.blob(W / 2, H / 2 - 40, 420, 90, 0x59E879F9);
         Kx.rect(0, 0, W, H, 0, 0x4D0A021E);
@@ -88,10 +106,10 @@ public final class QuickPopupScreen extends KxScreen {
         y += 108 + 16;
 
         float bw = (w - 10) * 2 / 3;
-        if (Kx.pill("pop-full", "Open full menu", x, y, bw, 52, Kx.Pill.PRIMARY, 16, true)) client.setScreen(new KxMenuScreen(this));
-        if (Kx.pill("pop-hud", "Edit HUD", x + bw + 10, y, w - bw - 10, 52, Kx.Pill.GLASS, 16, true)) client.setScreen(new KxMenuScreen(this, "HUD Editor"));
+        if (Kx.pill("pop-full", "Open full menu", x, y, bw, 52, Kx.Pill.PRIMARY, 16, true)) client.setScreen(KxMenuScreen.open(this));
+        if (Kx.pill("pop-hud", "Edit HUD", x + bw + 10, y, w - bw - 10, 52, Kx.Pill.GLASS, 16, true)) client.setScreen(KxMenuScreen.open(this, "HUD Editor"));
         y += 52 + 16;
-        Kx.textC("Turn the quick popup off in Settings to open the full menu directly.", x + w / 2, y, 13, 500, 0xFFD6CCF7, Kx.Font.BODY);
+        Kx.textC(com.krovex.client.gui.deck.DeckQuickPopup.HINT, x + w / 2, y, 13, 500, 0xFFD6CCF7, Kx.Font.BODY);
         Kx.endEnter();
     }
 

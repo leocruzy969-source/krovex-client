@@ -107,7 +107,17 @@ public final class ThemePresets {
                 make("builtin-blood-moon", "Blood Moon", 0xFFFF3B30, 0xFF120808, 0xFF1E0E0E, 0xFFFFECEA),
                 make("builtin-cotton-candy", "Cotton Candy", 0xFFFF8AD8, 0xFF0F1220, 0xFF19203A, 0xFFF2F6FF),
                 make("builtin-mint", "Mint", 0xFF59E3C0, 0xFF0A1413, 0xFF11201E, 0xFFE9FBF7),
-                make("builtin-amber-night", "Amber Night", 0xFFFFA630, 0xFF0C0F1C, 0xFF151A2E, 0xFFFFF4E0));
+                make("builtin-amber-night", "Amber Night", 0xFFFFA630, 0xFF0C0F1C, 0xFF151A2E, 0xFFFFF4E0),
+                // Added presets (accent, background, panel, text). ThemeStore writes any missing builtin file
+                // on startup, so existing installs pick these up without touching edited themes.
+                make("builtin-sakura", "Sakura", 0xFFFF9EC4, 0xFF170C14, 0xFF241420, 0xFFFFF0F6),
+                make("builtin-neon", "Neon", 0xFF39FF88, 0xFF08120C, 0xFF0F1E15, 0xFFE9FFF1),
+                make("builtin-sky", "Sky", 0xFF5AC8FA, 0xFF0A1218, 0xFF111D27, 0xFFEAF6FD),
+                make("builtin-peach", "Peach", 0xFFFFB38A, 0xFF17110E, 0xFF241A15, 0xFFFFF3EC),
+                make("builtin-grape", "Grape", 0xFF9B6BFF, 0xFF110C1C, 0xFF1B142C, 0xFFF2ECFF),
+                make("builtin-copper", "Copper", 0xFFD9824A, 0xFF15100C, 0xFF221912, 0xFFFBF0E8),
+                make("builtin-arctic", "Arctic", 0xFFA8E6FF, 0xFF070D14, 0xFF0E1722, 0xFFEEF9FF),
+                make("builtin-matcha", "Matcha", 0xFFA3C76D, 0xFF10140B, 0xFF192012, 0xFFF3F8EA));
     }
 
     /** The look Krovex starts with and "Reset to default" goes back to: white / grey Monochrome (no accent colour on the HUD). */

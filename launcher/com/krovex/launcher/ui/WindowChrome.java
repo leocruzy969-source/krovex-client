@@ -10,12 +10,22 @@ import javax.swing.border.Border;
 /** Custom title bar (drag, double-click maximize, min/max/close) and edge resizing for an undecorated frame. */
 final class WindowChrome {
     private static final int EDGE = 6;
+    /** Title bar height (the deck design: 38). */
+    static final int BAR = 38;
     private WindowChrome() {}
 
     static JComponent install(JFrame frame) { return install(frame, null); }
 
     /** Same, with {@code extra} (e.g. the Accounts button) shown left of the window buttons. */
+    /**
+     * The window uses Windows' own frame (title bar, buttons, edge resize, snap, minimize / maximize animations, move),
+     * so it behaves exactly like any other app. The old hand-drawn frame stepped through every frame of a move or
+     * resize; the system does that smoothly. The launcher's own bar below it only holds the account button.
+     */
+    static final boolean NATIVE = true;
+
     static JComponent install(JFrame frame, JComponent extra) {
+        if (NATIVE) return installNative(frame, extra);
         frame.setUndecorated(true);
         frame.getRootPane().setBorder(normalBorder());
         frame.getRootPane().setBackground(LauncherStyle.BASE);
@@ -28,11 +38,13 @@ final class WindowChrome {
 
         JPanel bar = new JPanel(new BorderLayout());
         bar.setOpaque(false);                       // the window backdrop shows through, like the designs
-        bar.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
-        JLabel title = new JLabel("Krovex Client", MockupChrome.icon("brand", 16), SwingConstants.LEFT);
-        title.setIconTextGap(8);
-        title.setForeground(Glass.text());
-        title.setFont(Glass.body(true, 13));
+        bar.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 0));
+        // the deck title bar (design/launcher-deck): K + "Krovex Launcher", account pill, window buttons; 38 px high
+        JLabel title = new JLabel("Krovex Launcher", com.krovex.launcher.ui.deck.DeckIcons.logo(16, false), SwingConstants.LEFT) {
+            @Override public Font getFont() { return com.krovex.launcher.ui.deck.Deck.sans(500, 12.5f); }
+            @Override public Color getForeground() { return com.krovex.launcher.ui.deck.Deck.text2(); }
+        };
+        title.setIconTextGap(9);
         bar.add(title, BorderLayout.WEST);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
         buttons.setOpaque(false);
@@ -40,7 +52,7 @@ final class WindowChrome {
             // sized when asked, not once at start: the text width depends on the scale of the screen the window is on
             JPanel holder = new JPanel(new GridBagLayout()) {
                 @Override public Dimension getPreferredSize() {
-                    return new Dimension(extra.getPreferredSize().width + 10, 40);
+                    return new Dimension(extra.getPreferredSize().width + 10, BAR);
                 }
             };
             holder.setOpaque(false);
@@ -49,10 +61,14 @@ final class WindowChrome {
             buttons.add(holder);
         }
         buttons.add(control("min", frame, () -> frame.setState(Frame.ICONIFIED)));
+        frame.addWindowStateListener(e -> {
+            // coming back from the taskbar: show the finished window at once, not a half-painted one
+            if ((e.getNewState() & Frame.ICONIFIED) == 0) { frame.getRootPane().repaint(); }
+        });
         buttons.add(control("max", frame, () -> toggle(frame)));
         buttons.add(control("close", frame, () -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING))));
         bar.add(buttons, BorderLayout.EAST);
-        bar.setPreferredSize(new Dimension(10, 40));
+        bar.setPreferredSize(new Dimension(10, BAR));
 
         MouseAdapter drag = new MouseAdapter() {
             private Point origin;                     // where the mouse grabbed the window, in window coordinates
@@ -87,7 +103,32 @@ final class WindowChrome {
     private static final long DURATION = 230_000_000L;
     private static Timer animation;
 
-    static boolean maximized(JFrame frame) { return frame.getRootPane().getClientProperty(MAX) == Boolean.TRUE; }
+    static boolean maximized(JFrame frame) {
+        if (NATIVE) return (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH;
+        return frame.getRootPane().getClientProperty(MAX) == Boolean.TRUE;
+    }
+
+    private static JComponent installNative(JFrame frame, JComponent extra) {
+        frame.getRootPane().setBorder(BorderFactory.createEmptyBorder());
+        frame.getRootPane().setBackground(LauncherStyle.BASE);
+        frame.setBackground(LauncherStyle.BASE);
+        followScreenScale(frame);
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setOpaque(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
+        bar.setPreferredSize(new Dimension(10, BAR));
+        if (extra != null) {
+            JPanel holder = new JPanel(new GridBagLayout()) {
+                @Override public Dimension getPreferredSize() {
+                    return new Dimension(extra.getPreferredSize().width + 4, BAR);
+                }
+            };
+            holder.setOpaque(false);
+            holder.add(extra);
+            bar.add(holder, BorderLayout.EAST);
+        }
+        return bar;
+    }
 
     /** The thin frame line and the 6 px grab edge of a normal (not maximized) window. */
     private static Border normalBorder() {
@@ -118,7 +159,8 @@ final class WindowChrome {
             to = workArea(frame);
         }
         root.putClientProperty(MAX, !wasMaximized);
-        morph(frame, from, to, wasMaximized ? normalBorder() : BorderFactory.createEmptyBorder());
+        // like any other app: one step to the new size, no frames of the window growing in between
+        jump(frame, to, wasMaximized ? normalBorder() : BorderFactory.createEmptyBorder());
     }
 
     /** Pulling a maximized window: back to its normal size, placed so the same spot of the title bar stays under the mouse. */
@@ -290,7 +332,7 @@ final class WindowChrome {
             }
         };
         hover[0] = new Hover(button);
-        button.setPreferredSize(new Dimension(46, 40));
+        button.setPreferredSize(new Dimension(46, BAR));
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
         button.setFocusPainted(false);

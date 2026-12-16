@@ -34,18 +34,20 @@ public final class ExportToast extends JPanel {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(14 + INSET, 18 + INSET, 16 + INSET, 12 + INSET));
 
-        title.setFont(Glass.body(true, 13));
-        title.setForeground(Glass.sub());
-        title.setIcon(MockupChrome.icon("download", 18));
+        title.setFont(com.krovex.launcher.ui.deck.Deck.eyebrow());
+        title.setForeground(com.krovex.launcher.ui.deck.Deck.text2());
+        title.setIcon(com.krovex.launcher.ui.deck.DeckIcons.icon("download", 14, com.krovex.launcher.ui.deck.Deck.text2()));
         title.setIconTextGap(8);
         JButton close = new JButton("\u00d7") {
             @Override protected void paintComponent(Graphics graphics) {
-                setForeground(getModel().isRollover() ? Glass.ink() : Glass.sub());
-                super.paintComponent(graphics);
+                Graphics2D g = Glass.aa(graphics);
+                java.awt.Color ink = getModel().isRollover() ? java.awt.Color.WHITE : com.krovex.launcher.ui.deck.Deck.text2();
+                com.krovex.launcher.ui.deck.DeckIcons.paint(g, "close", (getWidth() - 14) / 2f, (getHeight() - 14) / 2f, 14, ink, 1.8f);
+                g.dispose();
             }
         };
-        close.setFont(Glass.body(true, 17));
-        close.setForeground(Glass.sub());
+        close.setPreferredSize(new Dimension(26, 22));
+        close.setToolTipText("Close");
         close.setRolloverEnabled(true);
         close.setOpaque(false);
         close.setContentAreaFilled(false);
@@ -61,13 +63,13 @@ public final class ExportToast extends JPanel {
 
         JLabel name = new JLabel(fileName);
         name.putClientProperty("html.disable", true);
-        name.setFont(Glass.body(true, 15));
-        name.setForeground(Glass.ink());
+        name.setFont(com.krovex.launcher.ui.deck.Deck.sans(500, 15, -.01f));
+        name.setForeground(java.awt.Color.WHITE);
         name.setMinimumSize(new Dimension(0, name.getPreferredSize().height));
         name.setToolTipText(fileName);
 
-        status.setFont(Glass.body(false, 12));
-        status.setForeground(Glass.sub());
+        status.setFont(com.krovex.launcher.ui.deck.Deck.mono(400, 11, 0));
+        status.setForeground(com.krovex.launcher.ui.deck.Deck.text2());
         status.setMinimumSize(new Dimension(0, 0));
         actions.setOpaque(false);
         JPanel bottom = new JPanel(new BorderLayout(0, 7));
@@ -118,7 +120,7 @@ public final class ExportToast extends JPanel {
     public void done(String heading, String text) {
         SwingUtilities.invokeLater(() -> {
             title.setText(heading);
-            title.setForeground(Glass.c(Glass.ACCENT_PALE));
+            title.setForeground(com.krovex.launcher.ui.deck.Deck.live());
             bar.set(1.0);
             status.setText(text);
             status.setToolTipText(text);
@@ -155,13 +157,11 @@ public final class ExportToast extends JPanel {
     public void finished(Path file) {
         SwingUtilities.invokeLater(() -> {
             title.setText("Export complete");
-            title.setForeground(Glass.c(Glass.ACCENT_PALE));
+            title.setForeground(com.krovex.launcher.ui.deck.Deck.live());
             bar.set(1.0);
             status.setText("Saved  \u00b7  " + size(file.toFile().length()));
-            JButton show = LauncherStyle.button("Show in folder", true, () -> reveal(file));
-            show.setFont(Glass.body(true, 12));
-            show.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-            show.setPreferredSize(new Dimension(show.getPreferredSize().width, 28));
+            JButton show = new com.krovex.launcher.ui.deck.DeckButton("Show in folder",
+                    com.krovex.launcher.ui.deck.Deck.Look.PRIMARY, () -> reveal(file)).icon("folder").height(28).fontSize(12);
             actions.add(show);
             actions.revalidate();
             autoDismiss(14_000);
@@ -171,7 +171,7 @@ public final class ExportToast extends JPanel {
     public void failed(String message) {
         SwingUtilities.invokeLater(() -> {
             title.setText("Export failed");
-            title.setForeground(Glass.c(Glass.DANGER));
+            title.setForeground(com.krovex.launcher.ui.deck.Deck.danger());
             bar.fail();
             status.setText(message == null || message.isBlank() ? "Something went wrong." : message);
             status.setToolTipText(status.getText());
@@ -216,20 +216,11 @@ public final class ExportToast extends JPanel {
     /** A dark glass card (the design's account popup: rgba(40,18,90,.92) -> rgba(22,9,52,.95), light border, top light). */
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Glass.aa(graphics);
-        float x = INSET, y = INSET - 2, w = getWidth() - INSET * 2, h = getHeight() - INSET * 2, r = 20;
-        Glass.shadow(g, x, y, w, h, r, 3, INSET * 1.6f, 0x990A021E);
-        RoundRectangle2D shape = new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2);
-        g.setPaint(new GradientPaint(x, y, Glass.c(0xEB28125A), x + w * .35f, y + h, Glass.c(0xF2160934)));
-        g.fill(shape);
-        g.setPaint(new GradientPaint(x, y, Glass.c(0x1FFFFFFF), x + w * .35f, y + h, Glass.c(0x08FFFFFF)));
-        g.fill(shape);
-        g.setColor(Glass.c(0x33FFFFFF));
-        g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
-        Shape old = g.getClip();
-        g.clip(shape);
-        g.setColor(Glass.c(0x59FFFFFF));
-        g.drawLine(Math.round(x + r), Math.round(y + 1), Math.round(x + w - r), Math.round(y + 1));
-        g.setClip(old);
+        float x = INSET, y = INSET - 2, w = getWidth() - INSET * 2, h = getHeight() - INSET * 2, r = com.krovex.launcher.ui.deck.Deck.CARD_R;
+        Glass.shadow(g, x, y, w, h, r, 6, INSET * 1.6f, 0x99000000);
+        g.setColor(Glass.c(0xFF100C1E));                                         // solid under the card (it floats over pages)
+        g.fill(com.krovex.launcher.ui.deck.Deck.round(x, y, w, h, r));
+        com.krovex.launcher.ui.deck.Deck.card(g, x, y, w, h, r, false);
         g.dispose();
     }
 
@@ -251,15 +242,15 @@ public final class ExportToast extends JPanel {
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = Glass.aa(graphics);
             int w = getWidth(), h = getHeight();
-            g.setColor(Glass.c(Glass.INPUT));                                     // dark glass track
+            g.setColor(Glass.c(com.krovex.launcher.ui.deck.Deck.INPUT));          // dark track
             g.fill(new RoundRectangle2D.Float(0, 0, w, h, h, h));
-            g.setColor(Glass.c(0x26FFFFFF));
+            g.setColor(com.krovex.launcher.ui.deck.Deck.line());
             g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, h - 1, h - 1));
             int fill = (int) Math.round(w * shown);
             if (fill > 0) {
                 int fw = Math.max(h, fill);
-                if (failed) g.setColor(Glass.c(Glass.DANGER));
-                else g.setPaint(new GradientPaint(0, 0, Glass.c(Glass.ACCENT_PALE), Math.max(1, fw), 0, Glass.c(Glass.ACCENT)));
+                if (failed) g.setColor(com.krovex.launcher.ui.deck.Deck.danger());
+                else g.setPaint(new GradientPaint(0, 0, Glass.c(0xFFA78BFA), Math.max(1, fw), 0, Glass.c(0xFF6D28D9)));
                 g.fill(new RoundRectangle2D.Float(0, 0, fw, h, h, h));
                 g.setColor(Glass.c(0x3CFFFFFF));                       // gloss on the top half
                 g.fill(new RoundRectangle2D.Float(1, 1, Math.max(0, fw - 2), h / 2f - 1, h / 2f, h / 2f));

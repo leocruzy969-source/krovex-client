@@ -208,7 +208,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
 
     private void barAction(String label) {
         switch (label) {
-            case "Krovex Menu" -> client.setScreen(new KxMenuScreen(this));
+            case "Krovex Menu" -> client.setScreen(KxMenuScreen.open(this));
             case "Options" -> client.setScreen(new OptionsScreen(this, client.options));
             case "Mods" -> {
                 try { client.setScreen((Screen) Class.forName("com.terraformersmc.modmenu.gui.ModsScreen").getConstructor(Screen.class).newInstance(this)); }

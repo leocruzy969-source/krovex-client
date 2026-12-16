@@ -3,7 +3,7 @@
 #   none
 #   <playing 0/1> TAB <position ms> TAB <duration ms> TAB <cover token> TAB <artist> TAB <title>
 # The cover token changes whenever a new cover image was written to -CoverPath (64x64 PNG).
-# Optional argument: toggle | next | previous  -> sends that command to Spotify once and exits.
+# Optional argument: toggle | next | previous | "seek <ms>"  -> sends that command to Spotify once and exits.
 # While running, a line on stdin (play / pause / toggle / next / previous) is sent to Spotify too, so the game never has
 # to start a second PowerShell (each new one can flash a console window for a moment).
 param([string]$Command = '', [string]$CoverPath = '')
@@ -36,6 +36,10 @@ function Send-Command($name) {
         'toggle'   { [void](Await ($session.TryTogglePlayPauseAsync()) ([bool])) }
         'next'     { [void](Await ($session.TrySkipNextAsync()) ([bool])) }
         'previous' { [void](Await ($session.TrySkipPreviousAsync()) ([bool])) }
+        default {
+            # "seek <ms>": jump to that point of the song (TimeSpan ticks = ms * 10000)
+            if ($name -match '^seek (\d+)$') { [void](Await ($session.TryChangePlaybackPositionAsync([int64]$Matches[1] * 10000)) ([bool])) }
+        }
     }
 }
 

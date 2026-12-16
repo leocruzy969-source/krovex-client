@@ -13,9 +13,22 @@ final class AccountAvatar {
     private AccountAvatar() {}
 
     static void load(MicrosoftAccount account, JButton target) {
-        if (account.skinUrl() == null) return;
-        new SwingWorker<Icon, Void>() {
-            @Override protected Icon doInBackground() throws IOException {
+        loadSkin(account, skin -> {
+            if (target.getParent() == null) return;
+            target.add(new JLabel(face(skin)), BorderLayout.WEST);
+            target.revalidate();
+            target.repaint();
+        });
+    }
+
+    /**
+     * Downloads the account's skin (textures.minecraft.net only, 64x32 / 64x64 PNG, at most 128 KB) off the event
+     * thread and hands it to {@code done} on the event thread. Nothing is called when there is no skin or it fails.
+     */
+    static void loadSkin(MicrosoftAccount account, java.util.function.Consumer<BufferedImage> done) {
+        if (account == null || account.skinUrl() == null) return;
+        new SwingWorker<BufferedImage, Void>() {
+            @Override protected BufferedImage doInBackground() throws IOException {
                 URI uri = URI.create(account.skinUrl());
                 if (!"textures.minecraft.net".equalsIgnoreCase(uri.getHost())
                         || uri.getPath() == null || !uri.getPath().matches("/texture/[a-fA-F0-9]+")) return null;
@@ -35,7 +48,7 @@ final class AccountAvatar {
                             reader.setInput(image);
                             int height = reader.getHeight(0);
                             if (reader.getWidth(0) != 64 || (height != 32 && height != 64)) return null;
-                            return face(reader.read(0));
+                            return reader.read(0);
                         } finally { reader.dispose(); }
                     }
                 } finally { connection.disconnect(); }
@@ -43,11 +56,8 @@ final class AccountAvatar {
 
             @Override protected void done() {
                 try {
-                    Icon icon = get();
-                    if (icon == null || target.getParent() == null) return;
-                    target.add(new JLabel(icon), BorderLayout.WEST);
-                    target.revalidate();
-                    target.repaint();
+                    BufferedImage skin = get();
+                    if (skin != null) done.accept(skin);
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException ignored) {
@@ -55,6 +65,16 @@ final class AccountAvatar {
                 }
             }
         }.execute();
+    }
+
+    /** The 8x8 face with the hat layer on top, from a skin. */
+    static BufferedImage head(BufferedImage skin) {
+        var head = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+        var g = head.createGraphics();
+        g.drawImage(skin, 0, 0, 8, 8, 8, 8, 16, 16, null);
+        g.drawImage(skin, 0, 0, 8, 8, 40, 8, 48, 16, null);
+        g.dispose();
+        return head;
     }
 
     static Icon face(BufferedImage skin) {

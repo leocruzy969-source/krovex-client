@@ -21,7 +21,7 @@ import java.util.Map;
  * header with the page title, search-everything, Edit HUD and Close, and the page area. Close / Escape return to
  * wherever the menu was opened from (BACK RULE).
  */
-public final class KxMenuScreen extends KxScreen {
+public class KxMenuScreen extends KxScreen {
     /** Sidebar icons: the design's SVG paths (24x24 viewBox, stroke 2). */
     public static final Map<String, String> ICONS = Map.ofEntries(
             Map.entry("Home", "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"),
@@ -42,9 +42,10 @@ public final class KxMenuScreen extends KxScreen {
             Map.entry("Screenshots", "M4 7h4l2-3h4l2 3h4v12H4zM12 16a3 3 0 1 0 0-6a3 3 0 0 0 0 6z"),
             Map.entry("Settings", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4"),
             Map.entry("Contact", "M4 5h16v11H9l-5 4z"),
+            Map.entry("Menus", "M3 4h18v16H3zM3 9h18M9 9v11"),
             Map.entry("About", "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01"));
 
-    static final Map<String, String> SUBTITLES = Map.ofEntries(
+    public static final Map<String, String> SUBTITLES = Map.ofEntries(
             Map.entry("Home", "Everything in Krovex, one click away"),
             Map.entry("Modules", "Right-click any module for its settings and keybind"),
             Map.entry("Sky", "Pick a sky to replace the vanilla one"),
@@ -63,24 +64,26 @@ public final class KxMenuScreen extends KxScreen {
             Map.entry("Screenshots", "Your in-game captures"),
             Map.entry("Settings", "Client-wide options"),
             Map.entry("Contact", "Get help or send feedback"),
+            Map.entry("Menus", "Pause menu, menu style, quick popup and screens"),
             Map.entry("About", "What Krovex is"),
             Map.entry("Profile", "Your account, your skin and your time in Krovex"));
 
-    static final List<String> NAV_MAIN = List.of("Home", "Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Friends", "Theme", "Profiles");
+    public static final List<String> NAV_MAIN = List.of("Home", "Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Friends", "Theme", "Profiles");
     /** Pack Maker stays hidden until stage H ships it ({@link #PACK_MAKER_VISIBLE}). */
-    static boolean PACK_MAKER_VISIBLE = true;
-    static List<String> navMore() {
-        List<String> l = new ArrayList<>(List.of("Textures", "Shaders", "Pack Maker", "Mods", "Screenshots", "Settings", "Contact", "About"));
+    public static boolean PACK_MAKER_VISIBLE = true;
+    public static List<String> navMore() {
+        // Textures is no longer listed (the vanilla Resource Packs screen is the way to order packs); the page class stays
+        List<String> l = new ArrayList<>(List.of("Shaders", "Pack Maker", "Mods", "Screenshots", "Settings", "Contact", "About"));
         if (!PACK_MAKER_VISIBLE) l.remove("Pack Maker");
         return l;
     }
 
-    private final Map<String, Page> pages = new LinkedHashMap<>();
-    private String page = "Home", nextPage;
-    private Runnable nextExtra;
-    private long leavingAt, pageAt = System.nanoTime(), closingAt;
-    private boolean leaving, closing;
-    private String query = "";
+    protected final Map<String, Page> pages = new LinkedHashMap<>();
+    protected String page = "Home", nextPage;
+    protected Runnable nextExtra;
+    protected long leavingAt, pageAt = System.nanoTime(), closingAt;
+    protected boolean leaving, closing;
+    protected String query = "";
     /** Settings sub-tab, set by search jumps ("General", "Accessibility", "Share"). */
     public String settingsTab = "General";
 
@@ -98,11 +101,36 @@ public final class KxMenuScreen extends KxScreen {
 
     public String page() { return page; }
 
-    private Page pageFor(String name) {
+    /** True for the new (deck) menu, which has its own Menus page for the menu options (Settings shows a link there). */
+    public boolean deckShell() { return false; }
+
+    /** The screen this menu returns to (BACK RULE); also used to reopen the menu in the other style. */
+    public Screen parent() { return parent; }
+
+    /**
+     * Opens the Krovex menu in the style chosen in Settings: the new deck menu ({@code gui.deck.DeckMenuScreen}, loaded by
+     * name so this works before that class exists) or this classic menu. Any failure falls back to the classic menu.
+     */
+    public static KxMenuScreen open(Screen parent) { return open(parent, "Home"); }
+
+    public static KxMenuScreen open(Screen parent, String page) {
+        if (!KxPrefs.STYLE_CLASSIC.equals(KxPrefs.get().menuStyle)) {
+            try {
+                Class<?> c = Class.forName("com.krovex.client.gui.deck.DeckMenuScreen");
+                Object o = c.getConstructor(Screen.class, String.class).newInstance(parent, page);
+                if (o instanceof KxMenuScreen m) return m;
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+                // not built yet, or failed to start: the classic menu always works
+            }
+        }
+        return new KxMenuScreen(parent, page);
+    }
+
+    protected Page pageFor(String name) {
         return pages.computeIfAbsent(name, n -> Pages.create(n));
     }
 
-    Page pageFor0(String name) { return pageFor(name); }
+    public Page pageFor0(String name) { return pageFor(name); }
 
     /** go(p): the current page fades out (.2 s) and {@code p} comes in with its stagger. */
     public void go(String p) { jump(p, null); }
@@ -117,7 +145,7 @@ public final class KxMenuScreen extends KxScreen {
         if (Kx.reduced()) finishLeave();
     }
 
-    private void finishLeave() {
+    protected void finishLeave() {
         leaving = false;
         page = nextPage;
         pageAt = System.nanoTime();
@@ -135,6 +163,11 @@ public final class KxMenuScreen extends KxScreen {
         closingAt = System.nanoTime();
         if (Kx.reduced()) super.close();
     }
+
+    /** Really leaves the menu (back to {@link #parent()}): what {@link #close()} does after its fade. */
+    protected void finishClose() { super.close(); }
+
+    public boolean closing() { return closing; }
 
     @Override
     protected boolean onEscape() {
@@ -311,7 +344,7 @@ public final class KxMenuScreen extends KxScreen {
 
     // ---------------------------------------------------------------- search everything
 
-    record Result(String label, String kind, Runnable pick) {}
+    public record Result(String label, String kind, Runnable pick) {}
 
     private void search(float x, float y, float w) {
         query = Kx.field("menu-search", query, "Search modules, skies, settings", x, y, w, 44, 22, null, 60);
@@ -350,7 +383,7 @@ public final class KxMenuScreen extends KxScreen {
         return hit;
     }
 
-    List<Result> results(String q) {
+    protected List<Result> results(String q) {
         List<Result> pool = new ArrayList<>();
         for (ModuleDefinition d : ModuleRegistry.all()) {
             if (d.id().equals("capes")) { pool.add(new Result(d.displayName(), "Cosmetics", () -> go("Cosmetics"))); continue; }
@@ -360,7 +393,7 @@ public final class KxMenuScreen extends KxScreen {
         var skies = KrovexClientMod.skyPresetStore();
         if (skies != null) for (var sp : skies.all())
             pool.add(new Result(sp.name(), "Sky", () -> jump("Sky", () -> Pages.pickSky(sp.id()))));
-        for (String n : List.of("Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Friends", "Theme", "Profiles", "Textures", "Shaders",
+        for (String n : List.of("Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Friends", "Theme", "Profiles", "Shaders",
                 "Pack Maker", "Mods", "Screenshots", "Settings", "Contact", "About", "Profile")) {
             if (n.equals("Pack Maker") && !PACK_MAKER_VISIBLE) continue;
             pool.add(new Result(n, "Page", () -> go(n)));
@@ -372,7 +405,7 @@ public final class KxMenuScreen extends KxScreen {
                 {"Reduce animations", "Settings"}, {"Reduce blur", "Settings"}, {"Share code", "Settings", "Share"},
                 {"Menu size", "Settings", "Accessibility"}, {"Larger text", "Settings", "Accessibility"},
                 {"High contrast", "Settings", "Accessibility"}, {"Colour-blind friendly", "Settings", "Accessibility"},
-                {"Reset everything", "Settings"}, {"Font", "Theme"}, {"RGB wave", "Theme"}, {"Bubbly", "Theme"},
+                {"Reset everything", "Settings"}, {"Menu style", "Settings"}, {"New menu colour", "Settings"}, {"Strong glass", "Settings"}, {"Sidebar", "Settings"}, {"Font", "Theme"}, {"RGB wave", "Theme"}, {"Bubbly", "Theme"},
                 {"Accent hue", "Theme"}, {"HUD lyrics", "Music"}, {"Sky lyrics", "Music"}, {"Spotify", "Music"}};
         for (String[] t : settings) {
             String tab = t.length > 2 ? t[2] : "General";

@@ -15,7 +15,9 @@ public final class SkyPreset {
 
     public enum Kind { VANILLA, TOPOGRAPHIC_LINES, THUNDERCLOUDS, AURORA_RIBBONS, STARFIELD, NEBULA, SYNTHWAVE, GALAXY, DUSK,
         SNOWFALL, SAKURA, OCEAN, INFERNO, MATRIX, GOLDEN_HOUR, VORTEX, FIREFLIES,
-        PRISM, RAINFALL, COSMIC_RIFT, METEORS, BLACK_HOLE, LANTERNS, TEMPEST, RIBBON_SKY, OVERCAST, SQUALL, MAJESTIC, BROODING, IMAGE }
+        PRISM, RAINFALL, COSMIC_RIFT, METEORS, BLACK_HOLE, LANTERNS, TEMPEST, RIBBON_SKY, OVERCAST, SQUALL, MAJESTIC, BROODING, IMAGE,
+        // appended after IMAGE so no existing ordinal moves (kinds are persisted by name anyway)
+        MOONLIT_NIGHT, BLOOD_MOON, PASTEL_DAWN, CLEAR_DAY, COTTON_CANDY, EMBER_STORM, COMET, POLAR_NIGHT }
 
     private final String id;
     private String name;
@@ -170,6 +172,46 @@ public final class SkyPreset {
     /** Lilac / magenta cloud sky: primary = lit cloud tops, secondary = the shaded magenta underneath. */
     public static SkyPreset majestic() { return make("majestic-clouds", "Majestic Clouds", Kind.MAJESTIC, 0xFFFFF4DC, 0xFF55708E, .4f); }
     public static SkyPreset brooding() { return make("brooding-grey", "Brooding Grey", Kind.BROODING, 0xFFE4E8EE, 0xFF3A3E46, .5f); }
+
+    /** Navy night with a large soft full moon. Primary: moon and starlight tint. Secondary: halo and cloud tint. */
+    public static SkyPreset moonlitNight() {
+        return make("moonlit-night", "Moonlit Night", SkyPreset.Kind.MOONLIT_NIGHT, 0xFFEEF2FF, 0xFF8EA6DA, 0.3F);
+    }
+
+    /** Near-black crimson night with a big red moon. Primary: moon colour. Secondary: halo and haze colour. */
+    public static SkyPreset bloodMoon() {
+        return make("blood-moon", "Blood Moon", SkyPreset.Kind.BLOOD_MOON, 0xFFFF4A2E, 0xFF8E1016, 0.35F);
+    }
+
+    /** Peach horizon fading to lilac and pale blue. Primary: horizon and sun glow. Secondary: cloud lilac. */
+    public static SkyPreset pastelDawn() {
+        return make("pastel-dawn", "Pastel Dawn", SkyPreset.Kind.PASTEL_DAWN, 0xFFFFC0A4, 0xFFC4AEF2, 0.4F);
+    }
+
+    /** Natural daytime blue with cumulus and cirrus. Primary: sunlit cloud colour. Secondary: cloud shade. */
+    public static SkyPreset clearDay() {
+        return make("clear-day", "Clear Day", SkyPreset.Kind.CLEAR_DAY, 0xFFFFFFFF, 0xFFA8BAD4, 0.4F);
+    }
+
+    /** Painterly pink and baby-blue clouds. Primary: pink highlights. Secondary: blue body. */
+    public static SkyPreset cottonCandy() {
+        return make("cotton-candy", "Cotton Candy", SkyPreset.Kind.COTTON_CANDY, 0xFFFFB3D9, 0xFFA6C8F5, 0.5F);
+    }
+
+    /** Charcoal and red painterly storm with rising embers. Primary: ember and fire colour. Secondary: cloud charcoal. */
+    public static SkyPreset emberStorm() {
+        return make("ember-storm", "Ember Storm", SkyPreset.Kind.EMBER_STORM, 0xFFFF6A33, 0xFF1E1214, 0.7F);
+    }
+
+    /** Starry night with a bright comet. Primary: coma and ion tail colour. Secondary: dust tail colour. */
+    public static SkyPreset comet() {
+        return make("comet", "Comet", SkyPreset.Kind.COMET, 0xFF9FE6FF, 0xFFFFE4BE, 0.3F);
+    }
+
+    /** Aurora over a dark blue dome with falling snow. Primary: lower aurora colour. Secondary: upper aurora colour. */
+    public static SkyPreset polarNight() {
+        return make("polar-night", "Polar Night", SkyPreset.Kind.POLAR_NIGHT, 0xFF3DF2CF, 0xFF7A5CFF, 0.5F);
+    }
     public static SkyPreset ribbonSky() { return make("ribbon-sky", "Ribbon Sky", Kind.RIBBON_SKY, 0xFFF4EAFF, 0xFF8E4CB4, .6f); }
 
     /** Pale silver-white and light grey overcast (primary = bright cloud, secondary = grey underside). */
@@ -211,7 +253,7 @@ public final class SkyPreset {
     public static SkyPreset fromMap(Map<String, Object> m) {
         String id = (String) m.get("id");
         String name = (String) m.get("name");
-        Kind kind = Kind.valueOf((String) m.getOrDefault("kind", "VANILLA"));
+        Kind kind = kindOr(m.get("kind"), Kind.VANILLA);
         SkyPreset p = new SkyPreset(id, name, kind);
         p.primaryColorArgb = intOr(m, "primaryColorArgb", p.primaryColorArgb);
         p.secondaryColorArgb = intOr(m, "secondaryColorArgb", p.secondaryColorArgb);
@@ -221,6 +263,22 @@ public final class SkyPreset {
         p.imagePath = (String) m.get("imagePath");
         p.animationEnabled = !Boolean.FALSE.equals(m.get("animationEnabled"));
         return p;
+    }
+
+    /**
+     * Reads a persisted kind name. An unknown name (written by a newer build, or hand-edited) or a non-string
+     * value falls back to {@code def} instead of throwing, so a stray entry cannot crash startup.
+     */
+    private static Kind kindOr(Object raw, Kind def) {
+        if (raw instanceof String name) {
+            try {
+                return Kind.valueOf(name);
+            } catch (IllegalArgumentException e) {
+                return def;
+            }
+        }
+
+        return def;
     }
 
     private static int intOr(Map<String, Object> m, String key, int def) {

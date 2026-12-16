@@ -15,6 +15,6 @@ abstract class KrovexOutlineItemMixin {
     // method_65604 = ItemRenderState.render(MatrixStack, OrderedRenderCommandQueue, int light, int overlay, int outlineColor)
     @ModifyVariable(method = "method_65604", at = @At("HEAD"), argsOnly = true, ordinal = 2, remap = false, require = 0)
     private int krovexNoItemOutline(int outlineColor) {
-        return outlineColor != 0 && Features.playerOutline() && outlineColor == Features.accentBright() ? 0 : outlineColor;
+        return outlineColor != 0 && Features.playerOutline() && outlineColor == Features.playerOutlineColour() ? 0 : outlineColor;
     }
 }

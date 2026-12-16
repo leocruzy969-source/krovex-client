@@ -4,8 +4,17 @@ import com.krovex.launcher.download.DownloadManager;
 import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.network.HttpJson;
 import com.krovex.launcher.ui.Glass;
-import com.krovex.launcher.ui.LauncherStyle;
-import com.krovex.launcher.ui.LaunchBanner;
+import com.krovex.launcher.ui.deck.Deck;
+import com.krovex.launcher.ui.deck.DeckButton;
+import com.krovex.launcher.ui.deck.DeckCard;
+import com.krovex.launcher.ui.deck.DeckChip;
+import com.krovex.launcher.ui.deck.DeckField;
+import com.krovex.launcher.ui.deck.DeckIcons;
+import com.krovex.launcher.ui.deck.DeckPage;
+import com.krovex.launcher.ui.deck.DeckScroll;
+import com.krovex.launcher.ui.deck.DeckText;
+import com.krovex.launcher.ui.deck.PageHead;
+import com.krovex.launcher.ui.deck.PillGroup;
 import com.krovex.theme.json.Json;
 import java.awt.*;
 import java.io.IOException;
@@ -23,36 +32,58 @@ import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import javax.swing.*;
 
-final class ExplorePanel extends JPanel {
+/**
+ * Explore (design/launcher-deck shots/explore.png): page head with Back to instance and the Mods / Resource packs /
+ * Shaders group, a toolbar (search, sort, "Into &lt;instance&gt;"), a card grid of Modrinth results (icon, name, downloads,
+ * author, description, Install / Installed), an aside with the selected project (View, Install) and a pager.
+ * View opens {@link ProjectDetailsView} in the same page. Only versions for the instance's Minecraft and loader are used.
+ */
+final class ExplorePanel extends JPanel implements DeckPage {
     private static final String MODRINTH = "https://api.modrinth.com/v2";
     private static final String CURSEFORGE = "https://api.curseforge.com/v1";
     private static final int PAGE_SIZE = 20;
-    private final Installation instance;
+    private static final String[] SORT_KEYS = {"relevance", "downloads", "follows", "newest", "updated"};
+    private static final String[] SORT_NAMES = {"Relevance", "Downloads", "Follows", "Newest", "Updated"};
+    private Installation instance;
+    /** Explore opened from Home / the Explore tab (no instance page behind it): Install asks which instance first. */
+    private java.util.function.Supplier<List<Installation>> choices;
+    private Runnable createNew;
+    private boolean chosen;
+    private IntoChip intoChip;
     private final Runnable refresh;
     private final SearchField query = new SearchField();
-    private final JComboBox<ContentType> category = new JComboBox<>(ContentType.values());
-    private final JComboBox<String> provider = new JComboBox<>(new String[]{"Modrinth"});      // CurseForge needs an API key we do not have: Modrinth only
-    private final JPanel results = new ResultsList();
-    private final JScrollPane scroll = new JScrollPane(results);
-    private final JLabel status = new JLabel(" ") {
+    private ContentType category = ContentType.MOD;
+    private final String provider = "Modrinth";      // CurseForge needs an API key we do not have: Modrinth only
+    private int sort;
+    private final JPanel results = new GridBody();
+    private final JScrollPane scroll = DeckScroll.of(results);
+    private final DeckText status = new DeckText(" ", Deck.mono(400, 11.5f, 0), Deck.muted()) {
         @Override public void setText(String text) {
             super.setText(text);
             setToolTipText(text == null || text.isBlank() ? null : text);
         }
     };
-    private JPanel loadingCard;
-    private final JPanel paging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
-    private final JButton search = LauncherStyle.button("Search", true, () -> search(0, query.getText().strip()));
-    private final Map<Project, JButton> resultButtons = new java.util.LinkedHashMap<>();
+    private JComponent loadingCard;
+    private final JPanel paging = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+    private final Map<Project, ResultCard> resultButtons = new java.util.LinkedHashMap<>();
     private final Map<Project, Path> installed = new java.util.HashMap<>();
     private int page;
     private int total;
     private boolean busy;
-    private final CardLayout views = new CardLayout();
+    private final CardLayout viewCards = new CardLayout();
+    private final JPanel views = new JPanel(viewCards);
+    private final PageHead head = new PageHead("Explore  \u00b7  Modrinth", "Explore", "find something new.");
+    private final PillGroup types;
+    private final DeckButton backButton;
+    private final DeckButton resultsButton;
+    private final DeckButton sortButton;
+    private final Aside aside = new Aside();
     private ProjectDetailsView detailView;
     private Project detailProject;
+    private Project selected;
     private String appliedQuery = "";
-    private record Project(String provider, String id, String slug, String title, String description, String icon, ContentType type, String author) {}
+    private record Project(String provider, String id, String slug, String title, String description, String icon, ContentType type,
+                           String author, long downloads, String updated) {}
     private record Result(List<Project> projects, int total, String notice) {}
     private record Download(String filename, String url, String sha1) {}
     private record InstallResult(Path destination, String message) {}
@@ -68,6 +99,7 @@ final class ExplorePanel extends JPanel {
             this.curseClass = curseClass;
         }
         @Override public String toString() { return label; }
+        String chip() { return switch (this) { case MOD -> "Mod"; case RESOURCE -> "Resource pack"; case SHADER -> "Shader"; }; }
         Path directory(Installation instance) {
             return switch (this) {
                 case MOD -> instance.modsDirectory();
@@ -78,180 +110,134 @@ final class ExplorePanel extends JPanel {
     }
 
     ExplorePanel(Installation instance, Runnable refresh, Runnable back) {
-        setLayout(views);
-        JPanel catalog = new JPanel(new BorderLayout(0, 14));
-        catalog.setOpaque(false);
+        super(new BorderLayout());
         this.instance = instance;
         this.refresh = refresh;
         setOpaque(false);
-        setBackground(LauncherStyle.BASE);
-        setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        JPanel controls = new JPanel(new BorderLayout());
-        controls.setOpaque(false);
-        JPanel headline = new JPanel(new BorderLayout(10, 0));
-        headline.setOpaque(false);
-        JLabel heading = new JLabel("Explore content");
-        heading.setFont(Glass.head(false, 30));
-        heading.setForeground(Glass.c(Glass.INK));
-        JPanel titleBlock = new JPanel();
-        titleBlock.setOpaque(false);
-        titleBlock.setLayout(new BoxLayout(titleBlock, BoxLayout.Y_AXIS));
-        heading.setAlignmentX(LEFT_ALIGNMENT);
-        titleBlock.add(heading);
-        titleBlock.add(Box.createVerticalStrut(6));
-        JLabel subtitle = new JLabel("Find mods, resource packs, and shaders for your instance.");
-        subtitle.setAlignmentX(LEFT_ALIGNMENT);
-        subtitle.setFont(Glass.body(false, 13));
-        subtitle.setForeground(Glass.c(Glass.SUB));
-        subtitle.setMaximumSize(new Dimension(Integer.MAX_VALUE, subtitle.getPreferredSize().height));
-        heading.setMaximumSize(new Dimension(Integer.MAX_VALUE, heading.getPreferredSize().height));
-        titleBlock.add(subtitle);
-        headline.add(titleBlock, BorderLayout.CENTER);
-        headline.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
-        JPanel banner = new Banner();
 
-        JPanel fields = new JPanel(new BorderLayout(10, 0));
-        fields.setOpaque(false);
-        JPanel filters = new JPanel(new GridLayout(1, 2, 6, 0));
-        filters.setOpaque(false);
-        styleFilter(provider);
-        styleFilter(category);
-        // (the source picker is not shown: Modrinth is the only source)
-        filters.add(category);
+        // head: Back to instance + content type group (Back to results while a project is open)
+        backButton = new DeckButton("Back to instance", Deck.Look.NORMAL, back).icon("arrowLeft").height(34).padX(15);
+        resultsButton = new DeckButton("Back to results", Deck.Look.NORMAL, () -> { if (detailView != null) backToResults(); })
+                .icon("arrowLeft").height(34).padX(15);
+        types = new PillGroup(40, key -> {
+            ContentType next = ContentType.valueOf(key);
+            if (next == category) return;
+            category = next;
+            query.repaint();
+            search(0, query.getText().strip());
+        });
+        for (ContentType type : ContentType.values()) types.add(type.name(), type.label, null, null).padX(16);
+        types.select(ContentType.MOD.name());
+        head.right().add(backButton);
+        head.right().add(types);
+        add(head, BorderLayout.NORTH);
 
+        // toolbar: search, sort, install target
         query.getAccessibleContext().setAccessibleName("Search projects");
-        fields.add(query, BorderLayout.CENTER);
-
         query.setToolTipText("Search projects by name");
-        query.hint(() -> "Search " + ((ContentType) category.getSelectedItem()).label.toLowerCase(Locale.ROOT));
-        search.setFont(Glass.body(true, 14));
-        search.setPreferredSize(new Dimension(Math.max(110, search.getPreferredSize().width), 44));
+        query.addActionListener(event -> search(0, query.getText().strip()));
+        sortButton = new DeckButton(SORT_NAMES[0], Deck.Look.NORMAL, null).height(38).padX(15);
+        sortButton.icon("chevron");
+        sortButton.addActionListener(event -> sortMenu());
+        sortButton.setToolTipText("Sort results");
+        JPanel toolbar = new JPanel(new BorderLayout(8, 0));
+        toolbar.setOpaque(false);
+        toolbar.add(query, BorderLayout.CENTER);
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        tools.setOpaque(false);
+        tools.add(sortButton);
+        intoChip = new IntoChip();
+        tools.add(intoChip);
+        toolbar.add(tools, BorderLayout.EAST);
 
-        JLabel context = new JLabel("Installing into " + instance.name() + "  ·  Minecraft "
-                + instance.minecraftVersion() + "  ·  " + instance.loaderDisplayLabel());
-        context.setFont(Glass.body(false, 13));
-        context.setForeground(Glass.c(Glass.SUB));
-        context.setToolTipText(context.getText());
-        context.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 0));
-        JPanel installContext = new JPanel(new BorderLayout(10, 0));
-        installContext.setOpaque(false);
-        JButton backButton = LauncherStyle.button("Back to instance", false, back);
-        backButton.setFont(Glass.body(true, 13));
-        backButton.setBorder(BorderFactory.createEmptyBorder(0, 18, 0, 18));
-        backButton.setPreferredSize(new Dimension(Math.max(170, backButton.getPreferredSize().width), 38));
-        installContext.add(backButton, BorderLayout.WEST);
-        installContext.add(context, BorderLayout.CENTER);
-        JPanel flatHeader = new JPanel(new BorderLayout(14, 0));
-        flatHeader.setOpaque(false);
-        JPanel limeRule = new JPanel() {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                g.setPaint(new GradientPaint(0, 0, Glass.c(Glass.ACCENT_LIGHT), 0, getHeight(), Glass.c(Glass.ACCENT)));
-                g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), getWidth(), getWidth()));
-                g.dispose();
-            }
-        };
-        limeRule.setOpaque(false);
-        limeRule.setPreferredSize(new Dimension(5, 50));
-        flatHeader.add(limeRule, BorderLayout.WEST);
-        JPanel header = new JPanel();
-        header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        controls.add(header, BorderLayout.CENTER);
-
-        JToggleButton layout = new ChipToggle("Landscape", true);
-        layout.setToolTipText("Switch between the landscape and compact Explore layouts");
-        JPanel layoutHolder = new JPanel(new GridBagLayout());
-        layoutHolder.setOpaque(false);
-        layoutHolder.add(layout);
-        installContext.add(layoutHolder, BorderLayout.EAST);
-        Runnable arrange = () -> {
-            boolean landscape = layout.isSelected();
-            layout.setText(landscape ? "Landscape" : "Compact");
-            header.removeAll();
-            fields.removeAll();
-            banner.removeAll();
-            fields.add(query, BorderLayout.CENTER);
-            JPanel filterBar = new JPanel(new BorderLayout(10, 0));
-            filterBar.setOpaque(false);
-            filterBar.add(filters, BorderLayout.CENTER);
-            filterBar.add(search, BorderLayout.EAST);
-            fields.add(filterBar, landscape ? BorderLayout.WEST : BorderLayout.EAST);
-            if (landscape) {
-                banner.add(headline, BorderLayout.NORTH);
-                banner.add(fields, BorderLayout.SOUTH);
-            } else {
-                flatHeader.add(headline, BorderLayout.CENTER);
-            }
-            JPanel[] rows = landscape ? new JPanel[]{banner, installContext} : new JPanel[]{flatHeader, installContext, fields};
-            for (JPanel row : rows) {
-                row.setAlignmentX(LEFT_ALIGNMENT);
-                row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-            }
-            for (int index = 0; index < rows.length; index++) {
-                if (index > 0) header.add(Box.createVerticalStrut(index == 1 ? 14 : 10));
-                header.add(rows[index]);
-            }
-            header.revalidate();
-            header.repaint();
-        };
-        layout.addActionListener(event -> arrange.run());
-        arrange.run();
-        catalog.add(controls, BorderLayout.NORTH);
-
-        results.setLayout(new BoxLayout(results, BoxLayout.Y_AXIS));
-        results.setOpaque(false);
-        results.setBackground(LauncherStyle.BASE);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.getVerticalScrollBar().setUnitIncrement(22);
-        scroll.getViewport().setOpaque(false);
-        scroll.getViewport().setBackground(LauncherStyle.BASE);
-        catalog.add(scroll, BorderLayout.CENTER);
+        // grid + pager
+        results.setLayout(new GridLayoutManager());
         JPanel footer = new JPanel(new BorderLayout(12, 0));
         footer.setOpaque(false);
+        footer.setBorder(BorderFactory.createEmptyBorder(10, 2, 0, 0));
         paging.setOpaque(false);
-        paging.setLayout(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        status.setFont(Glass.body(false, 13));
-        status.setForeground(Glass.c(Glass.SUB));
-        footer.add(status, BorderLayout.CENTER);
+        JPanel statusHolder = new JPanel(new BorderLayout());
+        statusHolder.setOpaque(false);
+        statusHolder.add(status, BorderLayout.CENTER);
+        footer.add(statusHolder, BorderLayout.CENTER);
         footer.add(paging, BorderLayout.EAST);
-        catalog.add(footer, BorderLayout.SOUTH);
-        add(catalog, "catalog");
-        query.addActionListener(event -> search.doClick());
-        provider.addActionListener(event -> search.doClick());
-        category.addActionListener(event -> { query.repaint(); search.doClick(); });
-        search.doClick();
+        footer.setPreferredSize(new Dimension(10, 40));
+
+        JPanel main = new JPanel(new BorderLayout(0, 12));
+        main.setOpaque(false);
+        main.add(toolbar, BorderLayout.NORTH);
+        main.add(scroll, BorderLayout.CENTER);
+        main.add(footer, BorderLayout.SOUTH);
+
+        JPanel catalog = new JPanel(new BorderLayout(Deck.GAP, 0)) {
+            @Override public void doLayout() {
+                aside.setVisible(getWidth() >= 900);
+                super.doLayout();
+            }
+        };
+        catalog.setOpaque(false);
+        catalog.setBorder(BorderFactory.createEmptyBorder(18, Deck.PAD, 14, Deck.PAD));
+        catalog.add(main, BorderLayout.CENTER);
+        catalog.add(aside, BorderLayout.EAST);
+
+        views.setOpaque(false);
+        views.add(catalog, "catalog");
+        add(views, BorderLayout.CENTER);
+        search(0, "");
     }
 
-    private static <T> void styleFilter(JComboBox<T> filter) {
-        filter.setBackground(LauncherStyle.SURFACE);
-        filter.setForeground(Glass.c(Glass.INK));
-        filter.setFont(Glass.body(true, 13));
-        filter.setPreferredSize(new Dimension(170, 44));
+    @Override public String footerHint() {
+        return "Results come from Modrinth and only show versions for this instance's Minecraft and loader.";
+    }
+
+    /** Head for the catalog (Back to instance + type group) or for an open project (Back to results). */
+    private void showHead(boolean detail) {
+        head.right().removeAll();
+        if (detail) {
+            head.setTexts("Explore  \u00b7  " + category.label, detailProject == null ? "Project" : detailProject.title(), "take a closer look.");
+            head.right().add(resultsButton);
+        } else {
+            head.setTexts("Explore  \u00b7  Modrinth", "Explore", "find something new.");
+            head.right().add(backButton);
+            head.right().add(types);
+        }
+        head.revalidate();
+        head.repaint();
+    }
+
+    private void sortMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        for (int i = 0; i < SORT_NAMES.length; i++) {
+            int index = i;
+            JMenuItem item = new JMenuItem((i == sort ? "\u2713  " : "     ") + SORT_NAMES[i]);
+            item.addActionListener(e -> {
+                if (sort == index) return;
+                sort = index;
+                sortButton.setText(SORT_NAMES[index]);
+                sortButton.revalidate();
+                search(0, query.getText().strip());
+            });
+            menu.add(item);
+        }
+        menu.show(sortButton, 0, sortButton.getHeight() + 6);
     }
 
     private void search(int next, String terms) {
         if (busy) return;
-        ContentType type = (ContentType) category.getSelectedItem();
-        String source = (String) provider.getSelectedItem();
+        ContentType type = category;
+        String source = provider;
         results.removeAll();
         resultButtons.clear();
         total = 0;
-        loadingCard = stateCard("Searching " + source + "…", "Finding " + type.label.toLowerCase(Locale.ROOT)
+        loadingCard = stateCard("Searching " + source + "\u2026", "Finding " + type.label.toLowerCase(Locale.ROOT)
                 + " for Minecraft " + instance.minecraftVersion() + ".", true);
         results.add(loadingCard);
-        results.add(Box.createVerticalGlue());
         results.revalidate();
         results.repaint();
-        run("Searching " + source + "…", () -> {
-            Result found = fetch(source, type, terms, next);
-            return Map.entry(found, findInstalled(found.projects()));
-        }, result -> {
-            Result found = result.getKey();
-            installed.clear();
-            installed.putAll(result.getValue());
+        run("Searching " + source + "\u2026", () -> {
+            // the results show as soon as the provider answers; "Installed" marks follow from a second, quiet check
+            return fetch(source, type, terms, next);
+        }, found -> {
             page = next;
             appliedQuery = terms;
             total = found.total();
@@ -260,6 +246,7 @@ final class ExplorePanel extends JPanel {
                     ? (found.projects().isEmpty() ? "No matches for this instance." : String.format("%,d results", total))
                     : found.notice());
             SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
+            SwingUtilities.invokeLater(this::refreshInstalled);
         });
     }
 
@@ -297,9 +284,10 @@ final class ExplorePanel extends JPanel {
                 List.of("versions:" + instance.minecraftVersion())));
         if (type == ContentType.MOD) facets.add(List.of("categories:" + loader()));
         var response = HttpJson.getObject(MODRINTH + "/search?limit=" + limit + "&offset=" + page * limit
-                + "&query=" + encode(terms) + "&facets=" + encode(Json.write(facets, false)));
+                + "&index=" + SORT_KEYS[sort] + "&query=" + encode(terms) + "&facets=" + encode(Json.write(facets, false)));
         var items = objects(response.get("hits")).stream().map(hit -> new Project("Modrinth",
-                string(hit, "project_id"), string(hit, "slug"), string(hit, "title"), string(hit, "description"), string(hit, "icon_url"), type, string(hit, "author"))).toList();
+                string(hit, "project_id"), string(hit, "slug"), string(hit, "title"), string(hit, "description"), string(hit, "icon_url"), type, string(hit, "author"),
+                longNumber(hit.get("downloads")), date(string(hit, "date_modified")))).toList();
         return new Result(items, number(response.get("total_hits")), "");
     }
 
@@ -311,155 +299,88 @@ final class ExplorePanel extends JPanel {
                 + "&searchFilter=" + encode(terms) + "&index=" + offset + "&pageSize=" + limit);
         var items = objects(response.get("data")).stream().map(hit -> new Project("CurseForge",
                 string(hit, "id"), string(hit, "slug"), string(hit, "name"), string(hit, "summary"),
-                hit.get("logo") instanceof Map<?, ?> logo ? string(logo, "thumbnailUrl") : "", type, authors(hit))).toList();
+                hit.get("logo") instanceof Map<?, ?> logo ? string(logo, "thumbnailUrl") : "", type, authors(hit),
+                longNumber(hit.get("downloadCount")), date(string(hit, "dateModified")))).toList();
         return new Result(items, response.get("pagination") instanceof Map<?, ?> pages
                 ? Math.min(10000, number(pages.get("totalCount"))) : 0, "");
     }
 
     private void renderResults(List<Project> projects) {
         results.removeAll();
+        resultButtons.clear();
         loadingCard = null;
         for (Project project : projects) {
-            JPanel row = new ResultCard();
-            row.setAlignmentX(LEFT_ALIGNMENT);
-            IconTile image = new IconTile(project.icon(), 52);
-            JPanel imageHolder = new JPanel(new GridBagLayout());
-            imageHolder.setOpaque(false);
-            imageHolder.add(image);
-            row.add(imageHolder, BorderLayout.WEST);
-            JPanel details = new JPanel();
-            details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
-            details.setOpaque(false);
-            JLabel title = plain(project.title());
-            title.setFont(Glass.body(true, 16));
-            title.setForeground(Glass.c(Glass.INK));
-            title.setToolTipText(project.title());
-            line(details, title);
-            details.add(Box.createVerticalStrut(2));
-            JLabel description = plain(project.description());
-            description.setToolTipText(project.description().startsWith("<") ? null : project.description());
-            description.setFont(Glass.body(false, 12.5f));
-            description.setForeground(Glass.c(Glass.SUB));
-            line(details, description);
-            details.add(Box.createVerticalStrut(6));
-            JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            chips.setOpaque(false);
-            chips.add(LauncherStyle.chip(project.provider()));
-            chips.add(LauncherStyle.chip(project.type().label));
-            chips.add(LauncherStyle.chip(instance.minecraftVersion()));
-            if (project.type() == ContentType.MOD) chips.add(LauncherStyle.chip(instance.loaderDisplayLabel()));
-            chips.setBorder(BorderFactory.createEmptyBorder(0, -6, 0, 0));
-            line(details, chips);
-            JPanel centre = new JPanel(new GridBagLayout());
-            centre.setOpaque(false);
-            var fill = new GridBagConstraints();
-            fill.fill = GridBagConstraints.HORIZONTAL;
-            fill.weightx = 1;
-            centre.add(details, fill);
-            row.add(centre, BorderLayout.CENTER);
-
-            boolean present = installed.containsKey(project);
-            JButton plus = new Pill(present ? "✓ Installed" : "Install", Pill.INSTALL, () -> install(project));
-            plus.getAccessibleContext().setAccessibleName("Install " + project.title());
-            plus.setToolTipText("Install " + project.title());
-            plus.setEnabled(!present);
-            plus.setPreferredSize(new Dimension(116, 38));
-            resultButtons.put(project, plus);
-            JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-            actions.setOpaque(false);
-            JButton view = LauncherStyle.button("View", false, () -> view(project));
-            view.getAccessibleContext().setAccessibleName("View " + project.title());
-            view.setFont(Glass.body(true, 13));
-            view.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
-            view.setPreferredSize(new Dimension(84, 38));
-            actions.add(view);
-            actions.add(plus);
-            JPanel actionHolder = new JPanel(new GridBagLayout());
-            actionHolder.setOpaque(false);
-            actionHolder.add(actions);
-            row.add(actionHolder, BorderLayout.EAST);
-            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-            results.add(row);
-            results.add(Box.createVerticalStrut(8));
+            ResultCard card = new ResultCard(project);
+            resultButtons.put(project, card);
+            results.add(card);
         }
         if (projects.isEmpty()) {
             results.add(stateCard("No matches for this instance.",
                     "Try other search words or another content type.", false));
         }
-        results.add(Box.createVerticalGlue());
+        select(projects.isEmpty() ? null : projects.getFirst());
         results.revalidate();
         results.repaint();
     }
 
-    /** One full-width line in a vertical box: stretches so long text ends with an ellipsis instead of overflowing. */
-    private static void line(JPanel box, JComponent component) {
-        component.setAlignmentX(LEFT_ALIGNMENT);
-        component.setMaximumSize(new Dimension(Integer.MAX_VALUE, component.getPreferredSize().height));
-        component.setMinimumSize(new Dimension(0, component.getPreferredSize().height));
-        box.add(component);
+    private void select(Project project) {
+        selected = project;
+        resultButtons.forEach((p, card) -> card.ring(p.equals(project)));
+        aside.show(project);
     }
 
-    /** A glass card for the loading, empty and error states of the results list. */
-    private JPanel stateCard(String title, String body, boolean loading) {
-        JPanel card = LauncherStyle.panel(new BorderLayout(14, 0), 0, 22);
-        card.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
-        card.setAlignmentX(LEFT_ALIGNMENT);
+    private void refreshCards() {
+        resultButtons.values().forEach(ResultCard::refresh);
+        aside.refresh();
+    }
+
+    /** A card for the loading, empty and error states of the results grid (spans the whole grid). */
+    private JComponent stateCard(String title, String body, boolean loading) {
+        DeckCard card = new DeckCard(new BorderLayout(14, 0)).pad(20, 22, 20, 22);
+        card.putClientProperty("krovex.fullRow", Boolean.TRUE);
         JComponent mark = new JComponent() {
             private final Timer spin = loading ? new com.krovex.launcher.ui.FrameTimer(event -> repaint()) : null;
             @Override public void addNotify() { super.addNotify(); if (spin != null) spin.start(); }
             @Override public void removeNotify() { if (spin != null) spin.stop(); super.removeNotify(); }
+            @Override public Dimension getPreferredSize() { return new Dimension(42, 42); }
             @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                int s = 44;
-                g.setPaint(new GradientPaint(0, 0, Glass.c(0x66A78BFA), s, s, Glass.c(0x407C3AED)));
-                g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, s, s, 28, 28));
-                g.setColor(Glass.c(0x4DFFFFFF));
-                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, s - 1, s - 1, 27, 27));
-                g.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.setColor(Glass.c(Glass.INK));
+                Graphics2D g = Deck.aa(graphics);
+                Deck.tile(g, 0, 0, 42, 11, 0, 0);
                 if (loading) {
+                    g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.setColor(Color.WHITE);
                     int start = (int) (System.currentTimeMillis() / 4 % 360);
-                    g.drawArc(13, 13, 18, 18, -start, 270);
+                    g.drawArc(12, 12, 18, 18, -start, 270);
                 } else {
-                    g.drawOval(13, 12, 14, 14);
-                    g.drawLine(25, 24, 31, 30);
+                    DeckIcons.paint(g, "search", 12, 12, 18, Color.WHITE, 1.8f);
                 }
                 g.dispose();
             }
         };
-        mark.setPreferredSize(new Dimension(44, 44));
         JPanel markHolder = new JPanel(new GridBagLayout());
         markHolder.setOpaque(false);
         markHolder.add(mark);
         card.add(markHolder, BorderLayout.WEST);
-        JPanel text = new JPanel();
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 3));
         text.setOpaque(false);
-        text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
-        JLabel heading = plain(title);
-        heading.setFont(Glass.head(false, 15));
-        heading.setForeground(Glass.c(Glass.INK));
-        heading.setToolTipText(title);
-        line(text, heading);
-        text.add(Box.createVerticalStrut(6));
-        JLabel detail = plain(body);
-        detail.setFont(Glass.body(false, 13));
-        detail.setForeground(Glass.c(Glass.SUB));
+        text.add(new DeckText(title, Deck.sans(500, 15), Color.WHITE));
+        DeckText detail = new DeckText(body, Deck.sans(400, 13), Deck.text2());
         detail.setToolTipText(body);
-        line(text, detail);
+        text.add(detail);
         card.add(text, BorderLayout.CENTER);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
         return card;
     }
 
     private void view(Project project) {
         detailProject = project;
         var page = new ProjectDetailsView(project.title(),
-                project.author().isBlank() ? project.provider() : project.provider() + "  ·  " + project.author(),
+                project.author().isBlank() ? project.provider() : project.provider() + "  \u00b7  " + project.author(),
                 project.description(), project.icon(), instance.name(), instance.minecraftVersion(),
                 instance.loaderDisplayLabel(), this::backToResults, () -> install(project));
         detailView = page;
-        add(page, "detail");
-        views.show(this, "detail");
+        views.add(page, "detail");
+        viewCards.show(views, "detail");
+        showHead(true);
         page.installation(!busy, installed.containsKey(project), " ");
         loadDetail(page, () -> description(project), page::showDescription,
                 () -> page.showDescription(new ProjectDetailsView.Description(
@@ -471,8 +392,9 @@ final class ExplorePanel extends JPanel {
     }
 
     private void backToResults() {
-        views.show(this, "catalog");
-        remove(detailView);
+        viewCards.show(views, "catalog");
+        showHead(false);
+        views.remove(detailView);
         detailView = null;
         detailProject = null;
         revalidate();
@@ -536,14 +458,14 @@ final class ExplorePanel extends JPanel {
     }
 
     private static String releaseLine(String type, String date) {
-        return date.length() >= 10 ? type + "  ·  " + date.substring(0, 10) : type;
+        return date.length() >= 10 ? type + "  \u00b7  " + date.substring(0, 10) : type;
     }
 
     private static String compatibility(List<String> games, List<String> loaders) {
         var values = new ArrayList<String>();
         if (!games.isEmpty()) values.add(String.join(", ", games.stream().limit(8).toList()));
         if (!loaders.isEmpty()) values.add(String.join(", ", loaders));
-        return String.join("  ·  ", values);
+        return String.join("  \u00b7  ", values);
     }
 
     private static List<String> strings(Object value) {
@@ -556,9 +478,41 @@ final class ExplorePanel extends JPanel {
                 .filter(name -> !name.isBlank()).limit(3).collect(java.util.stream.Collectors.joining(", "));
     }
 
+    /**
+     * Turns on "choose where it goes": from the Explore tab Install asks which instance (or to make a new one) the
+     * first time, and the "Into ..." chip changes the choice later. Inside an instance's own page this is never called.
+     */
+    void askWhere(java.util.function.Supplier<List<Installation>> all, Runnable create, Runnable back) {
+        choices = all;
+        createNew = create;
+        backButton.setText("Back");
+        backButton.getAccessibleContext().setAccessibleName("Back");
+        if (back != null) for (var l : backButton.getActionListeners()) backButton.removeActionListener(l);
+        if (back != null) backButton.addActionListener(e -> back.run());
+        if (intoChip != null) { intoChip.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)); intoChip.revalidate(); intoChip.repaint(); }
+    }
+
+    /** The popup that picks the instance; {@code then} runs after the choice (e.g. the install that was asked for). */
+    private void chooseInstance(Runnable then) {
+        List<Installation> all = choices == null ? List.of() : choices.get();
+        com.krovex.launcher.ui.InstancePicker.open(this, "Where should it go?",
+                "Pick the instance to put it in, or make a new one. Only versions for that instance's Minecraft and loader are used.",
+                all, instance, picked -> {
+                    boolean changed = picked != instance;
+                    instance = picked;
+                    chosen = true;
+                    installed.clear();
+                    if (intoChip != null) { intoChip.revalidate(); intoChip.repaint(); }
+                    refresh.run();
+                    if (then != null) then.run();
+                    else if (changed) search(0, query.getText().strip());
+                }, createNew);
+    }
+
     private void install(Project project) {
+        if (choices != null && !chosen) { chooseInstance(() -> install(project)); return; }
         if (installed.containsKey(project)) return;
-        run("Installing " + project.title() + "…", () -> {
+        run("Installing " + project.title() + "\u2026", () -> {
             Path existing = findInstalled(List.of(project)).get(project);
             if (existing != null) return new InstallResult(existing, "Already installed: " + project.title());
             Download file = project.provider().equals("Modrinth") ? modrinthFile(project) : curseFile(project);
@@ -599,8 +553,7 @@ final class ExplorePanel extends JPanel {
             return new InstallResult(target, "Installed " + name);
         }, completed -> {
             installed.put(project, completed.destination());
-            JButton button = resultButtons.get(project);
-            if (button != null) button.setText("✓ Installed");
+            refreshCards();
             status.setText(completed.message());
             refresh.run();
         });
@@ -611,7 +564,7 @@ final class ExplorePanel extends JPanel {
         var projects = new ArrayList<>(resultButtons.keySet());
         if (detailProject != null && !projects.contains(detailProject)) projects.add(detailProject);
         String previous = status.getText();
-        run("Checking installed content…", () -> findInstalled(projects), matches -> {
+        run("Checking installed content\u2026", () -> findInstalled(projects), matches -> {
             installed.clear();
             installed.putAll(matches);
             status.setText(previous);
@@ -802,21 +755,28 @@ final class ExplorePanel extends JPanel {
         return result;
     }
 
+    private static long longNumber(Object value) { return value instanceof Number n ? n.longValue() : 0L; }
+    private static String date(String iso) { return iso.length() >= 10 ? iso.substring(0, 10) : iso; }
+
+    /** 142.6M / 45.0K / 812 (downloads). */
+    private static String shortCount(long n) {
+        if (n >= 1_000_000_000L) return String.format(Locale.ROOT, "%.1fB", n / 1e9);
+        if (n >= 1_000_000L) return String.format(Locale.ROOT, "%.1fM", n / 1e6);
+        if (n >= 1_000L) return String.format(Locale.ROOT, "%.1fK", n / 1e3);
+        return Long.toString(n);
+    }
+
     private void updateControls() {
-        search.setEnabled(!busy);
-        provider.setEnabled(!busy);
-        category.setEnabled(!busy);
-        resultButtons.forEach((project, button) -> {
-            boolean present = installed.containsKey(project);
-            button.setText(present ? "✓ Installed" : "Install");
-            button.setEnabled(!busy && !present);
-        });
+        query.setEnabled(!busy);
+        sortButton.setEnabled(!busy);
+        types.setEnabled(!busy);
+        for (Component c : types.getComponents()) c.setEnabled(!busy);
+        refreshCards();
         if (!busy && loadingCard != null && loadingCard.getParent() == results) {
             // The search failed: show the reason in the same card style instead of an endless "Searching".
             results.removeAll();
             results.add(stateCard("Could not load results", status.getText().isBlank()
                     ? "Check your connection and try again." : status.getText(), false));
-            results.add(Box.createVerticalGlue());
             results.revalidate();
             results.repaint();
             loadingCard = null;
@@ -824,21 +784,19 @@ final class ExplorePanel extends JPanel {
         paging.removeAll();
         int pages = (total + PAGE_SIZE - 1) / PAGE_SIZE;
         if (pages > 1) {
+            boolean narrow = getWidth() > 0 && getWidth() < 1100;
+            int window = narrow ? 3 : 5;
             if (page > 0) paging.add(pageButton("Previous", false, () -> search(page - 1, appliedQuery)));
-            int start = Math.max(0, Math.min(page - 2, pages - 5));
-            for (int index = start; index < Math.min(start + 5, pages); index++) {
+            int start = Math.max(0, Math.min(page - window / 2, pages - window));
+            for (int index = start; index < Math.min(start + window, pages); index++) {
                 int destination = index;
-                JButton number = pageButton(String.valueOf(index + 1), index == page,
+                DeckButton number = pageButton(String.valueOf(index + 1), index == page,
                         () -> search(destination, appliedQuery));
-                number.setEnabled(!busy && index != page);
+                number.setEnabled(!busy || index == page);
                 paging.add(number);
             }
-            if (start + 5 < pages) {
-                JLabel more = new JLabel("…");
-                more.setFont(Glass.body(true, 12));
-                more.setForeground(Glass.c(Glass.SUB));
-                more.setPreferredSize(new Dimension(18, 34));
-                more.setHorizontalAlignment(SwingConstants.CENTER);
+            if (start + window < pages) {
+                DeckText more = new DeckText("\u2026", Deck.mono(400, 11.5f, 0), Deck.muted());
                 paging.add(more);
                 paging.add(pageButton(String.valueOf(pages), false, () -> search(pages - 1, appliedQuery)));
             }
@@ -848,21 +806,13 @@ final class ExplorePanel extends JPanel {
         paging.repaint();
     }
 
-    private JButton pageButton(String text, boolean current, Runnable action) {
-        JButton button = new Pill(text, current ? Pill.PAGE_CURRENT : Pill.PAGE, action);
-        int width = button.getFontMetrics(button.getFont()).stringWidth(text) + 28;
-        button.setPreferredSize(new Dimension(Math.max(34, width), 34));
+    private DeckButton pageButton(String text, boolean current, Runnable action) {
+        DeckButton button = new DeckButton(text, current ? Deck.Look.ACTIVE : Deck.Look.NORMAL, () -> { if (!busy) action.run(); })
+                .height(30).fontSize(12).padX(text.length() <= 3 ? 8 : 13);
+        if (text.length() <= 3) button.minWidth(30);
+        if (text.equals("Next")) button.icon("arrowRight");
+        if (text.equals("Previous")) button.icon("arrowLeft");
         return button;
-    }
-
-    private static final class ResultsList extends JPanel implements Scrollable {
-        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
-        @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 22; }
-        @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
-            return Math.max(22, visible.height - 22);
-        }
-        @Override public boolean getScrollableTracksViewportWidth() { return true; }
-        @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
 
     private void updateDetailInstall() {
@@ -892,159 +842,319 @@ final class ExplorePanel extends JPanel {
         }.execute();
     }
 
-    // ------------------------------------------------------------------ purple glass pieces (look only)
+    // ------------------------------------------------------------------ deck pieces
 
-    /** The landscape header: the valley photo (true colours) in a 28px glass card with the design's dark fade. */
-    private static final class Banner extends JPanel {
-        private java.awt.image.BufferedImage photo;
-        private int photoW, photoH;
-
-        Banner() {
-            super(new BorderLayout(0, 0));
-            setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(26, 24, 20, 24));
-            setPreferredSize(new Dimension(600, 190));
-        }
-
-        @Override protected void paintComponent(Graphics graphics) {
-            int w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            Graphics2D g = Glass.aa(graphics);
-            var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, 56, 56);
-            Shape old = g.getClip();
-            g.clip(shape);
-            if (photo == null || photoW != w || photoH != h) {
-                photoW = w;
-                photoH = h;
-                photo = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                Graphics2D p = photo.createGraphics();
-                p.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                Icon landscape = LaunchBanner.thumbnail(w + 28, h + 28, 1);
-                if (landscape != null) landscape.paintIcon(this, p, -14, -14);
-                else { p.setColor(Glass.raw(0xFF28125A)); p.fillRect(0, 0, w, h); }
-                p.dispose();
-            }
-            g.drawImage(photo, 0, 0, null);
-            g.setPaint(new LinearGradientPaint(0, 0, w, 0, new float[]{0f, .7f, 1f},
-                    new Color[]{Glass.c(0xE6160934), Glass.c(0x59160934), Glass.c(0x1A160934)}));
-            g.fillRect(0, 0, w, h);
-            g.setClip(old);
-            g.setColor(Glass.c(0x33FFFFFF));
-            g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 55, 55));
-            g.clip(shape);
-            g.setColor(Glass.c(0x59FFFFFF));
-            g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, 1.5f, w - 1, h - 2, 55, 55));
-            g.dispose();
-        }
+    /** The grid's view: always the viewport's width (cards wrap into columns instead of running out sideways). */
+    private static final class GridBody extends DeckScroll.Body {
+        GridBody() { super(null); }
     }
 
-    /** The search input (.inp): dark glass field, magnifier, and a "Search mods" style hint while empty. */
-    private static final class SearchField extends JTextField {
-        private java.util.function.Supplier<String> hint = () -> "Search";
+    /** Columns of result cards (min 250 wide, 120 high, gaps 14 x 12); state cards span the whole row. */
+    private static final class GridLayoutManager implements LayoutManager {
+        private static final int MIN_W = 250, H = 120, GX = 14, GY = 12, PAD = 3;
 
-        SearchField() {
-            setOpaque(false);
-            setFont(Glass.body(false, 13));
-            setForeground(Glass.c(Glass.INK));
-            setCaretColor(Glass.c(Glass.INK));
-            setSelectionColor(Glass.c(0xFF6D28D9));
-            setSelectedTextColor(Glass.c(Glass.INK));
-            setBorder(BorderFactory.createEmptyBorder(0, 40, 0, 14));
-            setPreferredSize(new Dimension(160, 44));
-            addFocusListener(new java.awt.event.FocusAdapter() {
-                @Override public void focusGained(java.awt.event.FocusEvent event) { repaint(); }
-                @Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
-            });
-        }
+        private static int columns(int width) { return Math.max(1, (width - PAD * 2 + GX) / (MIN_W + GX)); }
 
-        void hint(java.util.function.Supplier<String> hint) { this.hint = hint; }
-
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            int w = getWidth(), h = getHeight();
-            Glass.input(g, 0, 0, w, h, 12, isFocusOwner());
-            g.setColor(Glass.c(Glass.MUTED));
-            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            int cy = h / 2;
-            g.drawOval(15, cy - 7, 11, 11);
-            g.drawLine(24, cy + 2, 28, cy + 6);
-            if (getText().isEmpty()) {
-                g.setFont(getFont());
-                FontMetrics metrics = g.getFontMetrics();
-                String text = fit(hint.get(), metrics, w - 54);
-                g.drawString(text, 40, (h - metrics.getHeight()) / 2 + metrics.getAscent());
+        private int place(Container target, boolean set) {
+            int width = target.getWidth() > 0 ? target.getWidth()
+                    : target.getParent() instanceof JViewport v && v.getWidth() > 0 ? v.getWidth() : 900;
+            int cols = columns(width);
+            int cw = (width - PAD * 2 - GX * (cols - 1)) / cols;
+            int x = 0, y = PAD;
+            int col = 0;
+            for (Component c : target.getComponents()) {
+                if (!c.isVisible()) continue;
+                boolean full = c instanceof JComponent j && Boolean.TRUE.equals(j.getClientProperty("krovex.fullRow"));
+                if (full) {
+                    if (col > 0) { y += H + GY; col = 0; }
+                    int h = Math.max(84, c.getPreferredSize().height);
+                    if (set) c.setBounds(PAD, y, width - PAD * 2, h);
+                    y += h + GY;
+                    continue;
+                }
+                x = PAD + col * (cw + GX);
+                if (set) c.setBounds(x, y, cw, H);
+                col++;
+                if (col == cols) { col = 0; y += H + GY; }
             }
-            g.dispose();
-            super.paintComponent(graphics);
+            if (col > 0) y += H + GY;
+            return y - GY + PAD;
         }
+
+        @Override public Dimension preferredLayoutSize(Container target) { return new Dimension(MIN_W, Math.max(0, place(target, false))); }
+        @Override public Dimension minimumLayoutSize(Container target) { return new Dimension(MIN_W, 0); }
+        @Override public void layoutContainer(Container target) { place(target, true); }
+        @Override public void addLayoutComponent(String name, Component comp) { }
+        @Override public void removeLayoutComponent(Component comp) { }
     }
 
-    /** The Landscape / Compact switch drawn as the design's chip (glows a little when hovered). */
-    private static final class ChipToggle extends JToggleButton {
-        ChipToggle(String text, boolean selected) {
-            super(text, selected);
-            setOpaque(false);
-            setContentAreaFilled(false);
-            setBorderPainted(false);
-            setFocusPainted(false);
-            setRolloverEnabled(true);
-            setFont(Glass.body(true, 11));
-            setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+    /** One result (.card in the grid): icon, name, downloads + author, Install / Installed, two lines of description. */
+    private final class ResultCard extends DeckCard {
+        private final Project project;
+        private final DeckButton install;
+        private final DeckChip done = new DeckChip("Installed").caps().live();
+
+        ResultCard(Project project) {
+            super(null);
+            this.project = project;
+            hoverable();
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            IconTile icon = new IconTile(project.icon(), 40);
+            add(icon);
+            DeckText name = new DeckText(project.title(), Deck.sans(500, 15, -.02f), Color.WHITE);
+            name.setToolTipText(project.title());
+            add(name);
+            DeckText meta = new DeckText(metaLine(project), Deck.mono(400, 10.5f, 0), Deck.muted()) {
+                @Override protected void paintComponent(Graphics graphics) {
+                    Graphics2D g = Deck.aa(graphics);
+                    DeckIcons.paint(g, "down", 0, (getHeight() - 10) / 2f, 10, Deck.muted(), 1.6f);
+                    Font font = Deck.mono(400, 10.5f, 0);
+                    FontMetrics m = g.getFontMetrics(font);
+                    g.setFont(font);
+                    g.setColor(Deck.muted());
+                    g.drawString(fit(getText(), m, getWidth() - 13), 13, (getHeight() - m.getHeight()) / 2 + m.getAscent());
+                    g.dispose();
+                }
+            };
+            meta.setToolTipText(metaLine(project));
+            add(meta);
+            DeckText description = DeckText.wrap(project.description(), Deck.sans(400, 12.5f), Deck.text2(), 2).lineGap(1.42f);
+            if (!project.description().startsWith("<")) description.setToolTipText(project.description());
+            add(description);
+            install = new DeckButton("Install", Deck.Look.PRIMARY, () -> install(project)).icon("down").height(28).fontSize(12).padX(12);
+            install.getAccessibleContext().setAccessibleName("Install " + project.title());
+            install.setToolTipText("Install " + project.title());
+            add(install);
+            add(done);
+            java.awt.event.MouseAdapter click = new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (e.getSource() == install) return;
+                    if (e.getClickCount() >= 2) view(project); else select(project);
+                }
+            };
+            addMouseListener(click);
+            for (Component c : getComponents()) if (c != install) c.addMouseListener(click);
+            refresh();
         }
 
-        @Override public Dimension getPreferredSize() {
-            FontMetrics metrics = getFontMetrics(getFont());
-            return new Dimension(metrics.stringWidth(getText()) + 20, metrics.getHeight() + 8);
+        private static String metaLine(Project project) {
+            String by = project.author().isBlank() ? project.provider() : project.author();
+            return (project.downloads() > 0 ? shortCount(project.downloads()) + " \u00b7 " : "") + by;
         }
 
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            int w = getWidth(), h = getHeight();
-            Glass.chip(g, 0, 0, w, h);
-            if (getModel().isRollover()) Glass.hover(g, 0, 0, w, h, 8, 1);
-            if (isFocusOwner()) {
-                g.setColor(Glass.c(0xCCC4B5FD));
-                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 15, 15));
-            }
-            centred(g, getText(), getFont(), Glass.c(Glass.INK), w, h);
-            g.dispose();
+        void refresh() {
+            boolean present = installed.containsKey(project);
+            install.setVisible(!present);
+            install.setEnabled(!busy);
+            done.setVisible(present);
+            revalidate();
+        }
+
+        @Override public void doLayout() {
+            int w = getWidth();
+            Component[] c = getComponents();
+            IconTile icon = (IconTile) c[0];
+            icon.setBounds(16, 16, 40, 40);
+            Dimension right = install.isVisible() ? install.getPreferredSize() : done.getPreferredSize();
+            int rx = w - 14 - right.width;
+            if (install.isVisible()) install.setBounds(rx, 18, right.width, 28);
+            if (done.isVisible()) done.setBounds(rx, 22, right.width, right.height);
+            int tx = 66, tw = Math.max(20, rx - 10 - tx);
+            c[1].setBounds(tx, 15, tw, 22);
+            c[2].setBounds(tx, 38, tw, 16);
+            c[3].setBounds(16, 64, w - 32, 42);
         }
     }
 
-    /** A result row (.glass, 18px corners) that brightens a little under the mouse. */
-    private static final class ResultCard extends JPanel {
-        private boolean hover;
+    /** The selected project (aside): preview well, name, description, chips, stats, View + Install. */
+    private final class Aside extends DeckCard {
+        private final JComponent preview;
+        private final DeckText name = new DeckText("", Deck.sans(500, 17, -.02f), Color.WHITE);
+        private final DeckText description = DeckText.wrap("", Deck.sans(400, 12.5f), Deck.text2(), 3).lineGap(1.45f);
+        private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        private final DeckText downloads = stat(), updated = stat(), author = stat();
+        private final DeckButton view = new DeckButton("View", Deck.Look.NORMAL, () -> { if (selected != null) view(selected); }).height(40).padX(18);
+        private final DeckButton install = new DeckButton("Install", Deck.Look.PRIMARY, () -> { if (selected != null) install(selected); })
+                .icon("down").height(40).stretch();
+        private final JPanel stats = new JPanel(new GridLayout(3, 2, 0, 10));
+        private IconTile icon;
 
-        ResultCard() {
-            super(new BorderLayout(14, 0));
-            setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
-            var watch = new java.awt.event.MouseAdapter() {
-                @Override public void mouseEntered(java.awt.event.MouseEvent event) { set(true); }
-                @Override public void mouseExited(java.awt.event.MouseEvent event) { set(getMousePosition(true) != null); }
+        Aside() {
+            super(null);
+            pad(10);
+            preview = new JComponent() {
+                @Override protected void paintComponent(Graphics graphics) {
+                    Graphics2D g = Deck.aa(graphics);
+                    int w = getWidth(), h = getHeight();
+                    Deck.well(g, 0, 0, w, h, 12);
+                    Shape clip = g.getClip();
+                    g.clip(Deck.round(0, 0, w, h, 12));
+                    g.setPaint(new RadialGradientPaint(w / 2f, h / 2f + 4, Math.max(40, w * .45f),
+                            new float[] {0f, 1f}, new Color[] {Deck.c(0x598B5CF6), new Color(0, 0, 0, 0)}));
+                    g.fillRect(0, 0, w, h);
+                    g.setClip(clip);
+                    g.dispose();
+                }
             };
-            addMouseListener(watch);
-            addContainerListener(new java.awt.event.ContainerAdapter() {
-                @Override public void componentAdded(java.awt.event.ContainerEvent event) { listen(event.getChild(), watch); }
-            });
+            preview.setLayout(null);
+            add(preview);
+            chips.setOpaque(false);
+            add(name);
+            add(description);
+            add(chips);
+            stats.setOpaque(false);
+            for (String label : new String[] {"Downloads", "Updated", "Author"}) {
+                stats.add(new DeckText(label, Deck.sans(400, 13), Deck.text2()));
+                DeckText value = label.equals("Downloads") ? downloads : label.equals("Updated") ? updated : author;
+                stats.add(value);
+            }
+            add(stats);
+            add(view);
+            add(install);
+            show(null);
         }
 
-        private static void listen(Component component, java.awt.event.MouseListener watch) {
-            component.addMouseListener(watch);
-            if (component instanceof Container container) for (Component child : container.getComponents()) listen(child, watch);
+        private static DeckText stat() {
+            return new DeckText("", Deck.mono(500, 11.5f, 0), Color.WHITE) {
+                @Override protected void paintComponent(Graphics graphics) {
+                    Graphics2D g = Deck.aa(graphics);
+                    FontMetrics m = g.getFontMetrics(Deck.mono(500, 11.5f, 0));
+                    int tw = Math.min(getWidth(), m.stringWidth(getText()));
+                    g.translate(getWidth() - tw, 0);
+                    g.clipRect(0, 0, tw, getHeight());
+                    super.paintComponent(g);
+                    g.dispose();
+                }
+            };
         }
 
-        private void set(boolean value) {
-            if (hover == value) return;
-            hover = value;
+        @Override public Dimension getPreferredSize() { return new Dimension(Deck.ASIDE, 400); }
+
+        void show(Project project) {
+            if (icon != null) preview.remove(icon);
+            icon = new IconTile(project == null ? "" : project.icon(), 76);
+            preview.add(icon);
+            DeckChip tag = new DeckChip("Selected").caps().live();
+            preview.add(tag);
+            name.setText(project == null ? "Nothing selected" : project.title());
+            name.setToolTipText(project == null ? null : project.title());
+            description.setText(project == null ? "Pick a result to see it here." : project.description());
+            chips.removeAll();
+            if (project != null) {
+                chips.add(new DeckChip(project.provider()).caps());
+                chips.add(new DeckChip(project.type().chip()).caps());
+                chips.add(new DeckChip(instance.minecraftVersion()));
+            }
+            downloads.setText(project == null || project.downloads() <= 0 ? "-" : shortCount(project.downloads()));
+            updated.setText(project == null || project.updated().isBlank() ? "-" : project.updated());
+            author.setText(project == null || project.author().isBlank() ? "-" : project.author());
+            refresh();
+            revalidate();
             repaint();
         }
 
+        void refresh() {
+            boolean present = selected != null && installed.containsKey(selected);
+            install.setText(present ? "Installed" : "Install");
+            install.icon(present ? "check" : "down");
+            install.look(present ? Deck.Look.NORMAL : Deck.Look.PRIMARY);
+            install.setEnabled(selected != null && !busy && !present);
+            view.setEnabled(selected != null);
+        }
+
+        @Override public void doLayout() {
+            int w = getWidth(), h = getHeight();
+            int x = 10, iw = w - 20;
+            int ph = Math.min(170, Math.max(110, h - 330));
+            preview.setBounds(x, 10, iw, ph);
+            if (icon != null) icon.setBounds((iw - 76) / 2, (ph - 76) / 2 + 6, 76, 76);
+            Component tag = preview.getComponentCount() > 1 ? preview.getComponent(preview.getComponentCount() - 1) : null;
+            for (Component c : preview.getComponents()) if (c instanceof DeckChip) { tag = c; }
+            if (tag != null) { Dimension d = tag.getPreferredSize(); tag.setBounds(10, 10, d.width, d.height); }
+            int tx = 20, tw = w - 40;
+            int y = 10 + ph + 16;
+            int by = h - 10 - 40 - 10;
+            name.setBounds(tx, y, tw, 24);
+            y += 26;
+            description.setSize(tw, 10);
+            int dh = Math.max(0, Math.min(Math.min(58, description.getPreferredSize().height), by - 8 - y));
+            description.setBounds(tx, y, tw, dh);
+            description.setVisible(dh >= 18);
+            y += dh + 10;
+            chips.setVisible(y + 20 <= by - 6);
+            chips.setBounds(tx - 5, y, tw + 5, 20);
+            y += 32;
+            int sh = Math.min(68, Math.max(0, by - 14 - y));
+            stats.setBounds(tx, y + 10, tw, sh);
+            stats.setVisible(sh >= 50);
+            Dimension vd = view.getPreferredSize();
+            view.setBounds(tx, by, vd.width, 40);
+            install.setBounds(tx + vd.width + 8, by, tw - vd.width - 8, 40);
+        }
+
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            Glass.glass(g, 0, 0, getWidth(), getHeight(), 18, false, false);
-            if (hover) Glass.hover(g, 0, 0, getWidth(), getHeight(), 18, .6f);
+            super.paintComponent(graphics);
+            if (!stats.isVisible()) return;
+            Graphics2D g = Deck.aa(graphics);
+            Deck.divider(g, 20, stats.getY() - 8, getWidth() - 40);
+            g.dispose();
+        }
+    }
+
+    /** "Into &lt;instance&gt; 1.21.11 \u00b7 Fabric": where Install puts files. */
+    private final class IntoChip extends com.krovex.launcher.ui.deck.DeckComponent {
+        IntoChip() {
+            setToolTipText("Installing into " + instance.name() + "  \u00b7  Minecraft " + instance.minecraftVersion()
+                    + "  \u00b7  " + instance.loaderDisplayLabel());
+            getAccessibleContext().setAccessibleName(getToolTipText());
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(java.awt.event.MouseEvent e) { if (choices != null && !busy) chooseInstance(null); }
+            });
+        }
+
+        /** "Choose instance" until the first choice from the Explore tab; the instance's name after that. */
+        private boolean asking() { return choices != null && !chosen; }
+
+        @Override public String getToolTipText() {
+            if (choices != null) return asking() ? "Pick the instance when you press Install" : "Click to choose another instance";
+            return "Installing into " + instance.name() + "  \u00b7  Minecraft " + instance.minecraftVersion()
+                    + "  \u00b7  " + instance.loaderDisplayLabel();
+        }
+
+        private String name() {
+            if (asking()) return "an instance of your choice";
+            String n = instance.name();
+            FontMetrics m = getFontMetrics(Deck.sans(500, 13));
+            int room = 170;
+            if (m.stringWidth(n) <= room) return n;
+            while (n.length() > 1 && m.stringWidth(n + "\u2026") > room) n = n.substring(0, n.length() - 1);
+            return n + "\u2026";
+        }
+
+        private String target() { return asking() ? "" : instance.minecraftVersion() + " \u00b7 " + instance.loaderDisplayLabel(); }
+
+        private boolean compact() {
+            Container bar = getParent() == null ? null : getParent().getParent();
+            return bar != null && bar.getWidth() > 0 && bar.getWidth() < 760;
+        }
+
+        @Override public Dimension getPreferredSize() {
+            int w = 15 + getFontMetrics(Deck.sans(400, 13)).stringWidth("Into ") + getFontMetrics(Deck.sans(500, 13)).stringWidth(name());
+            if (!compact()) w += 8 + getFontMetrics(Deck.mono(400, 10.5f, 0)).stringWidth(target());
+            return new Dimension(w + 15, 38);
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Deck.aa(graphics);
+            int h = getHeight();
+            Deck.pill(g, 0, 0, getWidth(), h, -1, Deck.Look.NORMAL, 0, true);
+            float x = 15;
+            Font into = Deck.sans(400, 13), bold = Deck.sans(500, 13), mono = Deck.mono(400, 10.5f, 0);
+            Deck.centredText(g, "Into ", into, Deck.text2(), x, 0, h);
+            x += g.getFontMetrics(into).stringWidth("Into ");
+            Deck.centredText(g, name(), bold, Color.WHITE, x, 0, h);
+            x += g.getFontMetrics(bold).stringWidth(name()) + 8;
+            if (!compact()) Deck.centredText(g, target(), mono, Deck.muted(), x, 0, h);
             g.dispose();
         }
     }
@@ -1062,30 +1172,33 @@ final class ExplorePanel extends JPanel {
         }
 
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
+            Graphics2D g = Deck.aa(graphics);
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            float r = size * 14f / 52f;
-            var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, size, size, r * 2, r * 2);
-            g.setColor(Glass.c(0x261A0B3D));
-            g.fill(shape);
-            Icon icon = ContentIcons.remote(url, this);
+            float r = size * 10f / 40f;
+            var shape = Deck.round(0, 0, size, size, r);
+            Icon icon = url == null || url.isBlank() ? null : ContentIcons.remote(url, this);
             if (icon != null) {
+                g.setColor(Deck.c(0xFF14121F));
+                g.fill(shape);
                 Graphics2D p = (Graphics2D) g.create();
                 p.clip(shape);
                 double scale = (double) size / Math.max(1, icon.getIconWidth());
                 p.scale(scale, scale);
                 icon.paintIcon(this, p, 0, 0);
                 p.dispose();
+            } else {
+                Deck.tile(g, 0, 0, size, r, 0, 0);
+                DeckIcons.paint(g, "box", size * .28f, size * .28f, size * .44f, Color.WHITE, 1.8f);
             }
-            g.setColor(Glass.c(0x4DFFFFFF));
-            g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, size - 1, size - 1, r * 2 - 1, r * 2 - 1));
+            g.setColor(new Color(255, 255, 255, 40));
+            g.draw(Deck.round(.5f, .5f, size - 1, size - 1, r - .5f));
             g.dispose();
         }
     }
 
     /**
-     * Install and page buttons. INSTALL: the primary gradient while it can be pressed, a faded glass button once the
-     * project is installed (or while busy). PAGE: the design's dark .fl chip; PAGE_CURRENT: the primary face.
+     * Install and page buttons (also used by the Content tab's update column). INSTALL: the primary pill while it can be
+     * pressed, a dim pill once installed (or while busy). PAGE: a dark pill; PAGE_CURRENT: the lit active pill.
      */
     static final class Pill extends JButton {
         static final int INSTALL = 0, PAGE = 1, PAGE_CURRENT = 2;
@@ -1106,7 +1219,7 @@ final class ExplorePanel extends JPanel {
             setBorderPainted(false);
             setFocusPainted(false);
             setRolloverEnabled(true);
-            setFont(Glass.body(true, kind == INSTALL ? 13 : 12));
+            setFont(Deck.sans(500, kind == INSTALL ? 12.5f : 12));
             setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             getModel().addChangeListener(event -> { if (isShowing()) fade.start(); });
@@ -1114,37 +1227,64 @@ final class ExplorePanel extends JPanel {
         }
 
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
+            Graphics2D g = Deck.aa(graphics);
             int w = getWidth(), h = getHeight();
-            float r = kind == INSTALL ? Math.min(14, h / 2f) : 12;
             if (getModel().isPressed()) {
                 g.translate(w * .015, h * .015);
                 g.scale(.97, .97);
             }
-            Color text = Glass.c(Glass.INK);
-            if (kind == PAGE_CURRENT || (kind == INSTALL && isEnabled())) {
-                Glass.primary(g, 0, 0, w, h, r, hover, true);
-            } else if (kind == INSTALL) {
-                Composite old = g.getComposite();
-                g.setComposite(AlphaComposite.SrcOver.derive(.6f));
-                Glass.glass(g, 0, 0, w, h, r, false, false);
-                g.setComposite(old);
-                text = Glass.c(getText().startsWith("✓") ? Glass.TEXT : Glass.SUB);
-            } else {
-                var shape = new java.awt.geom.RoundRectangle2D.Float(0, 0, w, h, r * 2, r * 2);
-                g.setColor(Glass.c(0x991A0B3D));
-                g.fill(shape);
-                g.setColor(Glass.c(0x33FFFFFF));
-                g.draw(new java.awt.geom.RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
-                Glass.hover(g, 0, 0, w, h, r, hover);
-                if (!isEnabled()) text = Glass.c(Glass.MUTED);
+            Color text = Color.WHITE;
+            if (kind == INSTALL && isEnabled()) Deck.pill(g, 0, 0, w, h, -1, Deck.Look.PRIMARY, hover, true);
+            else if (kind == PAGE_CURRENT) Deck.pill(g, 0, 0, w, h, -1, Deck.Look.ACTIVE, hover, true);
+            else {
+                Deck.pill(g, 0, 0, w, h, -1, Deck.Look.NORMAL, hover, true);
+                text = kind == INSTALL ? (getText().startsWith("\u2713") ? Deck.text2() : Deck.muted())
+                        : isEnabled() ? Deck.text2() : Deck.muted();
             }
             if (isFocusOwner()) {
-                g.setColor(Glass.c(0xCCC4B5FD));
-                g.draw(new java.awt.geom.RoundRectangle2D.Float(1.5f, 1.5f, w - 3, h - 3, r * 2 - 3, r * 2 - 3));
+                g.setColor(Deck.c(0xB3C4B5FD));
+                g.draw(Deck.round(1.5f, 1.5f, w - 3, h - 3, h / 2f - 1.5f));
             }
             centred(g, getText(), getFont(), text, w, h);
             g.dispose();
+        }
+    }
+
+    /** The search input: deck pill field with a magnifier and a "Search mods on Modrinth" style hint while empty. */
+    private final class SearchField extends JTextField {
+        SearchField() {
+            setOpaque(false);
+            setForeground(Color.WHITE);
+            setCaretColor(Color.WHITE);
+            setSelectionColor(Deck.c(0xFF6D28D9));
+            setSelectedTextColor(Color.WHITE);
+            setBorder(BorderFactory.createEmptyBorder(0, 40, 0, 15));
+            addFocusListener(new java.awt.event.FocusAdapter() {
+                @Override public void focusGained(java.awt.event.FocusEvent event) { repaint(); }
+                @Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
+            });
+        }
+
+        @Override public Font getFont() { return Deck.sans(400, 13.5f); }
+        @Override public Dimension getPreferredSize() { return new Dimension(180, 38); }
+        @Override public Dimension getMinimumSize() { return new Dimension(80, 38); }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = Deck.aa(graphics);
+            int w = getWidth(), h = getHeight();
+            float r = h / 2f;
+            g.setColor(Deck.c(Deck.INPUT));
+            g.fill(Deck.round(0, 0, w, h, r));
+            g.setColor(isFocusOwner() ? Deck.c(0xCCC4B5FD) : Deck.line2());
+            g.draw(Deck.round(.5f, .5f, w - 1, h - 1, r - .5f));
+            DeckIcons.paint(g, "search", 16, (h - 14) / 2f, 14, Deck.c(0xFFB3A6DD), 1.6f);
+            if (getText().isEmpty()) {
+                FontMetrics metrics = g.getFontMetrics(getFont());
+                String hint = fit("Search " + category.label.toLowerCase(Locale.ROOT) + " on Modrinth", metrics, w - 56);
+                Deck.centredText(g, hint, getFont(), Deck.c(0xFFB3A6DD), 40, 0, h);
+            }
+            g.dispose();
+            super.paintComponent(graphics);
         }
     }
 
@@ -1160,7 +1300,7 @@ final class ExplorePanel extends JPanel {
     static String fit(String text, FontMetrics metrics, int width) {
         if (text == null) return "";
         if (metrics.stringWidth(text) <= width) return text;
-        String dots = "…";
+        String dots = "\u2026";
         int end = text.length();
         while (end > 0 && metrics.stringWidth(text.substring(0, end) + dots) > width) end--;
         return end == 0 ? "" : text.substring(0, end).stripTrailing() + dots;

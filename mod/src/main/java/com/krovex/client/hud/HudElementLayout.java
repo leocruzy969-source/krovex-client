@@ -113,7 +113,7 @@ public final class HudElementLayout {
             case "combo-counter" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 60f / 720; }      // just under the crosshair
             case "totem-pops" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 148f / 720; }
             case "reach-display" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 104f / 720; }
-            case "direction-hud" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 64f / 720; }   // under the music pill
+            case "direction-hud" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 128f / 720; }   // below the music pill and the Player Ping Display
             case "server-info" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 190f / 720; }
             case "session-timer" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.16f; }
             case "player-ping" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 210f / 720; }
@@ -167,6 +167,8 @@ public final class HudElementLayout {
         // 0.1.153: these defaults sat on top of the keystrokes panel / Armor Status; a layout still at the old default moves
         if (layout.offsetXFraction == 14f / 1280 && ((elementId.equals("item-counter") && layout.anchor == Anchor.BOTTOM_RIGHT && layout.offsetYFraction == 132f / 720)
                 || (elementId.equals("saturation") && layout.anchor == Anchor.BOTTOM_LEFT && layout.offsetYFraction == 186f / 720))) oldDefault = true;
+        // 0.1.214: the compass default sat on the Player Ping Display
+        if (elementId.equals("direction-hud") && layout.anchor == Anchor.TOP_CENTER && layout.offsetXFraction == 0 && layout.offsetYFraction == 64f / 720) oldDefault = true;
         if (oldDefault) {
             var defaults = new HudElementLayout(elementId);
             layout.anchor = defaults.anchor;

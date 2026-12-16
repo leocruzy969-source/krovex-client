@@ -135,7 +135,7 @@ final class ProfilePage implements Page {
             Kx.glass(tx, gy, tw, th, 22);
             Ui.label(tiles[i][0], tx + 16, gy + 14);
             Kx.icon(tiles[i][3], tx + tw - 16 - 16, gy + 12, 16, 0xFFC9BCF2);
-            Kx.head(Kx.fit(tiles[i][1], tw - 32, 26, 700), tx + 16, gy + 36, 26, 700, 0xFFFFFFFF);
+            Kx.head(Kx.fit(tiles[i][1], tw - 32, 26, 700), tx + 16, gy + 42, 26, 700, 0xFFFFFFFF);
             Kx.text(Kx.fit(tiles[i][2], tw - 32, Kx.sz(12), 500), tx + 16, gy + th - 14 - 14, Kx.sz(12), 500, Kx.SUB);
             Kx.endEnter();
         }
@@ -148,13 +148,13 @@ final class ProfilePage implements Page {
                 {"KILLS", Integer.toString(sk), tk + " in total"},
                 {"DEATHS", Integer.toString(sd), td + " in total"},
                 {"K/D", kd(sk, sd), "all time: " + kd(tk, td)}};
-        float ch = 84;
+        float ch = 88;
         for (int i = 0; i < 4; i++) {
             float tx = x + i * (tw + 12);
             Kx.enter(t - .07f * (i + 1) - .1f, .5f, 12, .97f, tx + tw / 2, gy + ch / 2);
             Kx.glass(tx, gy, tw, ch, 22);
             Ui.label(combat[i][0], tx + 16, gy + 12);
-            Kx.head(Kx.fit(combat[i][1], tw - 32, 22, 700), tx + 16, gy + 30, 22, 700, 0xFFFFFFFF);
+            Kx.head(Kx.fit(combat[i][1], tw - 32, 22, 700), tx + 16, gy + 35, 22, 700, 0xFFFFFFFF);
             Kx.text(Kx.fit(combat[i][2], tw - 32, Kx.sz(12), 500), tx + 16, gy + ch - 12 - 14, Kx.sz(12), 500, Kx.SUB);
             Kx.endEnter();
         }
@@ -167,11 +167,11 @@ final class ProfilePage implements Page {
         double week = 0;
         double[] bars = new double[7];
         for (int i = 0; i < 7; i++) { LocalDate dd = today.minusDays(6 - i); bars[i] = days.get(dd.toString()) instanceof Number n ? n.doubleValue() : 0; week += bars[i]; }
-        Kx.head(dur(week), x + 16, gy + 34, 26, 700, 0xFFFFFFFF);
-        Kx.text(dur(week / 7) + " a day on average", x + 16 + Kx.textW(dur(week), 26, 700, Kx.Font.HEAD) + 10, gy + 44, Kx.sz(12), 500, Kx.SUB);
+        Kx.head(dur(week), x + 16, gy + 42, 26, 700, 0xFFFFFFFF);   // below the label (26 px head rises above its y)
+        Kx.text(dur(week / 7) + " a day on average", x + 16 + Kx.textW(dur(week), 26, 700, Kx.Font.HEAD) + 10, gy + 52, Kx.sz(12), 500, Kx.SUB);
         double maxBar = 1;
         for (double b : bars) maxBar = Math.max(maxBar, b);
-        float barArea = hh - 34 - 36 - 14 - 18, bw = (hw - 32 - 6 * 10) / 7, by = gy + hh - 14 - 18;
+        float barArea = hh - 42 - 36 - 14 - 18, bw = (hw - 32 - 6 * 10) / 7, by = gy + hh - 14 - 18;
         for (int i = 0; i < 7; i++) {
             LocalDate dd = today.minusDays(6 - i);
             float bh = Math.max(4, (float) (bars[i] / maxBar) * barArea);

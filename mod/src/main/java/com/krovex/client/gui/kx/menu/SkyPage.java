@@ -8,6 +8,7 @@ import net.minecraft.client.MinecraftClient;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -17,11 +18,60 @@ import java.util.Set;
  * motion) sit on the right of the filter row. Tiles are pictures of the sky: never recoloured by the theme.
  */
 final class SkyPage implements Page {
-    private static final Set<String> NIGHT = Set.of("Starfield", "Nebula", "Galaxy", "Firefly Night", "Meteor Shower", "Black Hole",
-            "Lantern Festival", "Cosmic Rift", "Aurora Ribbons");
-    private static final Set<String> STORM = Set.of("Thunderclouds", "Rolling Thunderclouds", "Rainfall", "Tempest", "Overcast", "Squall");
-    private static final Set<String> VIVID = Set.of("Synthwave", "Inferno", "Digital Rain", "Vortex", "Prism");
+    // Filter tags by kind, so a preset keeps its category whatever its display name is. Kinds not listed are "Calm".
+    private static final Set<SkyPreset.Kind> NIGHT_KINDS = EnumSet.of(
+        SkyPreset.Kind.STARFIELD,
+        SkyPreset.Kind.NEBULA,
+        SkyPreset.Kind.GALAXY,
+        SkyPreset.Kind.FIREFLIES,
+        SkyPreset.Kind.METEORS,
+        SkyPreset.Kind.BLACK_HOLE,
+        SkyPreset.Kind.LANTERNS,
+        SkyPreset.Kind.COSMIC_RIFT,
+        SkyPreset.Kind.AURORA_RIBBONS,
+        SkyPreset.Kind.MOONLIT_NIGHT,
+        SkyPreset.Kind.BLOOD_MOON,
+        SkyPreset.Kind.COMET,
+        SkyPreset.Kind.POLAR_NIGHT
+    );
+    private static final Set<SkyPreset.Kind> STORM_KINDS = EnumSet.of(
+        SkyPreset.Kind.THUNDERCLOUDS, SkyPreset.Kind.RAINFALL, SkyPreset.Kind.TEMPEST, SkyPreset.Kind.OVERCAST, SkyPreset.Kind.SQUALL, SkyPreset.Kind.EMBER_STORM
+    );
+    private static final Set<SkyPreset.Kind> VIVID_KINDS = EnumSet.of(
+        SkyPreset.Kind.SYNTHWAVE, SkyPreset.Kind.INFERNO, SkyPreset.Kind.MATRIX, SkyPreset.Kind.VORTEX, SkyPreset.Kind.PRISM, SkyPreset.Kind.COTTON_CANDY
+    );
+    // Name-based fallback, used only when a preset has no kind. Mirrors the kind sets above for the built-in names.
+    private static final Set<String> NIGHT = Set.of(
+        "Starfield",
+        "Nebula",
+        "Galaxy",
+        "Firefly Night",
+        "Meteor Shower",
+        "Black Hole",
+        "Lantern Festival",
+        "Cosmic Rift",
+        "Aurora Ribbons",
+        "Moonlit Night",
+        "Blood Moon",
+        "Comet",
+        "Polar Night"
+    );
+    private static final Set<String> STORM = Set.of("Rolling Thunderclouds", "Rainfall", "Tempest", "Overcast", "Squall", "Ember Storm");
+    private static final Set<String> VIVID = Set.of("Synthwave", "Inferno", "Digital Rain", "Vortex", "Prism", "Cotton Candy");
     private String filter = "All";
+
+    static String tag(SkyPreset preset) {
+        SkyPreset.Kind kind = preset.kind();
+        if (kind == null) {
+            return tag(preset.name());
+        } else if (NIGHT_KINDS.contains(kind)) {
+            return "Night";
+        } else if (STORM_KINDS.contains(kind)) {
+            return "Storm";
+        } else {
+            return VIVID_KINDS.contains(kind) ? "Vivid" : "Calm";
+        }
+    }
 
     static String tag(String name) {
         if (NIGHT.contains(name)) return "Night";
@@ -49,7 +99,7 @@ final class SkyPage implements Page {
             boolean keep = switch (filter) {
                 case "All" -> true;
                 case "Favourites" -> p.favouriteSkies.contains(s.id());
-                default -> !s.isImageSky() && tag(s.name()).equals(filter);
+                default -> !s.isImageSky() && tag(s).equals(filter);
             };
             if (keep) shown.add(s);
         }

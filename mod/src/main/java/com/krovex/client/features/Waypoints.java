@@ -157,7 +157,7 @@ public final class Waypoints {
     /** The colour a point is drawn in (0xRRGGBB). */
     public static int colourOf(Point p) {
         if (p.colour() != 0) return p.colour();
-        return p.death() ? 0xFF5A5A : Features.accentBright() & 0xFFFFFF;
+        return p.death() ? 0xFF5A5A : ModuleColour.accent(ID, Features.accentBright()) & 0xFFFFFF;
     }
 
     public static void deleteNearest() {

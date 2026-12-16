@@ -7,6 +7,11 @@ import com.krovex.launcher.modpack.ModpackPreview;
 import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.MockupChrome;
+import com.krovex.launcher.ui.deck.Deck;
+import com.krovex.launcher.ui.deck.DeckButton;
+import com.krovex.launcher.ui.deck.DeckCard;
+import com.krovex.launcher.ui.deck.DeckChip;
+import com.krovex.launcher.ui.deck.DeckIcons;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 import java.nio.file.Path;
@@ -15,7 +20,7 @@ import javax.swing.*;
 
 final class ImportModpackPanel extends JPanel {
     private final ModpackImportService service = new ModpackImportService();
-    private final JTextArea status = CreateInstanceDialog.wrapText("Reading modpack…", 13, true, Glass.c(Glass.SUB));
+    private final JTextArea status = CreateInstanceDialog.wrapText("Reading modpack\u2026", 13, false, Deck.text2());
     private final JButton confirm;
     private final JButton cancel;
     private ModpackPreview preview;
@@ -35,10 +40,10 @@ final class ImportModpackPanel extends JPanel {
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         add(scroll);
-        confirm = LauncherStyle.button("Import modpack", true, () -> {
+        confirm = new DeckButton("Import modpack", Deck.Look.PRIMARY, () -> {
             confirmEnabled(false);
             busy.accept(true);
-            status.setText("Importing…");
+            status.setText("Importing\u2026");
             new SwingWorker<Installation, Integer>() {
                 protected Installation doInBackground() throws Exception {
                     Installation made = service.importAsNewInstance(archive, preview, store,
@@ -64,19 +69,16 @@ final class ImportModpackPanel extends JPanel {
                 }
             }.execute();
         });
-        confirm.setIcon(MockupChrome.icon("download", 18));
-        confirm.setIconTextGap(10);
-        confirm.setBorder(BorderFactory.createEmptyBorder(13, 22, 13, 22));
+        ((DeckButton) confirm).icon("download").height(40);
         confirm.setEnabled(false);
-        cancel = LauncherStyle.button("Cancel", false, back);
-        cancel.setBorder(BorderFactory.createEmptyBorder(13, 20, 13, 20));
+        cancel = new DeckButton("Cancel", Deck.Look.NORMAL, back).height(40);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         buttons.setOpaque(false);
         buttons.add(cancel);
         buttons.add(confirm);
         JPanel footer = new JPanel(new BorderLayout(16, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
-                graphics.setColor(Glass.c(0x26FFFFFF));
+                graphics.setColor(Deck.line());
                 graphics.fillRect(0, 0, getWidth(), 1);
             }
         };
@@ -118,38 +120,37 @@ final class ImportModpackPanel extends JPanel {
 
     /** Shown while the archive is being read. */
     private static JPanel loadingCard() {
-        JPanel card = LauncherStyle.card(new BorderLayout(14, 0), 18);
+        JPanel card = new DeckCard(new BorderLayout(14, 0)).pad(18);
         card.setAlignmentX(LEFT_ALIGNMENT);
-        JLabel icon = new JLabel(MockupChrome.icon("box", 26));
-        card.add(icon, BorderLayout.WEST);
-        card.add(text("Reading the modpack…", 15, true));
+        card.add(iconTile("box"), BorderLayout.WEST);
+        card.add(text("Reading the modpack\u2026", 15, true));
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
         return card;
     }
 
     /** Shown when the archive could not be read (the reason is in the status line below). */
     private static JPanel errorCard() {
-        JPanel card = LauncherStyle.panel(new BorderLayout(0, 4), 18, 20);
+        JPanel card = new DeckCard(new BorderLayout(0, 4)).pad(18);
         card.setAlignmentX(LEFT_ALIGNMENT);
         JLabel title = text("This modpack could not be read", 15, true);
-        title.setForeground(Glass.c(Glass.DANGER));
+        title.setForeground(Deck.danger());
         card.add(title, BorderLayout.NORTH);
         card.add(CreateInstanceDialog.wrapText("Check that it is a .mrpack or .krovexpack file, then go back and try again.",
-                13, false, Glass.c(Glass.SUB)));
+                13, false, Deck.text2()));
         return card;
     }
 
     private void render(JPanel details, Path archive) {
-        JPanel hero = LauncherStyle.card(new BorderLayout(18, 0), 16);
+        JPanel hero = new DeckCard(new BorderLayout(18, 0)).pad(16);
         JLabel icon = new JLabel(ContentIcons.local(archive, hero)) {
             @Override public Icon getIcon() { return ContentIcons.local(archive, this); }
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
                 int w = getWidth(), h = getHeight();
-                g.setColor(Glass.c(0xB81A0B3D));
-                g.fill(new RoundRectangle2D.Float(0, 0, w, h, 32, 32));
-                g.setColor(Glass.c(0x40FFFFFF));
-                g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 31, 31));
+                g.setColor(Deck.c(Deck.CHIP));
+                g.fill(Deck.round(0, 0, w, h, 16));
+                g.setColor(Deck.line2());
+                g.draw(Deck.round(.5f, .5f, w - 1, h - 1, 15.5f));
                 g.dispose();
                 super.paintComponent(graphics);
             }
@@ -165,18 +166,20 @@ final class ImportModpackPanel extends JPanel {
         metadata.setOpaque(false);
         metadata.setLayout(new BoxLayout(metadata, BoxLayout.Y_AXIS));
         JLabel name = text(preview.suggestedInstanceName(), 22, false);
-        name.setFont(Glass.head(false, 22));
+        name.setFont(Deck.sans(500, 22, -.02f));
+        name.setForeground(java.awt.Color.WHITE);
         name.setToolTipText(preview.suggestedInstanceName());
         boolean modrinth = archive.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".mrpack");
-        JLabel source = text(modrinth ? "Modrinth  ·  .mrpack" : "Krovex  ·  .krovexpack", 13, false);
+        JLabel source = text(modrinth ? "Modrinth  \u00b7  .mrpack" : "Krovex  \u00b7  .krovexpack", 13, false);
+        source.setFont(Deck.mono(400, 11.5f, 0));
         String loader = preview.loaderName();
         if (loader != null && !loader.isBlank()) {
             loader = loader.substring(0, 1) + loader.substring(1).toLowerCase(java.util.Locale.ROOT);
         }
         JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         chips.setOpaque(false);
-        chips.add(LauncherStyle.chip("Minecraft " + java.util.Objects.toString(preview.minecraftVersion(), "version unknown")));
-        chips.add(LauncherStyle.chip(java.util.Objects.toString(loader, "Loader unknown")));
+        chips.add(new DeckChip("Minecraft " + java.util.Objects.toString(preview.minecraftVersion(), "version unknown")));
+        chips.add(new DeckChip(java.util.Objects.toString(loader, "Loader unknown")));
         for (JComponent part : new JComponent[] {name, source, chips}) part.setAlignmentX(LEFT_ALIGNMENT);
         metadata.add(name);
         metadata.add(Box.createVerticalStrut(4));
@@ -191,9 +194,12 @@ final class ImportModpackPanel extends JPanel {
         centred.add(metadata, fill);
         hero.add(centred);
         append(details, hero, 18);
-        append(details, text("Contents", 16, true), 10);
+        JLabel contents = text("CONTENTS", 11, false);
+        contents.setFont(Deck.eyebrow());
+        contents.setForeground(Deck.muted());
+        append(details, contents, 10);
         for (String summary : preview.contentsSummary()) {
-            JPanel row = LauncherStyle.card(new BorderLayout(14, 0), 14);
+            JPanel row = new DeckCard(new BorderLayout(14, 0)).pad(14);
             var count = java.util.regex.Pattern.compile("^(\\d+)\\s+(.*)$").matcher(summary);
             if (count.matches()) {
                 String description = count.group(2);
@@ -209,7 +215,8 @@ final class ImportModpackPanel extends JPanel {
                 row.add(iconTile(download ? "download" : "box"), BorderLayout.WEST);
                 row.add(labels);
                 JLabel number = text(java.text.NumberFormat.getIntegerInstance().format(Long.parseLong(count.group(1))), 20, false);
-                number.setFont(Glass.head(false, 20));
+                number.setFont(Deck.mono(500, 16, 0));
+                number.setForeground(java.awt.Color.WHITE);
                 row.add(number, BorderLayout.EAST);
             } else {
                 JLabel line = text(summary, 14, true);
@@ -223,18 +230,18 @@ final class ImportModpackPanel extends JPanel {
                 @Override protected void paintComponent(Graphics graphics) {
                     Graphics2D g = Glass.aa(graphics);
                     int w = getWidth(), h = getHeight();
-                    g.setColor(Glass.c(0x8C0A031C));
-                    g.fill(new RoundRectangle2D.Float(0, 0, w, h, 28, 28));
-                    g.setColor(Glass.c(0x33FFFFFF));
-                    g.draw(new RoundRectangle2D.Float(.5f, .5f, w - 1, h - 1, 27, 27));
-                    g.setColor(Glass.c(Glass.DANGER));
+                    g.setColor(Deck.c(0x6B090812));
+                    g.fill(Deck.round(0, 0, w, h, 12));
+                    g.setColor(Deck.line2());
+                    g.draw(Deck.round(.5f, .5f, w - 1, h - 1, 11.5f));
+                    g.setColor(Deck.warn());
                     g.fill(new RoundRectangle2D.Float(10, 12, 3, Math.max(4, h - 24), 3, 3));
                     g.dispose();
                 }
             };
             box.setOpaque(false);
             box.setBorder(BorderFactory.createEmptyBorder(11, 24, 11, 14));
-            box.add(CreateInstanceDialog.wrapText(warning, 13, false, Glass.c(Glass.TEXT)));
+            box.add(CreateInstanceDialog.wrapText(warning, 13, false, Deck.text()));
             box.setAlignmentX(LEFT_ALIGNMENT);
             details.add(box);
             details.add(Box.createVerticalStrut(6));
@@ -244,19 +251,15 @@ final class ImportModpackPanel extends JPanel {
     }
 
     private static JComponent iconTile(String type) {
-        JLabel tile = new JLabel(MockupChrome.icon(type, 22)) {
+        JComponent tile = new JComponent() {
             @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                g.setColor(Glass.c(0xB31A0B3D));
-                g.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 24, 24));
-                g.setColor(Glass.c(0x40FFFFFF));
-                g.draw(new RoundRectangle2D.Float(.5f, .5f, getWidth() - 1, getHeight() - 1, 23, 23));
+                Graphics2D g = Deck.aa(graphics);
+                Deck.tile(g, 0, 0, 38, 10, 0, 0);
+                DeckIcons.paint(g, type, 10, 10, 18, java.awt.Color.WHITE, 1.8f);
                 g.dispose();
-                super.paintComponent(graphics);
             }
         };
-        tile.setHorizontalAlignment(SwingConstants.CENTER);
-        tile.setPreferredSize(new Dimension(42, 42));
+        tile.setPreferredSize(new Dimension(38, 38));
         JPanel holder = new JPanel(new GridBagLayout());
         holder.setOpaque(false);
         holder.add(tile);
@@ -273,13 +276,13 @@ final class ImportModpackPanel extends JPanel {
     private static JLabel text(String value, int size, boolean bold) {
         JLabel label = new JLabel(value);
         label.putClientProperty("html.disable", true);
-        label.setFont(Glass.body(bold, size));
-        label.setForeground(bold ? LauncherStyle.INK : Glass.c(Glass.SUB));
+        label.setFont(Deck.sans(bold ? 500 : 400, size));
+        label.setForeground(bold ? java.awt.Color.WHITE : Deck.text2());
         return label;
     }
 
     private static String message(String prefix, Exception error) {
         Throwable cause = error.getCause() == null ? error : error.getCause();
-        return prefix + " — " + cause.getMessage();
+        return prefix + " \u2014 " + cause.getMessage();
     }
 }

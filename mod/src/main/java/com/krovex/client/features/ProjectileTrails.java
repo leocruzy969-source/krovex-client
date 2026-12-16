@@ -21,7 +21,9 @@ public final class ProjectileTrails {
     private ProjectileTrails() {}
 
     public static final String ID = "projectile-trails";
-    public static final String[] NAMES = {"Theme colour", "Flame", "Sparkle", "Soul fire", "Snow", "Hearts", "Notes"};
+    /** Saved as an index: never reorder. 7 = "Custom colour" (dust in the module's ModuleColour custom colour). */
+    public static final String[] NAMES = {"Theme colour", "Flame", "Sparkle", "Soul fire", "Snow", "Hearts", "Notes", "Custom colour"};
+    public static final int CUSTOM_STYLE = 7;
     private static Map<Integer, Vec3d> last = new HashMap<>();
 
     public static void tick(MinecraftClient mc) {
@@ -69,6 +71,7 @@ public final class ProjectileTrails {
             case 4 -> ParticleTypes.SNOWFLAKE;
             case 5 -> ParticleTypes.HEART;
             case 6 -> ParticleTypes.NOTE;
+            case CUSTOM_STYLE -> new DustParticleEffect(ModuleColour.custom(ID), 1f);
             default -> new DustParticleEffect(Features.accentBright() & 0xFFFFFF, 1f);
         };
     }

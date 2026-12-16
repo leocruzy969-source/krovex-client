@@ -170,6 +170,8 @@ public final class Glass {
         Graphics2D g = (Graphics2D) g0.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        // even letter spacing (whole-pixel rounding of every advance made some letters touch and others drift apart)
+        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
         return g;
     }
@@ -222,6 +224,32 @@ public final class Glass {
         d.drawImage(image, 0, 0, null);
         d.dispose();
         return true;
+    }
+
+    /** Paints one piece at (0, 0) in user units (see {@link #piece}). */
+    public interface Piece { void paint(Graphics2D g); }
+
+    /**
+     * Public door to the picture cache for other packages (the deck toolkit): draws a w x h piece at (x, y), with
+     * {@code pad} extra room around it for glows, from a picture kept per size and theme. {@code key} must name
+     * everything that changes the look (colours, radius, state). When a picture cannot stand in, the piece is painted
+     * directly, so the call always draws.
+     */
+    public static void piece(Graphics2D g, String key, float x, float y, float w, float h, float pad, Piece piece) {
+        if (cached(g, key, x, y, w, h, pad, false, (p, image) -> piece.paint(p))) return;
+        Graphics2D d = (Graphics2D) g.create();
+        d.translate(x, y);
+        piece.paint(d);
+        d.dispose();
+    }
+
+    /** Same as {@link #piece} for a piece that fills its whole box (no transparency): a little faster to copy. */
+    public static void opaquePiece(Graphics2D g, String key, float x, float y, float w, float h, Piece piece) {
+        if (cached(g, key, x, y, w, h, 0, true, (p, image) -> { piece.paint(p); dither(image); })) return;
+        Graphics2D d = (Graphics2D) g.create();
+        d.translate(x, y);
+        piece.paint(d);
+        d.dispose();
     }
 
     /**

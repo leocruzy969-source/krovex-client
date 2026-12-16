@@ -407,16 +407,148 @@ public final class Kx {
 
     private static float lastHue = -999;
     private static float[] hueMatrix = identity();
+    private static volatile float[] rotateCache = {1, 0, 0, 0, 1, 0, 0, 0, 1, Float.NaN};
+
+    // ---- Menu theme table -------------------------------------------------------------------
+    // The single source of truth for every menu theme (KxPrefs.theme). Kx.hue/black, DeckTheme,
+    // Features.themeAccent, KxPrefs.validTheme and the Theme page all read it. Index order is the
+    // card order on the Theme page; themeIndex() maps a saved name to its row in O(1).
+    //
+    // Hue themes are the purple base design rotated by a fixed angle through rotate()/col(), so
+    // inlined purple literals in untouched classes still recolour. Hues are multiples of 3 because
+    // hue() rounds to 3 degrees. Resulting accents (#7C3AED / #A78BFA ->):
+    //   Ocean 291 #0072B0/#43AEC9, Emerald 246 #00863B/#3BB87E, Mint 267 #008074/#37B5A2,
+    //   Sunset 123 #BF4100/#E38A58, Gold 144 #8F5300/#C79442, Crimson 90 #ED2C2E/#FA7E8B,
+    //   Rose 57 #EA2487/#F27AC2, Midnight 318 #0C5DE0/#62A1EA, Obsidian Red 96 #E82F1E/#F87F81.
+    private static final String[] THEME_NAMES = {
+        KxPrefs.PURPLE, KxPrefs.OCEAN, KxPrefs.EMERALD, KxPrefs.MINT, KxPrefs.SUNSET, KxPrefs.GOLD, KxPrefs.CRIMSON,
+        KxPrefs.ROSE, KxPrefs.MIDNIGHT, KxPrefs.OBSIDIAN_RED, KxPrefs.BLACK, KxPrefs.MONO, KxPrefs.CUSTOM
+    };
+    /** Fixed accent rotation per theme; Custom uses KxPrefs.hue instead (see themeHue). */
+    private static final int[] THEME_HUES = {0, 291, 246, 267, 123, 144, 90, 57, 318, 96, 0, 0, 0};
+    /** Black glass surfaces (DeckTheme.setBlack, Kx.blacken) instead of the purple-tinted glass. */
+    private static final boolean[] THEME_BLACK = {false, false, false, false, false, false, false, false, true, true, true, false, false};
+    private static final String[] THEME_DESCRIPTIONS = {
+        "Default",
+        "Cool cyan glass",
+        "Deep green glass",
+        "Fresh teal glass",
+        "Warm orange glass",
+        "Rich amber glass",
+        "Bold red glass",
+        "Soft pink glass",
+        "Black glass with blue accents",
+        "Black glass with red accents",
+        "Black glass with purple accents",
+        "Greyscale look",
+        "Pick an accent colour to make it yours"
+    };
+    // Card preview gradients in base-purple space; rotated by the theme hue in themePreview().
+    private static final int[] PREVIEW_GLASS = {-3885571, -8635667, -12906609};
+    private static final int[] PREVIEW_BLACK = {-5796870, -15264481, -16448249};
+    private static final int[] PREVIEW_MONO = {-1710101, -9735552, -15656921};
+
+    /** Number of menu themes in the table. */
+    public static int themeCount() {
+        return THEME_NAMES.length;
+    }
+
+    /** Saved name (KxPrefs.theme value) of table row i, in Theme page card order. */
+    public static String themeName(int i) {
+        return THEME_NAMES[i];
+    }
+
+    /** Short card description of table row i. */
+    public static String themeDescription(int i) {
+        return THEME_DESCRIPTIONS[i];
+    }
+
+    /** Row of a saved theme name in the table, or -1 if it is not a known theme. */
+    public static int themeIndex(String theme) {
+        if (theme == null) {
+            return -1;
+        }
+
+        return switch (theme) {
+            case KxPrefs.PURPLE -> 0;
+            case KxPrefs.OCEAN -> 1;
+            case KxPrefs.EMERALD -> 2;
+            case KxPrefs.MINT -> 3;
+            case KxPrefs.SUNSET -> 4;
+            case KxPrefs.GOLD -> 5;
+            case KxPrefs.CRIMSON -> 6;
+            case KxPrefs.ROSE -> 7;
+            case KxPrefs.MIDNIGHT -> 8;
+            case KxPrefs.OBSIDIAN_RED -> 9;
+            case KxPrefs.BLACK -> 10;
+            case KxPrefs.MONO -> 11;
+            case KxPrefs.CUSTOM -> 12;
+            default -> -1;
+        };
+    }
+
+    /** Fixed accent hue of a theme (0 for Purple Glass, Black, Monochrome, Custom and unknown names). */
+    public static int themeBaseHue(String theme) {
+        int i = themeIndex(theme);
+        return i < 0 ? 0 : THEME_HUES[i];
+    }
+
+    /** Accent hue a theme applies: the user's hue for Custom, otherwise the theme's fixed hue. */
+    public static int themeHue(String theme, int customHue) {
+        return KxPrefs.CUSTOM.equals(theme) ? customHue : themeBaseHue(theme);
+    }
+
+    /** True for themes drawn on black glass surfaces (Black, Midnight, Obsidian Red). */
+    public static boolean themeBlack(String theme) {
+        int i = themeIndex(theme);
+        return i >= 0 && THEME_BLACK[i];
+    }
+
+    /** Three-stop card preview gradient (ARGB, already rotated) for a theme. Returns a new array. */
+    public static int[] themePreview(String theme, int customHue) {
+        if (KxPrefs.MONO.equals(theme)) {
+            return PREVIEW_MONO.clone();
+        }
+
+        int[] cols = (themeBlack(theme) ? PREVIEW_BLACK : PREVIEW_GLASS).clone();
+        int h = themeHue(theme, customHue);
+        for (int k = 0; k < cols.length; k++) {
+            cols[k] = rotate(cols[k], h);
+        }
+
+        return cols;
+    }
 
     /** The accent hue rotation in degrees for this frame (Custom theme, or the RGB wave). */
     public static float hue() {
         KxPrefs p = KxPrefs.get();
-        float h = p.theme.equals(KxPrefs.CUSTOM) ? p.hue : 0;
+        float h = themeHue(p.theme, p.hue);
         if (KxTheme.rainbow()) h = (float) ((now() / 1e9 % (9.0 / KxTheme.rainbowSpeed())) / (9.0 / KxTheme.rainbowSpeed()) * 360.0);
         return Math.round(h / 3f) * 3f;      // 120 steps per lap so cached shapes are reused
     }
 
     public static boolean mono() { return KxPrefs.get().theme.equals(KxPrefs.MONO); }
+
+    /** The Black theme: dark fills go to near-black, bright accent colours (and white glass) stay as they are. */
+    public static boolean black() { return themeBlack(KxPrefs.get().theme); }
+
+    /**
+     * Black theme colour step: the darker a colour is (strongest channel below ~0xA8), the more it is pulled to a
+     * near-black with only a hint of its own hue; accents (strongest channel 0xB4 and up) and whites are untouched.
+     */
+    public static int blacken(int argb) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        int mx = Math.max(r, Math.max(g, b));
+        if (mx >= 0xB4) return argb;
+        float t = mx <= 0x78 ? 1f : (0xB4 - mx) / (float) (0xB4 - 0x78);     // 1 = fully blackened
+        float y = .2126f * r + .7152f * g + .0722f * b;
+        float k = .42f;                                                     // keep 42% of the brightness
+        float nr = (y + (r - y) * .30f) * k, ng = (y + (g - y) * .30f) * k, nb = (y + (b - y) * .30f) * k + 2;
+        int or = Math.clamp(Math.round(r + (nr - r) * t), 0, 255);
+        int og = Math.clamp(Math.round(g + (ng - g) * t), 0, 255);
+        int ob = Math.clamp(Math.round(b + (nb - b) * t), 0, 255);
+        return argb & 0xFF000000 | or << 16 | og << 8 | ob;
+    }
 
     /**
      * Interface colour after the theme: hue-rotated for Custom / RGB wave (CSS hue-rotate), greyscale for Monochrome.
@@ -438,6 +570,7 @@ public final class Kx {
             int nb = Math.clamp(Math.round(m[6] * r + m[7] * g + m[8] * b), 0, 255);
             argb = argb & 0xFF000000 | nr << 16 | ng << 8 | nb;
         }
+        if (black()) argb = blacken(argb);
         return argb;      // no fade here: cached pictures must not change with the fade (applied as a draw tint instead)
     }
 
@@ -449,7 +582,7 @@ public final class Kx {
     }
 
     /** A short key describing the current theme transform (cache keys of rasters with baked theme colours). */
-    public static String themeKey() { return mono() ? "m" : Float.toString(hue()); }
+    public static String themeKey() { return mono() ? "m" : (black() ? "b" : "") + hue(); }
 
     /** Raw colour (no theme), with only the global alpha applied: for pictures of the game. */
     public static int raw(int argb) { return a(argb); }
@@ -459,7 +592,14 @@ public final class Kx {
     /** A colour hue-rotated by {@code deg} (for swatches that show a theme other than the current one). */
     public static int rotate(int argb, float deg) {
         if (deg == 0) return argb;
-        float[] m = hueRotate(deg);
+        // One-entry cache: HUD accents (Features.themeAccent) rotate by the same angle every call.
+        // Slot 9 holds the angle so a single reference read is enough to validate the matrix.
+        float[] m = rotateCache;
+        if (m[9] != deg) {
+            m = java.util.Arrays.copyOf(hueRotate(deg), 10);
+            m[9] = deg;
+            rotateCache = m;
+        }
         int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
         int nr = Math.clamp(Math.round(m[0] * r + m[1] * g + m[2] * b), 0, 255);
         int ng = Math.clamp(Math.round(m[3] * r + m[4] * g + m[5] * b), 0, 255);

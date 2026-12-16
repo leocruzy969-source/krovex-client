@@ -38,7 +38,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        if (!KxPrefs.get().reduceBlur) context.applyBlur();
+        if (!KxPrefs.get().reduceBlur && !com.krovex.client.gui.kx.screens.pause.PauseNew.spotlight()) applyBlur(context);   // Screen.applyBlur: blur mods (MidnightDust "Blur") hook this, not DrawContext.applyBlur
         KxHost.render(this, context, mouseX, mouseY, 900f, this::ui);
     }
 
@@ -46,8 +46,16 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
     private static String label(ClickableWidget w) { return w.getMessage().getString(); }
 
+    /** The new look (Settings > General "Pause menu" = New); null until first drawn. */
+    private com.krovex.client.gui.kx.screens.pause.PauseNew newLook;
+
     private void ui() {
         float t = (System.nanoTime() - openedAt) / 1e9f, W = Kx.W, H = Kx.H;
+        if (com.krovex.client.gui.kx.screens.pause.PauseNew.enabled()) {
+            if (newLook == null) newLook = new com.krovex.client.gui.kx.screens.pause.PauseNew(this);
+            newLook.ui(t);
+            return;
+        }
         if (KxPrefs.get().reduceBlur) Kx.rect(0, 0, W, H, 0, Kx.BG);
         Kx.blob(W / 2, H / 2 - 40, 420, 90, 0x59E879F9);
         Kx.rect(0, 0, W, H, 0, 0xB8080218);
@@ -98,7 +106,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         if (back != null && KxHost.btn("pause-back", label(back), x, y, w, bh, true, KxHost.active(back))) KxHost.press(back);
         y += bh + gap;
         y = pairs("pause-top-", top, x, y, cw, bh, gap);
-        if (KxHost.btn("pause-krovex", "Krovex Menu", x, y, w, bh, false, true)) KxHost.later(() -> client.setScreen(new KxMenuScreen(this)));
+        if (KxHost.btn("pause-krovex", "Krovex Menu", x, y, w, bh, false, true)) KxHost.later(() -> client.setScreen(KxMenuScreen.open(this)));
         Kx.chip(com.krovex.client.gui.kx.KxBind.menuChip(), x + w / 2 + Kx.textW("Krovex Menu", 14, 700) / 2 + 10, y + bh / 2 - 11);
         y += bh + gap;
         y = pairs("pause-rest-", rest, x, y, cw, bh, gap);
@@ -194,10 +202,22 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         Kx.endEnter();
     }
 
-    @Override public boolean mouseClicked(Click click, boolean doubled) { return KxHost.click(click); }
+    @Override public boolean mouseClicked(Click click, boolean doubled) {
+        // the new look is deck drawing: its buttons answer through DeckHits; a press on no deck part goes on to Kx
+        // (model drag, corner switch)
+        if (click.button() == 0 && newLook != null && com.krovex.client.gui.kx.screens.pause.PauseNew.enabled()
+                && !Kx.confirmOpen() && newLook.mouseClicked()) return true;
+        return KxHost.click(click);
+    }
     @Override public boolean mouseReleased(Click click) { return KxHost.release(click); }
     @Override public boolean mouseScrolled(double x, double y, double h, double v) { return KxHost.scroll(v); }
     @Override public boolean mouseDragged(Click click, double dx, double dy) { return true; }
     @Override public boolean charTyped(CharInput input) { return KxHost.chars(input); }
-    @Override public boolean keyPressed(KeyInput input) { return KxHost.key(input, this::close); }
+    @Override public boolean keyPressed(KeyInput input) {
+        return KxHost.key(input, () -> {
+            // the new look closes its More popup first
+            if (newLook != null && com.krovex.client.gui.kx.screens.pause.PauseNew.enabled() && newLook.escape()) return;
+            close();
+        });
+    }
 }

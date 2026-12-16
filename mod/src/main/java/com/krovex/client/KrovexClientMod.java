@@ -319,7 +319,7 @@ public final class KrovexClientMod implements ClientModInitializer {
             if (popupPreference.showQuickPopup()) {
                 client.setScreen(new QuickPopupScreen());
             } else {
-                client.setScreen(new com.krovex.client.gui.kx.menu.KxMenuScreen(null));
+                client.setScreen(com.krovex.client.gui.kx.menu.KxMenuScreen.open(null));
             }
         }
     }

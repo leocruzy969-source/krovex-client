@@ -17,7 +17,7 @@ public final class HitParticles {
 
     public static final String ID = "hit-particles";
     public static final String[] MODES = {"Vanilla", "Theme colour", "Own colour", "Off"};
-    public static final String[] COLOURS = {"Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Pink", "White"};
+    public static final String[] COLOURS = ModuleColour.withCustom("Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Pink", "White");
     private static final int[] RGB = {0xFF3B3B, 0xFF7A1A, 0xFFE03B, 0x3BFF6E, 0x3BE8FF, 0x3B6BFF, 0xFF4FC3, 0xFFFFFF};
 
     /** Implemented by the crit / sharpness particle (mixin): keeps the given colour for its whole life. */
@@ -60,7 +60,10 @@ public final class HitParticles {
     public static void begin(ParticleEffect effect) {
         int m = mode(effect);
         if (m == 1) tint = 0xFF000000 | Features.accentBright() & 0xFFFFFF;
-        else if (m == 2) tint = 0xFF000000 | RGB[(int) Math.clamp(Math.round(Features.value(ID, "colour", 0)), 0, RGB.length - 1)];
+        else if (m == 2) {
+            int i = (int) Math.clamp(Math.round(Features.value(ID, "colour", 0)), 0, COLOURS.length - 1);
+            tint = 0xFF000000 | (ModuleColour.isCustom(COLOURS, i) ? ModuleColour.custom(ID) : RGB[Math.min(i, RGB.length - 1)]);
+        }
         else tint = 0;
     }
 

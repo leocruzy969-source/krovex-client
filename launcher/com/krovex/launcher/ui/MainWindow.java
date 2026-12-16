@@ -34,16 +34,24 @@ extends JFrame {
     private final LoaderCatalog loaderCatalog = new LoaderCatalog();
     private JPanel centerContainer;
     private AccountSidebarPanel accountSidebar;
-    private JPanel rail;
+    private DeckShell shell;
+    private AccountPill accountPill;
+    /** The accounts panel's floating holder (a solid deck card under the title bar's pill). */
+    private JPanel accountsPopup;
     private float veil;
     private javax.swing.Timer veilTimer;
     private final LauncherPreferences preferences;
     private Installation activeInstallation;
     private String primaryInstanceId;
     private InstancePage activeInstancePage;
+    /** The header tab that is lit: home, instances, explore, settings. */
+    private String activeTab = "home";
+    /** Where an instance page's Back goes: "home" or "instances". */
+    private String instanceReturn = "home";
+    private LauncherInstances instancesPage;
 
     public MainWindow(Path krovexHome, InstallationStore installationStore, AccountStore accountStore, ThemeStore themeStore) {
-        super("Krovex Client");
+        super("Krovex Launcher");
         this.krovexHome = krovexHome;
         this.preferences = new LauncherPreferences(krovexHome);
         this.installationStore = installationStore;
@@ -60,11 +68,11 @@ extends JFrame {
         } catch (java.io.IOException ignored) { }
         loadAppearance();
         LauncherStyle.install();
-        // the window backdrop of the designs (radial colour blobs over deep purple) behind everything
+        // the deck backdrop (#07060E with violet glows) behind the title bar and the deck panel
         setContentPane(new JPanel(new BorderLayout()) {
             @Override protected void paintComponent(java.awt.Graphics graphics) {
                 var g = Glass.aa(graphics);
-                Glass.backdrop(g, getWidth(), getHeight());
+                com.krovex.launcher.ui.deck.Deck.backdrop(g, getWidth(), getHeight());
                 g.dispose();
             }
         });
@@ -89,25 +97,115 @@ extends JFrame {
         this.setLocationRelativeTo(null);
         KrovexTheme theme = themeStore.getActiveTheme();
         this.setLayout(new BorderLayout());
-        JComponent chrome = WindowChrome.install(this, accountsButton());
+        this.accountSidebar = new AccountSidebarPanel(theme, this.accountManager, this::onAccountChanged);
+        this.accountPill = new AccountPill(() -> accountManager.activeAccount().orElse(null), this::toggleAccounts);
+        JComponent chrome = WindowChrome.install(this, accountPill);
         this.add((Component)chrome, "North");
         this.centerContainer = new JPanel(new BorderLayout()) {
             @Override protected void paintChildren(java.awt.Graphics graphics) {
                 super.paintChildren(graphics);
                 if (veil > 0.01f) {
-                    java.awt.Color bg = Glass.c(Glass.BG);
+                    // the page fade-in: the panel's own colour over the new page, easing away
+                    java.awt.Color bg = Glass.c(0xFF140B2A);
                     graphics.setColor(new java.awt.Color(bg.getRed(), bg.getGreen(), bg.getBlue(), Math.round(200 * veil)));
                     graphics.fillRect(0, 0, getWidth(), getHeight());
                 }
             }
         };
         this.centerContainer.setOpaque(false);
-        this.centerContainer.setBorder(BorderFactory.createEmptyBorder(8, 0, 16, 16));
-        this.add((Component)this.centerContainer, "Center");
-        this.accountSidebar = new AccountSidebarPanel(theme, this.accountManager, this::onAccountChanged);
-        this.add((Component)this.accountSidebar, "East");
-        refreshNavigation();
+        this.shell = new DeckShell(centerContainer, versionLine(), this::tabChosen, this::openCreateInstanceDialog,
+                query -> showInstances(query));
+        this.add((Component)this.shell, "Center");
+        installAccountsPopup();
         this.showLibrary();
+    }
+
+    /** "beta 1.0 · v0.1.x": the bundled build's label and version (the launcher ships with the same number). */
+    private static String versionLine() {
+        String label = "beta";
+        try {
+            var log = com.krovex.launcher.launch.ManagedClientMod.bundledChangelog();
+            if (log != null && log.get("label") instanceof String l && !l.isBlank()) label = l.trim().toLowerCase(java.util.Locale.ROOT);
+        } catch (RuntimeException ignored) { }
+        String version = null;
+        try { version = com.krovex.launcher.launch.ManagedClientMod.bundledModVersion(); } catch (RuntimeException ignored) { }
+        return version == null || version.isBlank() ? label : label + " \u00b7 v" + version;
+    }
+
+    /** A header tab was clicked. */
+    private void tabChosen(String tab) {
+        switch (tab) {
+            case "home" -> showLibrary();
+            case "instances" -> showInstances(null);
+            case "explore" -> showExplore();
+            case "settings" -> showAppearance();
+            default -> { }
+        }
+    }
+
+    private void selectTab(String tab) {
+        activeTab = tab;
+        shell.selectTab(tab);
+        shell.setTools(!"instances".equals(tab));
+    }
+
+    // ------------------------------------------------------------------ accounts panel (floats under the pill)
+
+    private void toggleAccounts() {
+        javax.swing.JLayeredPane layers = getLayeredPane();
+        if (accountsPopup.getParent() == layers && accountsPopup.isVisible()) { hideAccounts(); return; }
+        accountSidebar.rebuild();
+        if (accountsPopup.getParent() != layers) layers.add(accountsPopup, javax.swing.JLayeredPane.POPUP_LAYER);
+        placeAccounts();
+        accountsPopup.setVisible(true);
+        layers.revalidate();
+        layers.repaint();
+    }
+
+    private void hideAccounts() {
+        accountsPopup.setVisible(false);
+        getLayeredPane().repaint();
+    }
+
+    private void placeAccounts() {
+        javax.swing.JLayeredPane layers = getLayeredPane();
+        accountSidebar.setPreferredSize(null);
+        Dimension wanted = accountSidebar.getPreferredSize();
+        int width = 300, height = Math.min(Math.max(200, wanted.height + 4), layers.getHeight() - WindowChrome.BAR - 20);
+        java.awt.Point pill = javax.swing.SwingUtilities.convertPoint(accountPill, 0, 0, layers);
+        int x = Math.min(layers.getWidth() - width - 8, pill.x + accountPill.getWidth() - width + 8);
+        accountsPopup.setBounds(Math.max(8, x), WindowChrome.BAR + 2, width, height);
+        accountsPopup.validate();
+    }
+
+    /** Clicks outside the accounts panel (and outside the pill) close it; so does a window resize. */
+    private void installAccountsPopup() {
+        accountsPopup = new JPanel(new BorderLayout()) {
+            @Override protected void paintComponent(java.awt.Graphics graphics) {
+                var g = Glass.aa(graphics);
+                g.setColor(Glass.c(0xFF100C1E));
+                g.fill(com.krovex.launcher.ui.deck.Deck.round(0, 0, getWidth(), getHeight(), 18));
+                com.krovex.launcher.ui.deck.Deck.card(g, 0, 0, getWidth(), getHeight(), 18, false);
+                g.dispose();
+            }
+        };
+        accountsPopup.setOpaque(false);
+        accountsPopup.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+        accountsPopup.add(accountSidebar, BorderLayout.CENTER);
+        accountsPopup.setVisible(false);
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+            if (event.getID() != java.awt.event.MouseEvent.MOUSE_PRESSED || !accountsPopup.isShowing()) return;
+            if (!(event.getSource() instanceof Component source)) return;
+            if (javax.swing.SwingUtilities.getWindowAncestor(source) != this) return;
+            if (javax.swing.SwingUtilities.isDescendingFrom(source, accountsPopup)
+                    || javax.swing.SwingUtilities.isDescendingFrom(source, accountPill)) return;
+            hideAccounts();
+        }, java.awt.AWTEvent.MOUSE_EVENT_MASK);
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                if (accountsPopup.isShowing()) placeAccounts();
+            }
+        });
     }
 
     /** Theme name -> its swatch colour (Settings > Appearance). */
@@ -130,207 +228,36 @@ extends JFrame {
      * file (launcher-accent.txt) is ignored on purpose; no file = Krovex Purple.
      */
     private void loadAppearance() {
-        String name = "Krovex Purple", font = "Manrope";
+        String name = "Krovex Purple", font = "Inter";   // the deck design is set in Inter (Deck.sans uses its own cuts for it)
         try { name = java.nio.file.Files.readString(appearanceFile()).strip(); } catch (java.io.IOException ignored) { }
         try { font = java.nio.file.Files.readString(fontFile()).strip(); } catch (java.io.IOException ignored) { }
         Glass.setTheme(name);
         Glass.setFont(font);
     }
 
-    /** The Accounts button in the title bar (the design): shows / hides the accounts panel, as before. */
-    private JComponent accountsButton() {
-        JButton accounts = LauncherStyle.button("Accounts  ▾", false, () -> {
-            accountSidebar.setVisible(!accountSidebar.isVisible());
-            revalidate();
-        });
-        accounts.setFont(Glass.body(true, 13));
-        accounts.setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 14));
-        return accounts;
-    }
-
-    /** Which rail entry is highlighted: home, instances, settings or instance:&lt;id&gt; (sidebar shortcuts). */
-    private String activeNav = "home";
-
-    private JPanel navigation() {
-        // the design's glass aside: brand, Home / Instances / Settings, New instance, then the account card
-        JPanel rail = new JPanel() {
-            @Override protected void paintComponent(java.awt.Graphics graphics) {
-                var g = Glass.aa(graphics);
-                Glass.glass(g, 16, 8, getWidth() - 32, getHeight() - 24, 28, true, true);
-                g.dispose();
-            }
-        };
-        rail.setOpaque(false);
-        rail.setPreferredSize(new Dimension(256, 0));
-        rail.setBorder(BorderFactory.createEmptyBorder(26, 30, 34, 30));
-        rail.setLayout(new javax.swing.BoxLayout(rail, javax.swing.BoxLayout.Y_AXIS));
-        JButton home = navItem("Home", MockupChrome.icon("home", 19), "home", this::showLibrary);
-        JButton settings = navItem("Settings", MockupChrome.icon("gear", 19), "settings", this::showAppearance);
-        settings.setToolTipText("Launcher settings");
-        settings.getAccessibleContext().setAccessibleName("Launcher settings");
-        JButton create = LauncherStyle.button("+   New instance", true, this::openCreateInstanceDialog);
-        create.setToolTipText("Create an instance");
-        for (JButton button : new JButton[]{home, settings, create}) {
-            button.setMaximumSize(new Dimension(196, button == create ? 48 : 46));
-            button.setPreferredSize(new Dimension(196, button == create ? 48 : 46));
-            button.setHorizontalAlignment(button == create ? javax.swing.SwingConstants.CENTER : javax.swing.SwingConstants.LEFT);
-            button.setAlignmentX(CENTER_ALIGNMENT);
-        }
-        identityForRail(rail);
-        rail.add(home);
-        rail.add(javax.swing.Box.createVerticalStrut(6));
-        rail.add(settings);
-        rail.add(javax.swing.Box.createVerticalStrut(16));
-        rail.add(create);
-        int limit = Math.max(0, Math.min(20, preferences.integer("sidebar.quick", 0)));
-        if (limit > 0) {
-            JPanel shortcuts = new JPanel();
-            shortcuts.setOpaque(false);
-            shortcuts.setLayout(new javax.swing.BoxLayout(shortcuts, javax.swing.BoxLayout.Y_AXIS));
-            for (Installation instance : installationStore.recent(limit)) {
-                JButton shortcut = navItem(instance.name(), null, "instance:" + instance.id(), () -> openInstance(instance));
-                shortcut.setToolTipText(instance.name());
-                shortcut.setMaximumSize(new Dimension(196, 38));
-                shortcut.setFont(Glass.body(true, 13));
-                shortcuts.add(shortcut);
-                shortcuts.add(javax.swing.Box.createVerticalStrut(4));
-            }
-            javax.swing.JScrollPane quick = new javax.swing.JScrollPane(shortcuts);
-            quick.setBorder(null);
-            quick.setOpaque(false);
-            quick.getViewport().setOpaque(false);
-            quick.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-            quick.setMaximumSize(new Dimension(196, 300));
-            quick.setAlignmentX(CENTER_ALIGNMENT);
-            rail.add(javax.swing.Box.createVerticalStrut(12));
-            rail.add(quick);
-        }
-        rail.add(javax.swing.Box.createVerticalGlue());
-        if (preferences.flag("sidebar.screenshots", false)) {
-            JButton shots = LauncherStyle.button("Screenshots", false, this::showScreenshots);
-            shots.setFont(Glass.body(true, 12));
-            shots.setAlignmentX(CENTER_ALIGNMENT);
-            shots.setMaximumSize(new Dimension(196, 40));
-            rail.add(shots);
-            rail.add(javax.swing.Box.createVerticalStrut(10));
-        }
-        // the account lives behind the Accounts button in the title bar (no card in the rail)
-        return rail;
-    }
-
-    /** A rail entry: the design's .navi, with the selected (.navi.on) face for the current page. */
-    private JButton navItem(String text, javax.swing.Icon icon, String key, Runnable action) {
-        boolean on = key.equals(activeNav);
-        float[] hover = {0};
-        JButton button = new JButton(text, icon) {
-            @Override protected void paintComponent(java.awt.Graphics graphics) {
-                var g = Glass.aa(graphics);
-                if (on) Glass.selected(g, 0, 0, getWidth(), getHeight(), 14);
-                else Glass.hover(g, 0, 0, getWidth(), getHeight(), 14, hover[0]);
-                g.dispose();
-                super.paintComponent(graphics);
-            }
-        };
-        javax.swing.Timer fade = new FrameTimer(null);
-        fade.addActionListener(e -> {
-            float target = button.getModel().isRollover() ? 1f : 0f;
-            hover[0] += (target - hover[0]) * FrameTimer.ease(.055);
-            if (Math.abs(target - hover[0]) < .02f) { hover[0] = target; fade.stop(); }
-            button.repaint();
-        });
-        button.getModel().addChangeListener(e -> { if (button.isShowing()) fade.start(); });
-        button.setContentAreaFilled(false);
-        button.setBorderPainted(false);
-        button.setFocusPainted(false);
-        button.setRolloverEnabled(true);
-        button.setOpaque(false);
-        button.setForeground(on ? Glass.ink() : Glass.text());
-        button.setFont(Glass.body(true, 14));
-        button.setIconTextGap(12);
-        button.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 14));
-        button.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-        button.addActionListener(event -> action.run());
-        return button;
-    }
-
-    /** The account card at the bottom of the rail: the active account (real name and kind); opens the accounts panel. */
-    private JComponent accountCard() {
-        var account = accountManager.activeAccount().orElse(null);
-        JButton card = new JButton() {
-            @Override protected void paintComponent(java.awt.Graphics graphics) {
-                var g = Glass.aa(graphics);
-                Glass.glass(g, 0, 0, getWidth(), getHeight(), 18, false, false);
-                if (getModel().isRollover()) Glass.hover(g, 0, 0, getWidth(), getHeight(), 18, 1f);
-                g.dispose();
-                super.paintComponent(graphics);
-            }
-        };
-        card.setLayout(new BorderLayout(10, 0));
-        card.setContentAreaFilled(false);
-        card.setBorderPainted(false);
-        card.setFocusPainted(false);
-        card.setRolloverEnabled(true);
-        card.setOpaque(false);
-        card.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        card.setMaximumSize(new Dimension(196, 60));
-        card.setPreferredSize(new Dimension(196, 60));
-        card.setAlignmentX(CENTER_ALIGNMENT);
-        card.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-        JPanel text = new JPanel(new java.awt.GridLayout(2, 1));
-        text.setOpaque(false);
-        String name = account == null ? "No account" : account.minecraftUsername();
-        text.add(LauncherStyle.text(name, 13, true, Glass.ink()));
-        text.add(LauncherStyle.text(account == null ? "Add one to play" : account.isOffline() ? "Offline account" : "Microsoft account",
-                11, false, Glass.sub()));
-        card.add(text, BorderLayout.CENTER);
-        card.setToolTipText("Accounts");
-        card.getAccessibleContext().setAccessibleName("Accounts: " + name);
-        if (account != null && !account.isOffline()) com.krovex.launcher.ui.components.AccountSidebarPanel.loadFace(account, card);
-        card.addActionListener(event -> {
-            accountSidebar.setVisible(!accountSidebar.isVisible());
-            revalidate();
-        });
-        return card;
-    }
-
-    private void identityForRail(JPanel rail) {
-        JLabel identity = new JLabel("KROVEX", MockupChrome.icon("brand", 34), JLabel.LEFT);
-        identity.setFont(Glass.head(false, 20));
-        identity.setForeground(Glass.ink());
-        identity.setIconTextGap(10);
-        identity.setAlignmentX(CENTER_ALIGNMENT);
-        identity.setMaximumSize(new Dimension(196, 56));
-        identity.setPreferredSize(new Dimension(196, 56));
-        identity.setBorder(BorderFactory.createEmptyBorder(0, 8, 16, 0));
-        rail.add(identity);
-    }
-
     private void showAppearance() {
-        if (centerContainer.getComponentCount() == 0
-                || centerContainer.getComponent(0) instanceof LauncherSettings) return;
-        settingsPrevious = (JComponent) centerContainer.getComponent(0);
+        if (centerContainer.getComponentCount() > 0 && centerContainer.getComponent(0) instanceof LauncherSettings) return;
+        settingsPrevious = centerContainer.getComponentCount() == 0 ? null : (JComponent) centerContainer.getComponent(0);
+        settingsPreviousTab = activeTab;
         openSettings(null);
     }
 
     private JComponent settingsPrevious;
+    private String settingsPreviousTab = "home";
     private boolean settingsChanged;
 
     private void openSettings(String section) {
-        activeNav = "settings";
-        refreshNavigation();
+        selectTab("settings");
         setCenter(new LauncherSettings(preferences, krovexHome, themes(), this::setTheme, this::setFont,
-                () -> accountManager.activeAccount().orElse(null), () -> {
-                    settingsChanged = true;
-                    refreshNavigation();
-                }, () -> {
+                () -> accountManager.activeAccount().orElse(null), () -> settingsChanged = true, () -> {
                     boolean changed = settingsChanged;
                     settingsChanged = false;
                     if (!changed && settingsPrevious != null) {
-                        activeNav = activeInstallation == null ? "home" : "home";
-                        refreshNavigation();
+                        selectTab(settingsPreviousTab);
                         setCenter(settingsPrevious);
-                    } else if (activeInstallation == null) showLibrary();
-                    else openInstance(activeInstallation);
+                    } else if (activeInstallation != null) openInstance(activeInstallation);
+                    else if ("instances".equals(settingsPreviousTab)) showInstances(null);
+                    else showLibrary();
                 }, section));
     }
 
@@ -338,15 +265,16 @@ extends JFrame {
     private void appearanceChanged() {
         LauncherStyle.install();
         settingsChanged = true;
-        getRootPane().setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Glass.c(0xFF2A1658)),
-                BorderFactory.createEmptyBorder(5, 5, 5, 5)));
+        if (!WindowChrome.NATIVE && !WindowChrome.maximized(this)) getRootPane().setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Glass.c(0xFF2A1658)), BorderFactory.createEmptyBorder(5, 5, 5, 5)));
         accountSidebar.rebuild();
+        accountPill.refresh();
         String section = centerContainer.getComponentCount() > 0 && centerContainer.getComponent(0) instanceof LauncherSettings ls
                 ? ls.currentSection() : null;
         if (section != null) openSettings(section);
         else if (activeInstallation != null) openInstance(activeInstallation);
+        else if ("instances".equals(activeTab)) showInstances(null);
         else showLibrary();
-        refreshNavigation();
         repaint();
     }
 
@@ -373,36 +301,6 @@ extends JFrame {
         Glass.changed();
     }
 
-    private void refreshNavigation() {
-        if (rail != null) remove(rail);
-        rail = navigation();
-        add(rail, BorderLayout.WEST);
-        accountSidebar.setVisible(!preferences.flag("sidebar.hide", true));
-        revalidate();
-        repaint();
-    }
-
-    private void showScreenshots() {
-        JPanel list = new JPanel(new java.awt.GridLayout(0, 1, 0, 8));
-        list.setOpaque(false);
-        list.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
-        list.add(LauncherStyle.heading("Instance screenshots", 26));
-        for (Installation instance : installationStore.all()) {
-            list.add(LauncherStyle.button(instance.name(), false, () -> {
-                Path folder = instance.gameDirectory().resolve("screenshots");
-                try {
-                    java.nio.file.Files.createDirectories(folder);
-                    java.awt.Desktop.getDesktop().open(folder.toFile());
-                } catch (java.io.IOException | UnsupportedOperationException error) {
-                    javax.swing.JOptionPane.showMessageDialog(this, error.getMessage());
-                }
-            }));
-        }
-        JPanel page = new JPanel(new BorderLayout());
-        page.add(list, BorderLayout.NORTH);
-        setCenter(new javax.swing.JScrollPane(page));
-    }
-
     /** Exit now, or (while a launch is preparing) hide the window and exit once the game has started. */
     private void closeLauncher() {
         if (!InstancePage.anyLaunchPreparing()) { System.exit(0); return; }
@@ -412,20 +310,70 @@ extends JFrame {
         }).start();
     }
 
+    /** Another account was chosen, added or removed: new name in the pill, and the page (Home's hint, Friends) again. */
     private void onAccountChanged() {
+        accountPill.refresh();
+        if (activeInstallation == null && centerContainer.getComponentCount() > 0
+                && !(centerContainer.getComponent(0) instanceof LauncherSettings)) {
+            if ("instances".equals(activeTab)) showInstances(null); else showLibrary();
+        }
     }
 
+    private com.krovex.launcher.model.MicrosoftAccount account() { return this.accountManager.activeAccount().orElse(null); }
+
+    private Installation primary() {
+        return primaryInstanceId == null || primaryInstanceId.isEmpty() ? null : installationStore.findById(primaryInstanceId).orElse(null);
+    }
+
+    /** Home: hero for the primary (or last played) instance, What's new, Friends and Recently played. */
     private void showLibrary() {
         this.activeInstallation = null;
-        if (!"home".equals(activeNav)) { activeNav = "home"; refreshNavigation(); }
         this.activeInstancePage = null;
+        selectTab("home");
         KrovexTheme theme = this.themeStore.getActiveTheme();
         LauncherHome library = new LauncherHome(this.installationStore.all(), theme, this::openInstance, this::playInstanceFromLibrary, this::openCreateInstanceDialog,
-                primaryInstanceId == null ? null : installationStore.findById(primaryInstanceId).orElse(null),
-                preferences.flag("home.compact", false),
-                featured -> new FriendsCard(preferences, () -> this.accountManager.activeAccount().orElse(null),
-                        this::freshMinecraftToken, featured, this::playInstanceFromLibrary));
+                primary(), preferences.flag("home.compact", false),
+                featured -> new FriendsCard(preferences, this::account, this::freshMinecraftToken, featured, this::playInstanceFromLibrary),
+                this::tabChosen, account());
         this.setCenter(library);
+    }
+
+    /** The Instances tab: the whole instance library (search, loader filter, sort, grid / list). */
+    private void showInstances(String query) {
+        this.activeInstallation = null;
+        this.activeInstancePage = null;
+        selectTab("instances");
+        instancesPage = new LauncherInstances(installationStore.all(), primaryInstanceId, preferences, new LauncherInstances.Actions() {
+            @Override public void open(Installation i) { instanceReturn = "instances"; openInstance(i); }
+            @Override public void play(Installation i) { playInstanceFromLibrary(i); }
+            @Override public void create() { openCreateInstanceDialog(); }
+            @Override public void importPack() { openImportDialog(); }
+            @Override public void togglePrimary(Installation i) { MainWindow.this.togglePrimary(i); showInstances(instancesPage == null ? null : instancesPage.query()); }
+            @Override public void action(Installation i, String action) { instanceReturn = "instances"; openInstanceAction(i, action); }
+        });
+        this.setCenter(instancesPage);
+        if (query != null) instancesPage.search(query);
+    }
+
+    /** The Explore tab: asks which instance to install into (or to make a new one); inside an instance, Explore is direct. */
+    private void showExplore() {
+        this.activeInstallation = null;
+        this.activeInstancePage = null;
+        selectTab("explore");
+        if (installationStore.all().isEmpty()) {
+            setCenter(LauncherInstances.emptyExplore(this::openCreateInstanceDialog));
+            return;
+        }
+        setCenter(LauncherInstances.explorePicker(installationStore.all(), primaryInstanceId,
+                i -> { instanceReturn = "explore"; openInstanceAction(i, "explore"); selectTab("explore"); },
+                this::openCreateInstanceDialog));
+    }
+
+    /** Opens an instance page and then one of its tools (settings, export, delete, explore). */
+    private void openInstanceAction(Installation installation, String action) {
+        openInstance(installation);
+        InstancePage page = activeInstancePage;
+        if (page != null) javax.swing.SwingUtilities.invokeLater(() -> page.runAction(action));
     }
 
     /**
@@ -456,19 +404,24 @@ extends JFrame {
         }
     }
 
+    /** Opens an instance page. Kept private with this exact signature: ExportInstanceDialog calls it by reflection. */
     private void openInstance(Installation installation) {
         InstancePage page;
         this.activeInstallation = installation;
-        activeNav = preferences.integer("sidebar.quick", 0) > 0 ? "instance:" + installation.id() : "home";
-        refreshNavigation();
+        selectTab("instances");
         KrovexTheme theme = this.themeStore.getActiveTheme();
         this.activeInstancePage = page = new InstancePage(installation, theme, this.installationStore, this.themeStore, this.krovexHome, () -> this.accountManager.activeAccount().orElse(null), this::refreshLibraryIfShown, deleted -> {
             this.activeInstallation = null;
-            this.showLibrary();
+            backFromInstance();
         }, preferences);
-        page.setBackAction(this::showLibrary);
+        page.setBackAction(this::backFromInstance);
         page.setPrimaryAction(() -> installation.id().equals(primaryInstanceId), () -> togglePrimary(installation));
         this.setCenter(page);
+    }
+
+    private void backFromInstance() {
+        if ("instances".equals(instanceReturn)) showInstances(null); else if ("explore".equals(instanceReturn)) showExplore(); else showLibrary();
+        instanceReturn = "home";
     }
 
     private void togglePrimary(Installation instance) {
@@ -485,12 +438,23 @@ extends JFrame {
 
     private void refreshLibraryIfShown() {
         if (this.activeInstallation == null) {
-            this.showLibrary();
+            if ("instances".equals(activeTab)) showInstances(instancesPage == null ? null : instancesPage.query());
+            else if ("home".equals(activeTab)) this.showLibrary();
         }
     }
 
+    /**
+     * Shows a page in the deck panel. Deck pages ({@link com.krovex.launcher.ui.deck.DeckPage}) go edge to edge and set
+     * the footer hint; other pages get the panel's side margins. Kept private with this exact signature:
+     * ExportInstanceDialog calls it by reflection.
+     */
     private void setCenter(JComponent component) {
         LauncherStyle.seeThrough(component);
+        boolean deck = component instanceof com.krovex.launcher.ui.deck.DeckPage;
+        this.centerContainer.setBorder(deck ? BorderFactory.createEmptyBorder()
+                : BorderFactory.createEmptyBorder(4, com.krovex.launcher.ui.deck.Deck.PAD - 6, 6, com.krovex.launcher.ui.deck.Deck.PAD - 6));
+        String hint = deck ? ((com.krovex.launcher.ui.deck.DeckPage) component).footerHint() : null;
+        shell.setHint(hint != null ? hint : defaultHint());
         this.centerContainer.removeAll();
         this.centerContainer.add((Component)component, "Center");
         this.centerContainer.revalidate();
@@ -505,16 +469,29 @@ extends JFrame {
         veilTimer.start();
     }
 
-    private void openCreateInstanceDialog() {
+    private String defaultHint() {
+        var a = account();
+        if (a == null) return "Add an account in the top right to play.";
+        return "Signed in as " + a.minecraftUsername() + " \u00b7 " + (a.isOffline() ? "Offline account" : "Microsoft account") + ".";
+    }
+
+    private CreateInstanceDialog createDialog() {
         KrovexTheme theme = this.themeStore.getActiveTheme();
         CreateInstanceDialog dialog = new CreateInstanceDialog(this, theme, this.installationStore, this.versionCatalog, this.loaderCatalog, created -> {
             this.openInstance(created);
         });
         dialog.setDefaults(preferences::applyDefaults);
+        return dialog;
+    }
+
+    private void openCreateInstanceDialog() {
+        createDialog().setVisible(true);
+    }
+
+    /** Create instance, opened on its Import modpack step. */
+    private void openImportDialog() {
+        CreateInstanceDialog dialog = createDialog();
+        dialog.openImport();
         dialog.setVisible(true);
     }
 }
-
-
-
-

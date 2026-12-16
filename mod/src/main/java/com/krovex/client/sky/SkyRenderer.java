@@ -101,6 +101,14 @@ public final class SkyRenderer implements AutoCloseable {
             case GOLDEN_HOUR -> new Palette(0xFFE2AE7C, 0xFFE0A468, 0xFFFFD389);   // warm all the way up (the old deep-blue zenith showed as a hole)
             case VORTEX -> new Palette(0xFF04010D, 0xFF120533, 0xFF2D0D5E);
             case FIREFLIES -> new Palette(0xFF02050C, 0xFF07161F, 0xFF10373A);
+            case MOONLIT_NIGHT -> new Palette(0xFF040A1E, 0xFF0B1A3C, 0xFF22396A);
+            case BLOOD_MOON -> new Palette(0xFF080204, 0xFF19060A, 0xFF4A0E10);
+            case PASTEL_DAWN -> new Palette(0xFF94B4E8, 0xFFC8B4E6, 0xFFFFCDB8);
+            case CLEAR_DAY -> new Palette(0xFF2A66CC, 0xFF5C9BE8, 0xFFC6DFF5);
+            case COTTON_CANDY -> new Palette(0xFF8CC0F2, 0xFFC9C6F2, 0xFFFFD0E4);
+            case EMBER_STORM -> new Palette(0xFF0C0607, 0xFF1E0D0C, 0xFF52190F);
+            case COMET -> new Palette(0xFF02040C, 0xFF070D22, 0xFF16244A);
+            case POLAR_NIGHT -> new Palette(0xFF030715, 0xFF081538, 0xFF16305E);
             default -> new Palette(0xFF000000, 0xFF000000, 0xFF000000);
         };
     }
@@ -325,6 +333,14 @@ public final class SkyRenderer implements AutoCloseable {
             case SQUALL -> buildSquall(m, next.primary(), next.secondary());
             case MAJESTIC -> buildMajestic(m, next.primary(), next.secondary());
             case BROODING -> buildBrooding(m, next.primary(), next.secondary());
+            case MOONLIT_NIGHT -> buildMoonlit(m, next.primary(), next.secondary());
+            case BLOOD_MOON -> buildBloodMoon(m, next.primary(), next.secondary());
+            case PASTEL_DAWN -> buildPastelDawn(m, next.primary(), next.secondary());
+            case CLEAR_DAY -> buildClearDay(m, next.primary(), next.secondary());
+            case COTTON_CANDY -> buildCottonCandy(m, next.primary(), next.secondary());
+            case EMBER_STORM -> buildEmberStorm(m, next.primary(), next.secondary());
+            case COMET -> buildComet(m, next.primary(), next.secondary());
+            case POLAR_NIGHT -> buildPolarNight(m, next.primary(), next.secondary());
             default -> throw new IllegalArgumentException("No mesh for " + next.kind());
         }
         m.mark = m.count;          // anything a builder left outside a layer was never drawn: keep it that way
@@ -631,7 +647,11 @@ public final class SkyRenderer implements AutoCloseable {
     }
 
     private void curtains(Mesh m, int primary, int secondary, float sign, float strength) {
-        Random r = new Random(4242);
+        curtains(m, primary, secondary, sign, strength, 4242L);
+    }
+
+    private void curtains(Mesh m, int primary, int secondary, float sign, float strength, long seed) {
+        Random r = new Random(seed);
         for (int curtain = 0; curtain < 7; curtain++) {
             boolean far = curtain >= 4;
             float span = 2.0f + r.nextFloat() * .9f, centre = curtain * TAU / 7 + r.nextFloat() * .5f;
@@ -851,7 +871,10 @@ public final class SkyRenderer implements AutoCloseable {
     }
 
     private static void bolt(Mesh m, Random r, float az) {
-        int core = 0xFFF4F7FF, halo = 0xFF9CB4FF;
+        bolt(m, r, az, 0xFFF4F7FF, 0xFF9CB4FF);
+    }
+
+    private static void bolt(Mesh m, Random r, float az, int core, int halo) {
         float a = az, e = .52f;
         List<float[]> trunk = new ArrayList<>();
         trunk.add(new float[] {a, e});
@@ -2126,6 +2149,680 @@ public final class SkyRenderer implements AutoCloseable {
                     });
         }
     }
+    // ---------------------------------------------------------------------------------------------
+    // Building blocks for the moon, sun and comet skies. All pure CPU, used only by the build methods below.
+    // ---------------------------------------------------------------------------------------------
+
+    /** A filled disc (fan of quads) centred at tangent-plane offset (ox, oy) from (az, el). Odd segment counts are rounded up. */
+    private static void disc(Mesh m, float az, float el, float ox, float oy, float radius, int centre, int edge, int segments) {
+        int n = Math.max(4, segments + (segments & 1));
+
+        for (int q = 0; q < n / 2; q++) {
+            m.tp(az, el, ox, oy, centre);
+
+            for (int s = 0; s < 3; s++) {
+                double ang = (2 * q + s) % n * (Math.PI * 2) / n;
+                m.tp(az, el, ox + (float)Math.cos(ang) * radius, oy + (float)Math.sin(ang) * radius, edge);
+            }
+        }
+    }
+
+    /** An annulus around (az, el) from radius r0 (colour inner) to r1 (colour outer). */
+    private static void ring(Mesh m, float az, float el, float r0, float r1, int inner, int outer, int segments) {
+        for (int j = 0; j < segments; j++) {
+            double t0 = j * (Math.PI * 2) / segments;
+            double t1 = (j + 1) * (Math.PI * 2) / segments;
+            float c0 = (float)Math.cos(t0);
+            float s0 = (float)Math.sin(t0);
+            float c1 = (float)Math.cos(t1);
+            float s1 = (float)Math.sin(t1);
+            m.tp(az, el, r0 * c0, r0 * s0, inner);
+            m.tp(az, el, r0 * c1, r0 * s1, inner);
+            m.tp(az, el, r1 * c1, r1 * s1, outer);
+            m.tp(az, el, r1 * c0, r1 * s0, outer);
+        }
+    }
+
+    /**
+     * A smooth radial glow: concentric bands between radii[i] and radii[i + 1], fading from alphas[i] to alphas[i + 1].
+     * A first radius of 0 makes the innermost band a filled disc.
+     */
+    private static void glow(Mesh m, float az, float el, int color, float[] radii, float[] alphas, int segments) {
+        for (int i = 0; i + 1 < radii.length; i++) {
+            int inner = alpha(color, alphas[i]);
+            int outer = alpha(color, alphas[i + 1]);
+            if (radii[i] <= 0.0F) {
+                disc(m, az, el, 0.0F, 0.0F, radii[i + 1], inner, outer, segments);
+            } else {
+                ring(m, az, el, radii[i], radii[i + 1], inner, outer, segments);
+            }
+        }
+    }
+
+    /** An opaque full moon: limb-darkened disc, soft maria, small craters, one bright ray crater and an anti-aliased rim. */
+    private static void moon(Mesh m, Random r, float az, float el, float radius, int lit, int limb, int mare) {
+        disc(m, az, el, 0.0F, 0.0F, radius, alpha(lit, 255.0F), alpha(limb, 255.0F), 40);
+        float[][] maria = new float[][]{{-0.32F, 0.28F, 0.3F}, {0.16F, 0.38F, 0.22F}, {0.3F, -0.04F, 0.26F}, {-0.1F, -0.3F, 0.2F}, {-0.44F, -0.1F, 0.15F}};
+
+        for (float[] p : maria) {
+            puff(m, az, el, p[0] * radius, p[1] * radius, p[2] * radius * 1.25F, p[2] * radius, mare, 70.0F + r.nextFloat() * 35.0F, r);
+        }
+
+        for (int i = 0; i < 9; i++) {
+            float ang = r.nextFloat() * (float) (Math.PI * 2);
+            float d = (float)Math.sqrt(r.nextFloat()) * 0.7F * radius;
+            float size = radius * (0.04F + r.nextFloat() * 0.07F);
+            disc(m, az, el, (float)Math.cos(ang) * d, (float)Math.sin(ang) * d, size, alpha(mare, 80.0F), alpha(mare, 25.0F), 10);
+        }
+
+        disc(m, az, el, -0.06F * radius, -0.56F * radius, radius * 0.04F, alpha(lighten(lit, 0.6F), 210.0F), alpha(lit, 0.0F), 8);
+        ring(m, az, el, radius, radius * 1.07F, alpha(limb, 255.0F), alpha(limb, 0.0F), 40);
+    }
+
+    /**
+     * scatterStars with a configurable tint mix and spin, and stars fading out within {@code fade} radians of (avoidAz, avoidEl)
+     * (fully gone inside {@code clear}). Emits one twinkling layer per group.
+     */
+    private void starsAround(
+        Mesh m,
+        Random r,
+        int tint,
+        float tintMix,
+        int groups,
+        int perGroup,
+        float brightChance,
+        float spin,
+        float avoidAz,
+        float avoidEl,
+        float clear,
+        float fade
+    ) {
+        float cx = (float)(Math.cos(avoidEl) * Math.cos(avoidAz));
+        float cy = (float)Math.sin(avoidEl);
+        float cz = (float)(Math.cos(avoidEl) * Math.sin(avoidAz));
+
+        for (int group = 0; group < groups; group++) {
+            for (int i = 0; i < perGroup; i++) {
+                float el = (float)Math.asin(-0.4 + r.nextFloat() * 1.4);
+                float az = r.nextFloat() * (float) (Math.PI * 2);
+                boolean bright = r.nextFloat() < brightChance;
+                int c = mix(tint, STAR_TINTS[r.nextInt(STAR_TINTS.length)], tintMix);
+                float size = bright ? 0.0052F + r.nextFloat() * 0.0042F : 0.0022F + r.nextFloat() * 0.0026F;
+                float base = bright ? 255.0F : 150 + r.nextInt(100);
+                float dot = (float)(Math.cos(el) * Math.cos(az)) * cx + (float)Math.sin(el) * cy + (float)(Math.cos(el) * Math.sin(az)) * cz;
+                float k = smooth(clear, fade, (float)Math.acos(Math.clamp(dot, -1.0F, 1.0F)));
+                if (!(k < 0.03F)) {
+                    glint(m, az, el, size, c, base * k, 0.28F);
+                    if (bright) {
+                        glint(m, az, el, size * 4.2F, c, 52.0F * k, 0.0F);
+                        glint(m, az, el, size * 9.0F, c, 22.0F * k, 0.0F);
+                    }
+                }
+            }
+
+            this.emit(m, spin, breathe(group * 2.1F, 1.1F + group * 0.55F, 0.42F), null);
+        }
+    }
+
+    /** Thin feathered cirrus streaks (as in buildMajestic). Does not emit. */
+    private static void cirrus(
+        Mesh m,
+        Random r,
+        int count,
+        float elMin,
+        float elMax,
+        float lenMin,
+        float lenMax,
+        float broadMin,
+        float broadMax,
+        float peakMin,
+        float peakMax,
+        int c0,
+        int c1
+    ) {
+        for (int i = 0; i < count; i++) {
+            float az = r.nextFloat() * (float) (Math.PI * 2);
+            float el = between(r, elMin, elMax);
+            float length = between(r, lenMin, lenMax);
+            float wave = 0.02F + r.nextFloat() * 0.04F;
+            float phase = r.nextFloat() * (float) (Math.PI * 2);
+            List<float[]> rough = new ArrayList<>();
+
+            for (int k = 0; k <= 6; k++) {
+                float t = k / 6.0F;
+                rough.add(
+                    new float[]{az + t * length / Math.max(0.3F, (float)Math.cos(el)), Math.clamp(el + wave * (float)Math.sin(phase + t * 3.7F), 0.04F, 1.5F)}
+                );
+            }
+
+            List<float[]> path = smooth(rough, 4);
+            int n = path.size();
+            float broad = between(r, broadMin, broadMax);
+            float peak = between(r, peakMin, peakMax);
+            float[] width = new float[n];
+            float[] alphaAt = new float[n];
+
+            for (int k = 0; k < n; k++) {
+                float t = (float)k / (n - 1);
+                float taper = (float)Math.sin(t * Math.PI);
+                width[k] = broad * (0.3F + 0.7F * taper);
+                alphaAt[k] = peak * taper;
+            }
+
+            softStrip(m, path, width, mix(c0, c1, r.nextFloat()), alphaAt);
+        }
+    }
+
+    /**
+     * The (az, el) of the point at tangent-plane offset (dx, dy) from (az, el), using the same basis as Mesh.tp.
+     * The azimuth is unwrapped to stay within PI of {@code az}, so paths built from it never jump across the seam.
+     */
+    private static float[] skyPoint(float az, float el, float dx, float dy) {
+        float ce = (float)Math.cos(el);
+        float se = (float)Math.sin(el);
+        float ca = (float)Math.cos(az);
+        float sa = (float)Math.sin(az);
+        float x = ce * ca - dx * sa - dy * se * ca;
+        float y = se + dy * ce;
+        float z = ce * sa + dx * ca - dy * se * sa;
+        float len = (float)Math.sqrt(x * x + y * y + z * z);
+        float a = (float)Math.atan2(z, x);
+        float unwrapped = az + (float)Math.atan2(Math.sin(a - az), Math.cos(a - az));
+        return new float[]{unwrapped, (float)Math.asin(Math.clamp(y / Math.max(len, 1.0E-6F), -1.0F, 1.0F))};
+    }
+
+    private static float[] scaled(float[] values, float k) {
+        float[] out = new float[values.length];
+
+        for (int i = 0; i < values.length; i++) {
+            out[i] = values[i] * k;
+        }
+
+        return out;
+    }
+
+    /** A Milky-Way-like band of haze and micro stars around the great circle with normal (nx, ny, nz). Does not emit. */
+    private static void starBand(Mesh m, Random r, float nx, float ny, float nz, int haze, int micro, int tint) {
+        float nl = (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx /= nl;
+        ny /= nl;
+        nz /= nl;
+        float ux = -nz;
+        float uz = nx;
+        float ul = (float)Math.sqrt(ux * ux + uz * uz);
+        ux /= ul;
+        uz /= ul;
+        float vx = ny * uz;
+        float vy = nz * ux - nx * uz;
+        float vz = -ny * ux;
+
+        for (int i = 0; i < haze + micro; i++) {
+            boolean cloud = i < haze;
+            float phi = r.nextFloat() * (float) (Math.PI * 2);
+            float spread = (float)r.nextGaussian() * (cloud ? 0.13F : 0.11F);
+            float x = (float)Math.cos(phi) * ux + (float)Math.sin(phi) * vx + spread * nx;
+            float y = (float)Math.sin(phi) * vy + spread * ny;
+            float z = (float)Math.cos(phi) * uz + (float)Math.sin(phi) * vz + spread * nz;
+            float el = (float)Math.asin(Math.clamp(y / (float)Math.sqrt(x * x + y * y + z * z), -1.0F, 1.0F));
+            float az = (float)Math.atan2(z, x);
+            if (cloud) {
+                glint(m, az, el, 0.15F + r.nextFloat() * 0.16F, mix(tint, -6442753, 0.55F), 14 + r.nextInt(16), 0.0F);
+            } else {
+                glint(m, az, el, 0.0017F + r.nextFloat() * 0.0016F, STAR_TINTS[r.nextInt(2)], 70 + r.nextInt(120), 0.2F);
+            }
+        }
+    }
+
+    /** The lightning flash envelope used by buildStorm: a double strike then a fading afterglow, once per period. */
+    private static Curve flash(double period, double offset) {
+        return t -> {
+            double tt = (t + offset) % period;
+            if (tt < 0.07) {
+                return 1.0F;
+            } else if (tt < 0.13) {
+                return 0.15F;
+            } else if (tt < 0.22) {
+                return 0.95F;
+            } else {
+                return tt < 0.42 ? (float)(0.55 * (1.0 - (tt - 0.22) / 0.2)) : 0.0F;
+            }
+        };
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // New skies.
+    // ---------------------------------------------------------------------------------------------
+
+    private void buildMoonlit(Mesh m, int primary, int secondary) {
+        Random r = new Random(2501L);
+        float moonAz = 0.95F;
+        float moonEl = 0.6F;
+        float moonR = 0.095F;
+        int navy = 0xFF1B2C55;
+        horizonGlow(m, mix(secondary, navy, 0.45F), 85.0F, 0.42F, 0.12F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.22F, 0.1F), null);
+        this.wisps(m, r, 12, new int[]{0xFF22355F, 0xFF2B3F6E, mix(secondary, navy, 0.6F)}, 0.4F, 0.85F, 10.0F, 24.0F);
+        this.emit(m, 0.15F, breathe(1.0F, 0.18F, 0.18F), null);
+        this.starsAround(m, r, primary, 0.65F, 3, 380, 0.07F, 1.0F, moonAz, moonEl, 0.16F, 0.75F);
+        int halo = mix(primary, secondary, 0.4F);
+        glow(
+            m,
+            moonAz,
+            moonEl,
+            halo,
+            new float[]{moonR * 0.9F, moonR * 1.5F, moonR * 2.4F, moonR * 4.0F, moonR * 6.5F, moonR * 10.0F},
+            new float[]{120.0F, 62.0F, 30.0F, 14.0F, 6.0F, 0.0F},
+            40
+        );
+        ring(m, moonAz, moonEl, 0.36F, 0.39F, alpha(halo, 0.0F), alpha(halo, 16.0F), 48);
+        ring(m, moonAz, moonEl, 0.39F, 0.43F, alpha(halo, 16.0F), alpha(halo, 0.0F), 48);
+        this.emit(m, 1.0F, breathe(0.5F, 0.35F, 0.12F), null);
+        moon(m, r, moonAz, moonEl, moonR, lighten(primary, 0.3F), mix(primary, secondary, 0.3F), mix(primary, 0xFF4A5672, 0.62F));
+        this.emit(m, 1.0F, null, null);
+        cirrus(m, r, 16, 0.2F, 0.9F, 0.5F, 1.1F, 0.01F, 0.03F, 22.0F, 50.0F, mix(primary, secondary, 0.5F), primary);
+        this.emit(m, 0.6F, breathe(1.0F, 0.15F, 0.2F), sway(0.02F, 0.08F, 0.0F));
+        int body = mix(secondary, 0xFF0C1430, 0.72F);
+        int edge = mix(secondary, primary, 0.5F);
+        float[] rows = new float[]{0.05F, 0.12F, 0.21F};
+
+        for (int row = 0; row < rows.length; row++) {
+            int count = 14 - row * 3;
+
+            for (int i = 0; i < count; i++) {
+                float az = (i + r.nextFloat() * 0.8F) * (float) (Math.PI * 2) / count;
+                float el = rows[row] + (r.nextFloat() - 0.5F) * 0.04F;
+                float length = (0.35F + r.nextFloat() * 0.4F) * (1.0F + row * 0.15F);
+                float thick = 0.02F + r.nextFloat() * 0.025F;
+                puff(m, az, el, 0.0F, 0.0F, length, thick * 1.5F, body, 150.0F - row * 25.0F, r);
+                puff(m, az, el, length * 0.05F, thick * 0.7F, length * 0.8F, thick * 0.6F, edge, 45.0F - row * 8.0F, r);
+            }
+
+            this.emit(m, 0.25F + row * 0.08F, breathe(row * 1.3F, 0.2F, 0.12F), sway(0.012F, 0.06F, row));
+        }
+    }
+
+    private void buildBloodMoon(Mesh m, int primary, int secondary) {
+        Random r = new Random(6613L);
+        float moonAz = 0.75F;
+        float moonEl = 0.42F;
+        float moonR = 0.12F;
+        horizonGlow(m, secondary, 150.0F, 0.38F, 0.15F);
+        horizonGlow(m, mix(primary, 0xFFFF8A3A, 0.3F), 60.0F, 0.1F, 0.0F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.3F, 0.15F), null);
+        this.wisps(m, r, 10, new int[]{0xFF3A0A10, 0xFF2A060C, mix(secondary, -16777216, 0.4F)}, 0.4F, 0.9F, 14.0F, 30.0F);
+        this.emit(m, 0.15F, breathe(1.0F, 0.2F, 0.2F), null);
+        this.starsAround(m, r, mix(primary, 0xFFFFD6C8, 0.6F), 0.3F, 2, 240, 0.04F, 1.0F, moonAz, moonEl, 0.22F, 0.9F);
+        int haze = mix(primary, secondary, 0.55F);
+        glow(
+            m,
+            moonAz,
+            moonEl,
+            haze,
+            new float[]{moonR * 0.9F, moonR * 1.3F, moonR * 2.0F, moonR * 3.2F, moonR * 5.0F, moonR * 8.0F},
+            new float[]{170.0F, 100.0F, 48.0F, 22.0F, 9.0F, 0.0F},
+            40
+        );
+        this.emit(m, 1.0F, breathe(0.3F, 0.4F, 0.18F), null);
+        moon(m, r, moonAz, moonEl, moonR, mix(primary, 0xFFFFB48A, 0.3F), mix(primary, secondary, 0.55F), mix(primary, 0xFF1A0204, 0.55F));
+        this.emit(m, 1.0F, null, null);
+        // Near-black cloud wisps: they only read as silhouettes against the moon glow and the horizon haze.
+        int dark = mix(secondary, -16777216, 0.92F);
+        int underglow = mix(secondary, primary, 0.25F);
+
+        for (int i = 0; i < 9; i++) {
+            boolean crossing = i == 0;
+            float az = crossing ? moonAz - 0.32F : r.nextFloat() * (float) (Math.PI * 2);
+            float el = crossing ? moonEl - moonR * 0.55F : between(r, 0.05F, 0.4F);
+            float length = crossing ? 0.42F : between(r, 0.3F, 0.65F);
+            float thick = crossing ? 0.016F : between(r, 0.02F, 0.04F);
+            puff(m, az, el, 0.0F, -thick * 0.6F, length, thick * 1.3F, underglow, 50.0F, r);
+            puff(m, az, el, 0.0F, 0.0F, length * 0.9F, thick, dark, between(r, 170.0F, 215.0F), r);
+
+            for (int k = 0; k < 3; k++) {
+                puff(m, az, el, between(r, -0.5F, 0.5F) * length, between(r, -0.4F, 0.9F) * thick, length * 0.3F, thick * 0.75F, dark, 150.0F, r);
+            }
+        }
+
+        this.emit(m, 0.6F, null, sway(0.05F, 0.05F, 0.0F));
+    }
+
+    private void buildPastelDawn(Mesh m, int primary, int secondary) {
+        Random r = new Random(7272L);
+        float sunAz = 0.55F;
+        int peach = primary;
+        int rose = 0xFFFFB6CB;
+        int lilac = secondary;
+        int cream = 0xFFFFF3E2;
+        horizonGlow(m, peach, 140.0F, 0.45F, 0.12F);
+        horizonGlow(m, rose, 45.0F, 0.85F, 0.0F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.2F, 0.08F), null);
+        puff(m, sunAz, 0.07F, 0.0F, 0.0F, 1.25F, 0.45F, mix(peach, rose, 0.3F), 90.0F, r);
+        glow(
+            m,
+            sunAz,
+            0.075F,
+            0xFFFFF9F0,
+            new float[]{0.0F, 0.045F, 0.07F, 0.15F, 0.32F, 0.65F},
+            new float[]{255.0F, 240.0F, 140.0F, 60.0F, 22.0F, 0.0F},
+            32
+        );
+        this.emit(m, 0.0F, breathe(1.0F, 0.25F, 0.08F), null);
+
+        for (int i = 0; i < 10; i++) {
+            float a = sunAz + (i - 4.5F) * 0.17F + (r.nextFloat() - 0.5F) * 0.05F;
+            float w = 0.02F + r.nextFloat() * 0.03F;
+            beam(m, a, 0.95F, 0.03F, w * 0.6F, w * 3.0F, (a - sunAz) * 0.26F, cream, 0.0F, 26.0F);
+        }
+
+        this.emit(m, 0.0F, breathe(2.0F, 0.3F, 0.45F), null);
+        float starAz = 0.1F;
+        float starEl = 0.62F;
+        glint(m, starAz, starEl, 0.006F, -1, 255.0F, 0.3F);
+        glint(m, starAz, starEl, 0.026F, cream, 50.0F, 0.0F);
+        glint(m, starAz, starEl, 0.06F, cream, 18.0F, 0.0F);
+        this.emit(m, 1.0F, breathe(0.0F, 1.3F, 0.25F), null);
+        // Lavender stratus lit from below by the low sun: a deeper lilac body with a bright peach-cream underside.
+        int body = mix(lilac, 0xFF8A7CB8, 0.3F);
+        float[] rows = new float[]{0.05F, 0.12F, 0.21F, 0.33F, 0.48F, 0.68F};
+
+        for (int row = 0; row < rows.length; row++) {
+            int count = 13 - row * 2;
+
+            for (int i = 0; i < count; i++) {
+                float az = (i + r.nextFloat() * 0.8F) * (float) (Math.PI * 2) / count;
+                float el = rows[row] + (r.nextFloat() - 0.5F) * 0.04F;
+                float length = (0.3F + r.nextFloat() * 0.38F) * (1.0F + row * 0.12F);
+                float thick = 0.016F + r.nextFloat() * 0.024F + row * 0.004F;
+                float a = 165.0F - row * 14.0F;
+                puff(m, az, el, 0.0F, thick * 0.25F, length, thick * 1.3F, mix(body, rose, row * 0.06F), a * 0.75F, r);
+                puff(m, az, el, length * 0.05F, -thick * 0.45F, length * 0.82F, thick * 0.6F, mix(mix(peach, cream, 0.45F), rose, row * 0.1F), a * 0.85F, r);
+            }
+
+            this.emit(m, 0.18F + row * 0.06F, breathe(row * 1.2F, 0.25F, 0.1F), null);
+        }
+
+        cirrus(m, r, 10, 0.85F, 1.3F, 0.5F, 1.0F, 0.012F, 0.03F, 25.0F, 55.0F, mix(lilac, -1, 0.5F), rose);
+        this.emit(m, 0.5F, breathe(0.7F, 0.15F, 0.15F), sway(0.02F, 0.08F, 1.0F));
+    }
+
+    private void buildClearDay(Mesh m, int primary, int secondary) {
+        Random r = new Random(8128L);
+        float sunAz = 1.05F;
+        float sunEl = 0.78F;
+        int shade = mix(secondary, 0xFF6F86A8, 0.3F);
+        horizonGlow(m, 0xFFEAF3FF, 170.0F, 0.3F, 0.15F);
+        horizonGlow(m, -1, 80.0F, 0.07F, 0.0F);
+        this.emit(m, 0.0F, null, null);
+        glow(
+            m,
+            sunAz,
+            sunEl,
+            0xFFFFFAEE,
+            new float[]{0.0F, 0.03F, 0.045F, 0.08F, 0.16F, 0.32F, 0.62F},
+            new float[]{255.0F, 255.0F, 190.0F, 100.0F, 50.0F, 22.0F, 0.0F},
+            40
+        );
+        this.emit(m, 0.0F, breathe(0.0F, 0.3F, 0.05F), null);
+        cirrus(m, r, 18, 0.45F, 1.2F, 0.5F, 1.2F, 0.012F, 0.035F, 35.0F, 80.0F, primary, mix(primary, secondary, 0.3F));
+        this.emit(m, 0.22F, breathe(1.0F, 0.15F, 0.15F), sway(0.02F, 0.08F, 0.0F));
+        float[] rows = new float[]{0.24F, 0.36F, 0.52F};
+
+        for (int row = 0; row < rows.length; row++) {
+            int count = 6 - row;
+
+            for (int i = 0; i < count; i++) {
+                float az = (i + r.nextFloat() * 0.8F) * (float) (Math.PI * 2) / count + row * 0.7F;
+                float el = rows[row] + (r.nextFloat() - 0.5F) * 0.06F;
+                float size = 0.06F + r.nextFloat() * 0.06F;
+
+                for (int k = 0; k < 4; k++) {
+                    float ox = (k - 1.5F) * size * 0.8F;
+                    float oy = (float)Math.sin(k * 1.7F + i) * size * 0.25F;
+                    puff(m, az, el, ox, oy - size * 0.2F, size * 1.3F, size * 0.55F, shade, 110.0F, r);
+                    puff(m, az, el, ox, oy + size * 0.08F, size * 1.1F, size * 0.7F, primary, 170.0F, r);
+                }
+            }
+
+            this.emit(m, 0.12F + row * 0.05F, breathe(row * 1.1F, 0.2F, 0.06F), sway(0.01F, 0.06F, row));
+        }
+
+        int[] towers = new int[]{5, 4};
+
+        for (int layer = 0; layer < 2; layer++) {
+            float near = layer;
+
+            for (int i = 0; i < towers[layer]; i++) {
+                float az = (i + r.nextFloat() * 0.7F) * (float) (Math.PI * 2) / towers[layer] + layer * 0.4F;
+                float el = 0.02F + r.nextFloat() * (0.08F + 0.1F * near);
+                float size = (0.38F + near * 0.32F) * (0.8F + r.nextFloat() * 0.45F);
+                tower(m, r, az, el, size, mix(primary, -1, 0.3F), shade, 200.0F + near * 45.0F);
+            }
+
+            this.emit(m, 0.08F + layer * 0.06F, breathe(layer * 1.3F, 0.12F, 0.06F), sway(0.015F, 0.07F + layer * 0.03F, layer * 2.0F));
+        }
+    }
+
+    private void buildCottonCandy(Mesh m, int primary, int secondary) {
+        // Few shadow masses and mottle dabs keep brushSky light; its darker zenith cap is then veiled in pastel blue.
+        this.brushSky(m, primary, secondary, new BrushLook(4747L, 5, 14, new int[]{90, 100, 110, 80}, 0.0F, 1.6F, 2.4F, 50, 0.9F, 0.45F));
+        Random r = new Random(4748L);
+        int veil = mix(secondary, -1, 0.3F);
+
+        for (int i = 0; i < 22; i++) {
+            float az = r.nextFloat() * (float) (Math.PI * 2);
+            float el = 1.1F + r.nextFloat() * 0.42F;
+            float size = 0.22F + r.nextFloat() * 0.26F;
+            puff(m, az, Math.min(el, 1.52F), 0.0F, 0.0F, size * 1.5F, size, mix(veil, primary, r.nextFloat() * 0.3F), 90.0F + r.nextFloat() * 50.0F, r);
+        }
+
+        this.emit(m, 0.5F, breathe(0.4F, 0.1F, 0.15F), null);
+        horizonGlow(m, mix(primary, -1, 0.45F), 80.0F, 0.28F, 0.1F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.25F, 0.12F), null);
+        int[] sparkle = new int[]{-1, mix(primary, -1, 0.6F), mix(secondary, -1, 0.6F), 0xFFFFF4FA};
+
+        for (int group = 0; group < 3; group++) {
+            for (int i = 0; i < 45; i++) {
+                float az = r.nextFloat() * (float) (Math.PI * 2);
+                float el = 0.05F + r.nextFloat() * 1.3F;
+                glint(m, az, el, 0.004F + r.nextFloat() * 0.006F, sparkle[r.nextInt(sparkle.length)], 255.0F, 0.1F);
+            }
+
+            this.emit(m, 0.3F, breathe(group * 2.2F, 1.4F + group * 0.7F, 0.9F), null);
+        }
+    }
+
+    private void buildEmberStorm(Mesh m, int primary, int secondary) {
+        this.brushSky(
+            m,
+            mix(mix(primary, 0xFFC81E1E, 0.6F), secondary, 0.15F),
+            secondary,
+            new BrushLook(6661L, 6, 70, new int[]{95, 105, 115, 80}, 0.3F, 0.9F, 1.1F, 110, 0.9F, 0.12F)
+        );
+        Random r = new Random(6662L);
+        horizonGlow(m, mix(primary, 0xFFFF2A10, 0.35F), 120.0F, 0.24F, 0.12F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.9F, 0.3F), null);
+        horizonGlow(m, mix(primary, 0xFFFFC060, 0.4F), 70.0F, 0.07F, 0.0F);
+        this.emit(m, 0.0F, breathe(1.7F, 1.6F, 0.45F), null);
+        int[] ember = new int[]{mix(primary, 0xFFFFE08A, 0.55F), primary, mix(primary, 0xFFFF2A10, 0.5F)};
+
+        for (int layer = 0; layer < 3; layer++) {
+            float size = 0.22F + layer * 0.1F;
+            this.fall(
+                m,
+                r,
+                190 - layer * 55,
+                74.0F - layer * 22.0F,
+                5.0F + layer * 4.5F,
+                0.03F,
+                breathe(layer * 1.4F, 2.6F + layer, 0.3F),
+                sway(0.07F, 0.6F, layer * 1.3F),
+                (mm, rr, az, y, rho) -> {
+                    int c = ember[rr.nextInt(ember.length)];
+                    float w = size * (0.6F + rr.nextFloat() * 0.8F);
+                    float h = size * (1.0F + rr.nextFloat() * 1.2F);
+                    speck(mm, az, y, rho, w * 3.2F, h * 2.4F, c, 34.0F, 0.0F);
+                    speck(mm, az, y, rho, w, h, mix(c, -1, 0.2F), between(rr, 170.0F, 255.0F), 0.2F);
+                }
+            );
+        }
+
+        double[] periods = new double[]{7.9, 11.3, 15.1};
+
+        for (int k = 0; k < periods.length; k++) {
+            float az = 0.4F + k * 2.1F + r.nextFloat() * 0.6F;
+            puff(m, az, 0.5F, 0.0F, 0.0F, 0.7F, 0.45F, mix(primary, 0xFFFF2020, 0.5F), 60.0F, r);
+            puff(m, az, 0.46F, 0.0F, 0.0F, 0.3F, 0.22F, 0xFFFFB09A, 100.0F, r);
+            bolt(m, r, az, 0xFFFFE6DA, 0xFFFF3A24);
+            this.emit(m, 0.55F, flash(periods[k], k * 3.3 + 1.1), null);
+        }
+    }
+
+    private void buildComet(Mesh m, int primary, int secondary) {
+        Random r = new Random(1986L);
+        horizonGlow(m, 0xFF1E2E5C, 70.0F, 0.3F, 0.0F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.25F, 0.12F), null);
+        this.wisps(m, r, 14, new int[]{0xFF1A2550, 0xFF2A2058, 0xFF14305A}, 0.4F, 0.85F, 8.0F, 20.0F);
+        this.emit(m, 0.5F, breathe(0.0F, 0.3F, 0.2F), null);
+        starBand(m, r, -0.35F, 0.8F, 0.5F, 70, 1300, primary);
+        this.emit(m, 1.0F, null, null);
+        this.scatterStars(m, r, -1, 3, 420, 0.08F);
+        float headAz = 0.95F;
+        float headEl = 0.33F;
+        int steps = 32;
+        int n = steps + 1;
+        // Tangent-plane directions at the head (x toward +az, y up): the dust tail bends away from the straight ion tail.
+        float ux = -0.52F;
+        float uy = 0.854F;
+        float px = 0.854F;
+        float py = 0.52F;
+        float ionX = -0.4F;
+        float ionY = 0.917F;
+        List<float[]> ionPath = new ArrayList<>();
+        List<float[]> dustPath = new ArrayList<>();
+        float[] ionWidth = new float[n];
+        float[] ionAlpha = new float[n];
+        float[] dustWidth = new float[n];
+        float[] dustAlpha = new float[n];
+
+        for (int i = 0; i < n; i++) {
+            float s = (float)i / steps;
+            ionPath.add(skyPoint(headAz, headEl, ionX * 1.25F * s, ionY * 1.25F * s));
+            ionWidth[i] = 0.005F + 0.018F * s;
+            ionAlpha[i] = (float)Math.pow(1.0F - s, 1.2);
+            float bend = -0.32F * s * s;
+            dustPath.add(skyPoint(headAz, headEl, ux * s + px * bend, uy * s + py * bend));
+            dustWidth[i] = 0.012F + 0.15F * (float)Math.pow(s, 0.8);
+            dustAlpha[i] = (float)Math.pow(1.0F - s, 0.9);
+        }
+
+        int ion = mix(primary, 0xFF6FB8FF, 0.4F);
+        softStrip(m, ionPath, scaled(ionWidth, 2.5F), ion, scaled(ionAlpha, 55.0F));
+        softStrip(m, ionPath, scaled(ionWidth, 0.6F), mix(ion, -1, 0.4F), scaled(ionAlpha, 120.0F));
+
+        for (int k = 0; k < 2; k++) {
+            float ang = k == 0 ? 0.07F : -0.06F;
+            float dx = ionX * (float)Math.cos(ang) - ionY * (float)Math.sin(ang);
+            float dy = ionX * (float)Math.sin(ang) + ionY * (float)Math.cos(ang);
+            float length = 0.95F + 0.12F * k;
+            List<float[]> streamer = new ArrayList<>();
+            float[] width = new float[n];
+            float[] alphaAt = new float[n];
+
+            for (int i = 0; i < n; i++) {
+                float s = (float)i / steps;
+                streamer.add(skyPoint(headAz, headEl, dx * length * s, dy * length * s));
+                width[i] = 0.003F + 0.004F * s;
+                alphaAt[i] = 50.0F * (float)Math.pow(1.0F - s, 1.3);
+            }
+
+            softStrip(m, streamer, width, ion, alphaAt);
+        }
+
+        softStrip(m, dustPath, scaled(dustWidth, 2.0F), mix(secondary, primary, 0.2F), scaled(dustAlpha, 50.0F));
+        softStrip(m, dustPath, dustWidth, secondary, scaled(dustAlpha, 110.0F));
+        softStrip(m, dustPath, scaled(dustWidth, 0.35F), lighten(secondary, 0.5F), scaled(dustAlpha, 190.0F));
+        glow(
+            m,
+            headAz,
+            headEl,
+            mix(primary, -1, 0.35F),
+            new float[]{0.0F, 0.014F, 0.035F, 0.075F, 0.15F, 0.28F},
+            new float[]{255.0F, 230.0F, 130.0F, 55.0F, 20.0F, 0.0F},
+            24
+        );
+        glint(m, headAz, headEl, 0.012F, -1, 255.0F, 0.3F);
+        this.emit(m, 1.0F, breathe(0.0F, 0.5F, 0.08F), null);
+        this.shootingStars(m, r, primary);
+    }
+
+    private void buildPolarNight(Mesh m, int primary, int secondary) {
+        Random r = new Random(6006L);
+        horizonGlow(m, mix(primary, 0xFF2B4F9A, 0.65F), 70.0F, 0.32F, 0.1F);
+        this.emit(m, 0.0F, breathe(0.0F, 0.35F, 0.25F), null);
+        this.wisps(m, r, 14, new int[]{0xFF18264A, 0xFF1F2F5C, 0xFF16203F}, 0.4F, 0.85F, 10.0F, 24.0F);
+        this.emit(m, 0.15F, breathe(1.0F, 0.2F, 0.15F), null);
+        this.scatterStars(m, r, 0xFFDDE6FF, 3, 380, 0.07F);
+        this.curtains(m, mix(secondary, 0xFF4F7BFF, 0.5F), secondary, 1.0F, 0.45F, 9191L);
+        this.curtains(m, primary, secondary, 1.0F, 1.0F, 7171L);
+
+        for (int group = 0; group < 2; group++) {
+            for (int i = 0; i < 40; i++) {
+                float az = r.nextFloat() * (float) (Math.PI * 2);
+                float base = 0.13F + r.nextFloat() * 0.1F;
+                float top = base + 0.12F + r.nextFloat() * 0.18F;
+                float w = 0.003F + r.nextFloat() * 0.003F;
+                int c = mix(primary, -1, 0.4F);
+                m.ae(az - w, base, alpha(c, 110.0F));
+                m.ae(az + w, base, alpha(c, 110.0F));
+                m.ae(az + w * 0.3F, top, alpha(secondary, 0.0F));
+                m.ae(az - w * 0.3F, top, alpha(secondary, 0.0F));
+            }
+
+            this.emit(m, 1.0F + group * 0.18F, breathe(group * 2.4F + 0.7F, 1.6F + group * 0.8F, 0.95F), sway(0.04F, 0.5F, group));
+        }
+
+        int[] flake = new int[]{mix(primary, -1, 0.8F), 0xFFDDE8FF, -1};
+        this.fall(
+            m,
+            r,
+            420,
+            78.0F,
+            -2.6F,
+            0.02F,
+            null,
+            sway(0.035F, 0.35F, 0.0F),
+            (mm, rr, az, y, rho) -> speck(
+                mm, az, y, rho, 0.24F + rr.nextFloat() * 0.14F, 0.24F + rr.nextFloat() * 0.14F, flake[rr.nextInt(3)], between(rr, 130.0F, 215.0F), 0.25F
+            )
+        );
+        this.fall(
+            m,
+            r,
+            200,
+            52.0F,
+            -4.2F,
+            0.025F,
+            null,
+            sway(0.05F, 0.5F, 1.7F),
+            (mm, rr, az, y, rho) -> speck(
+                mm, az, y, rho, 0.36F + rr.nextFloat() * 0.2F, 0.36F + rr.nextFloat() * 0.2F, flake[rr.nextInt(3)], between(rr, 150.0F, 235.0F), 0.3F
+            )
+        );
+        this.fall(
+            m,
+            r,
+            80,
+            30.0F,
+            -6.5F,
+            0.03F,
+            null,
+            sway(0.07F, 0.7F, 3.1F),
+            (mm, rr, az, y, rho) -> speck(
+                mm, az, y, rho, 0.48F + rr.nextFloat() * 0.28F, 0.48F + rr.nextFloat() * 0.28F, flake[rr.nextInt(3)], between(rr, 170.0F, 250.0F), 0.35F
+            )
+        );
+    }
+
     @Override public void close() {
         if (buffer != null) buffer.close();
         buffer = null;

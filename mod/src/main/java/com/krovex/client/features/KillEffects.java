@@ -122,7 +122,7 @@ public final class KillEffects {
     }
 
     private static void firework(ClientWorld w, double x, double y, double z, double cy, double s) {
-        int c = Features.accentBright() & 0xFFFFFF;
+        int c = themeColour();
         column(w, ParticleTypes.FIREWORK, 22, x, y, z, .12, 1.2, .3 * s);
         ring(w, ParticleTypes.END_ROD, 24, x, y + .1, z, .3 * s, .16 * s, .01);
         double h = cy + .8 * s;
@@ -216,8 +216,13 @@ public final class KillEffects {
         });
     }
 
+    /** Colour of the theme-coloured effects (Firework, Theme burst): the theme, or the module's own colour (ModuleColour). */
+    private static int themeColour() {
+        return ModuleColour.accent(ID, Features.accentBright()) & 0xFFFFFF;
+    }
+
     private static void themeBurst(ClientWorld w, double x, double y, double z, double cy, double top, double s, boolean sound) {
-        DustParticleEffect dust = new DustParticleEffect(Features.accentBright() & 0xFFFFFF, (float) (1.4 * s));
+        DustParticleEffect dust = new DustParticleEffect(themeColour(), (float) (1.4 * s));
         if (sound) sound(w, x, cy, z, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 1.6f, .8f);
         int span = 10;
         for (int t = 0; t < span; t++) {

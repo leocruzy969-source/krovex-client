@@ -2,28 +2,281 @@ package com.krovex.client.gui.kx.menu;
 
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.config.PopupPreference;
 import com.krovex.client.gui.kx.Kx;
-import com.krovex.client.gui.kx.Kx.Pill;
 import com.krovex.client.gui.kx.KxBind;
 import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.gui.kx.KxProfiles;
 import com.krovex.client.gui.kx.KxSnapshot;
-import net.minecraft.client.MinecraftClient;
-
+import com.krovex.client.modules.ModuleStateStore;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.option.KeyBinding;
+import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
-/** Settings (Main.dc.html isSettings) with the General, Accessibility and Share sub-tabs, plus the share window. */
+/**
+ * Settings, laid out like Essential's settings screen: a flat category list with a search box on the left,
+ * and a scrollable list of flat rows (title, one-line description, one control) on the right.
+ *
+ * <p>Every row is declared once in {@link #buildRows} and drawn by one loop. The selected category lives in
+ * {@link KxMenuScreen#settingsTab} so other code can deep-link to it.
+ *
+ * <p>The share dialog statics ({@link #share}, {@link #openShare}, {@link #drawShareWindow}) are also used by
+ * ModulesPage and ProfilesPage and must keep their signatures.
+ */
 final class SettingsPage implements Page {
-    /** Share window state: null, "export" or "import". Also opened from Profiles' Share buttons. */
+    static final String GENERAL = "General";
+    static final String MENU = "Menu";
+    static final String PAUSE = "Pause";
+    static final String ACCESSIBILITY = "Accessibility";
+    static final String SHARE = "Share";
+
+    private static final List<Cat> CATS = List.of(
+        new Cat(GENERAL, "General", "Menu key, popup, game screens and updates", SettingsUi.IC_GENERAL),
+        new Cat(MENU, "Menu", "How the Krovex menu looks", SettingsUi.IC_MENU),
+        new Cat(PAUSE, "Pause", "What you see when you pause the game", SettingsUi.IC_PAUSE),
+        new Cat(ACCESSIBILITY, "Accessibility", "Size, contrast and motion", SettingsUi.IC_ACCESS),
+        new Cat(SHARE, "Share", "Share your setup or keep a backup", SettingsUi.IC_SHARE)
+    );
+    private static final String NOT_AVAILABLE = "Not available right now";
+    private static final String SEARCH_ID = "set2-search";
+
     static String share;
-    static String shareName = "", shareText = "";
+    static String shareName = "";
+    static String shareText = "";
     static KxSnapshot.Parsed shareRes;
     static boolean fileError;
     private static long shareAt;
+
+    /** Menu size while its slider is dragged; committed on release because changing the scale mid-drag breaks hit testing. */
+    private int pending = -1;
+    private String query = "";
+    private List<Row> rows;
+    private KxMenuScreen rowsFor;
+    private String shownCat;
+    private long catAt = System.nanoTime();
+    /** Open dropdown: the row it belongs to, its box this frame, and its option list from the last frame. */
+    private Row openDrop;
+    private boolean dropSeen;
+    private final float[] dropBox = new float[4];
+    private float[] dropList;
+
+    // ---------------------------------------------------------------- row model
+
+    private record Cat(String id, String title, String desc, String icon) {
+    }
+
+    /**
+     * One setting. {@code unavailable} returns null when the row applies, otherwise the reason shown instead of
+     * the description (the row is then dimmed and inert).
+     */
+    private record Row(String cat, String section, String id, String label, String desc, String keywords, Control control, Supplier<String> unavailable) {
+        String reason() {
+            return this.unavailable == null ? null : this.unavailable.get();
+        }
+
+        boolean searchable() {
+            return !(this.control instanceof Note);
+        }
+    }
+
+    private sealed interface Control permits Toggle, Choice, Slide, Buttons, Note {
+    }
+
+    private record Toggle(BooleanSupplier get, Consumer<Boolean> set) implements Control {
+    }
+
+    private record Choice(String[] options, IntSupplier get, IntConsumer set) implements Control {
+    }
+
+    /** {@code drag} runs while dragging; {@code release} once when the drag ends (save there). */
+    private record Slide(int min, int max, int step, String unit, IntSupplier get, IntConsumer drag, Runnable release) implements Control {
+    }
+
+    private record Buttons(List<Btn> list) implements Control {
+    }
+
+    private record Btn(Supplier<String> label, SettingsUi.Style style, Runnable run) {
+    }
+
+    private record Note() implements Control {
+    }
+
+    /** A laid-out list entry: a row, or a small uppercase header when {@code row} is null. */
+    private record Item(Row row, String header, float height) {
+    }
+
+    private List<Row> buildRows(KxMenuScreen menu) {
+        List<Row> l = new ArrayList<>();
+        Supplier<String> newMenuOnly = () -> menu.deckShell() ? null : "Only for the new menu style";
+        Supplier<String> classicOnly = () -> menu.deckShell() ? "Only for the classic menu style" : null;
+        Supplier<String> newPauseOnly = () -> KxPrefs.pauseChoice() == 0 ? null : "Only for the New pause screen";
+
+        // General
+        l.add(new Row(GENERAL, null, "menu-key", "Menu key", "Opens and closes this menu", "keybind shortcut hotkey open bind",
+            buttons(new Btn(SettingsPage::menuKeyLabel, SettingsUi.Style.NORMAL, () -> KxBind.start(KrovexClientMod.KROVEX_MENU_KEY, "Menu key"))),
+            () -> KrovexClientMod.KROVEX_MENU_KEY == null ? NOT_AVAILABLE : null));
+        l.add(new Row(GENERAL, null, "quick-popup", "Quick popup", "The menu key opens a small popup first, not the full menu", "popup shortcut quick menu",
+            new Toggle(() -> {
+                PopupPreference pp = KrovexClientMod.popupPreference();
+                return pp != null && pp.showQuickPopup();
+            }, v -> {
+                PopupPreference pp = KrovexClientMod.popupPreference();
+                if (pp != null) {
+                    pp.setShowQuickPopup(v);
+                    pp.save(KrovexConfigPaths.popupPreferenceFile());
+                }
+            }),
+            () -> KrovexClientMod.popupPreference() == null ? NOT_AVAILABLE : null));
+        l.add(new Row(GENERAL, null, "screens", "Krovex screens", "Use Krovex's own title, options and other screens", "custom menu title screen options vanilla minecraft",
+            pref(p -> p.customMenu, (p, v) -> p.customMenu = v), null));
+        l.add(new Row(GENERAL, null, "chat", "Custom chat", "Use the Krovex chat instead of Minecraft's own", "chat messages vanilla",
+            pref(p -> p.customChat, (p, v) -> p.customChat = v), null));
+        l.add(new Row(GENERAL, null, "intro", "Play launch intro", "Show the Krovex logo animation when the game starts", "intro logo startup splash animation",
+            pref(p -> p.playIntro, (p, v) -> p.playIntro = v), null));
+        l.add(new Row(GENERAL, null, "sounds", "Click sounds", "Soft sound on clicks and switches", "sound audio click ui",
+            pref(p -> p.clickSounds, (p, v) -> p.clickSounds = v), null));
+        l.add(new Row(GENERAL, null, "auto-update", "Auto-update", "Gets new versions by itself. They install when you close the game", "update version download",
+            new Toggle(() -> {
+                ModuleStateStore mods = KrovexClientMod.moduleStateStore();
+                return mods != null && mods.stateFor("auto-update").enabled();
+            }, v -> {
+                ModuleStateStore mods = KrovexClientMod.moduleStateStore();
+                if (mods != null) {
+                    mods.stateFor("auto-update").setEnabled(v);
+                    mods.save();
+                }
+            }),
+            () -> KrovexClientMod.moduleStateStore() == null ? NOT_AVAILABLE : null));
+        l.add(new Row(GENERAL, "Danger zone", "reset", "Reset everything", "Modules, keys, sky, theme and HUD go back to default", "reset default restore clear",
+            buttons(new Btn(() -> "Reset", SettingsUi.Style.DANGER, () -> Kx.confirmReset(
+                "Everything in Krovex goes back to default: modules, keys, sky, theme and HUD.", () -> {
+                    ResetAll.run();
+                    menu.settingsTab = GENERAL;
+                }))),
+            null));
+
+        // Menu
+        l.add(new Row(MENU, null, "menu-style", "Menu style", "The new card menu, or the classic menu with a sidebar", "classic new layout look",
+            new Choice(new String[]{"New", "Classic"}, () -> "classic".equals(KxPrefs.get().menuStyle) ? 1 : 0, i -> setMenuStyle(menu, i)), null));
+        l.add(new Row(MENU, null, "theme", "Theme and colours", "Themes, accent colour, fonts and HUD colours", "theme colour color accent font hud look",
+            buttons(new Btn(() -> "Open", SettingsUi.Style.NORMAL, () -> menu.go("Theme"))), null));
+        l.add(new Row(MENU, "New menu", "deck-sidebar", "Sidebar instead of tabs", "Show every page in a list on the left", "sidebar tabs navigation layout",
+            pref(p -> p.deckSidebar, (p, v) -> p.deckSidebar = v), newMenuOnly));
+        l.add(new Row(MENU, "New menu", "deck-accent", "Accent", "Highlight colour of the new menu. Used with the Purple Glass theme", "accent colour color violet blue purple",
+            new Choice(new String[]{"Violet", "Blue"}, () -> "blue".equals(KxPrefs.get().deckAccent) ? 1 : 0, i -> {
+                KxPrefs p = KxPrefs.get();
+                p.deckAccent = i == 1 ? "blue" : "violet";
+                p.save();
+            }), newMenuOnly));
+        l.add(new Row(MENU, "New menu", "deck-strong", "Strong glass", "Brighter see-through glass and shiny buttons", "glass glossy transparent shiny",
+            pref(p -> p.deckStrongGlass, (p, v) -> p.deckStrongGlass = v), newMenuOnly));
+        l.add(new Row(MENU, "Classic menu", "classic-opacity", "Classic menu opacity", "How solid the classic menu background is", "opacity background transparent see-through",
+            new Slide(0, 100, 1, "%", () -> KxPrefs.get().backgroundOpacity, v -> KxPrefs.get().backgroundOpacity = v, () -> KxPrefs.get().save()), classicOnly));
+
+        // Pause
+        l.add(new Row(PAUSE, null, "pause-style", "Pause screen", "New, the classic Krovex one, Minecraft's own, or Spotlight", "pause escape menu vanilla spotlight camera custom pause appearance",
+            new Choice(new String[]{"New", "Krovex classic", "Vanilla", "Spotlight"}, KxPrefs::pauseChoice, KxPrefs::setPauseChoice), null));
+        l.add(new Row(PAUSE, "Cards on the new pause screen", "pause-media", "Media card", "The song that is playing, with play, pause and skip", "music spotify song media",
+            pref(p -> p.pauseMedia, (p, v) -> p.pauseMedia = v), newPauseOnly));
+        l.add(new Row(PAUSE, "Cards on the new pause screen", "pause-perf", "Performance card", "FPS and CPU use", "fps cpu performance",
+            pref(p -> p.pausePerf, (p, v) -> p.pausePerf = v), newPauseOnly));
+        l.add(new Row(PAUSE, "Cards on the new pause screen", "pause-player", "Player card", "Your head and name. Click it for your stats", "player skin head stats",
+            pref(p -> p.pausePlayer, (p, v) -> p.pausePlayer = v), newPauseOnly));
+
+        // Accessibility
+        l.add(new Row(ACCESSIBILITY, null, "menu-size", "Menu size", "Scales the menu and every Krovex screen. Applies when you let go", "scale size zoom ui gui bigger smaller",
+            new Slide(80, 130, 5, "%", this::pendingScale, v -> this.pending = v, this::commitScale), null));
+        l.add(new Row(ACCESSIBILITY, null, "larger-text", "Larger text", "Bigger descriptions and buttons everywhere", "text font size readable",
+            pref(p -> p.largerText, (p, v) -> p.largerText = v), null));
+        l.add(new Row(ACCESSIBILITY, null, "contrast", "High contrast", "Stronger borders and darker panels", "contrast borders visibility",
+            pref(p -> p.highContrast, (p, v) -> p.highContrast = v), null));
+        l.add(new Row(ACCESSIBILITY, null, "colour-blind", "Colour-blind friendly", "ON and OFF text on switches, and a mark on key conflicts", "color colour blind on off",
+            pref(p -> p.colourBlind, (p, v) -> p.colourBlind = v), null));
+        l.add(new Row(ACCESSIBILITY, null, "reduce-anim", "Reduce animations", "Turn off menu motion and fades", "motion animation fade sensitivity",
+            pref(p -> p.reduceAnimations, (p, v) -> p.reduceAnimations = v), null));
+        l.add(new Row(ACCESSIBILITY, null, "reduce-blur", "Reduce blur", "Solid panels instead of glass blur. Better FPS on slower PCs", "blur glass fps performance solid",
+            pref(p -> p.reduceBlur, (p, v) -> p.reduceBlur = v), null));
+
+        // Share
+        l.add(new Row(SHARE, null, "share-code", "Share code", "A short code with your modules, keys, sky, theme and HUD", "share code export import discord paste",
+            buttons(
+                new Btn(() -> "Get my code", SettingsUi.Style.PRIMARY, () -> openShare("export", "My setup")),
+                new Btn(() -> "Paste a code", SettingsUi.Style.NORMAL, () -> openShare("import", null))
+            ), null));
+        l.add(new Row(SHARE, null, "backup", "Backup file", "Your setup as krovex-setup.krovex in the game folder", "backup file save open export import",
+            buttons(
+                new Btn(() -> "Save file", SettingsUi.Style.NORMAL, SettingsPage::saveFile),
+                new Btn(() -> "Open file", SettingsUi.Style.NORMAL, SettingsPage::openFile)
+            ), null));
+        l.add(new Row(SHARE, null, "share-note", "", "Codes and files never include your account, sign-ins, worlds or servers. Importing asks first.", "",
+            new Note(), null));
+        return l;
+    }
+
+    private static Toggle pref(Predicate<KxPrefs> get, BiConsumer<KxPrefs, Boolean> set) {
+        return new Toggle(() -> get.test(KxPrefs.get()), v -> {
+            KxPrefs p = KxPrefs.get();
+            set.accept(p, v);
+            p.save();
+        });
+    }
+
+    private static Buttons buttons(Btn... list) {
+        return new Buttons(List.of(list));
+    }
+
+    private static String menuKeyLabel() {
+        KeyBinding key = KrovexClientMod.KROVEX_MENU_KEY;
+        return KxBind.capturing(key) && key != null ? "Press a key…" : KxBind.name(key);
+    }
+
+    private static void setMenuStyle(KxMenuScreen menu, int i) {
+        KxPrefs p = KxPrefs.get();
+        String next = i == 1 ? "classic" : "new";
+        if (next.equals(p.menuStyle)) {
+            return;
+        }
+
+        p.menuStyle = next;
+        p.save();
+        Screen parent = menu.parent();
+        MinecraftClient.getInstance().send(() -> {
+            KxMenuScreen reopened = KxMenuScreen.open(parent, "Settings");
+            reopened.settingsTab = MENU;
+            MinecraftClient.getInstance().setScreen(reopened);
+        });
+    }
+
+    private int pendingScale() {
+        return this.pending > 0 ? this.pending : KxPrefs.get().menuScale;
+    }
+
+    private void commitScale() {
+        KxPrefs p = KxPrefs.get();
+        if (this.pending > 0) {
+            p.menuScale = this.pending;
+        }
+
+        this.pending = -1;
+        p.save();
+    }
+
+    // ---------------------------------------------------------------- Page
 
     static void openShare(String kind, String name) {
         share = kind;
@@ -34,202 +287,495 @@ final class SettingsPage implements Page {
         shareAt = System.nanoTime();
     }
 
-    @Override public boolean modal() { return share != null; }
+    @Override
+    public boolean modal() {
+        return share != null;
+    }
 
-    @Override public boolean escape() {
-        if (share != null) { share = null; return true; }
-        return false;
+    @Override
+    public boolean escape() {
+        if (share != null) {
+            share = null;
+            return true;
+        } else if (this.openDrop != null) {
+            this.closeDrop();
+            return true;
+        } else if (!this.query.isEmpty()) {
+            this.query = "";
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    @Override
+    public void shown() {
+        this.closeDrop();
+    }
+
+    private static String category(String tab) {
+        for (Cat c : CATS) {
+            if (c.id().equals(tab)) {
+                return c.id();
+            }
+        }
+
+        return GENERAL;
+    }
+
+    private static Cat cat(String id) {
+        for (Cat c : CATS) {
+            if (c.id().equals(id)) {
+                return c;
+            }
+        }
+
+        return CATS.get(0);
+    }
+
+    private void closeDrop() {
+        this.openDrop = null;
+        this.dropList = null;
     }
 
     @Override
     public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
-        String[] tabs = {"General", "Accessibility", "Share"};
-        float tx = x;
-        for (String tab : tabs) {
-            float tw = Ui.pillW(tab);
-            boolean active = menu.settingsTab.equals(tab);
-            if (Kx.pill("set-tab-" + tab, "", tx, y, tw, 44, Pill.GLASS)) menu.settingsTab = tab;
-            if (active) Kx.box(tx, y, tw, 44, 22, Kx.on(), 0, 0);
-            Kx.textC(tab, tx + tw / 2, y + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
-            tx += tw + 8;
+        if (this.rows == null || this.rowsFor != menu) {
+            this.rows = this.buildRows(menu);
+            this.rowsFor = menu;
         }
-        float cy = y + 44 + 12, ch = y + h - cy;
-        switch (menu.settingsTab) {
-            case "Accessibility" -> accessibility(menu, x, cy, w, ch, t);
-            case "Share" -> shareTab(x, cy, w, ch, t);
-            default -> general(menu, x, cy, w, ch, t);
+
+        boolean deck = menu.deckShell();
+        String cat = category(menu.settingsTab);
+        if (!cat.equals(menu.settingsTab)) {
+            menu.settingsTab = cat;
         }
-        if (share != null) Kx.overlay(() -> drawShareWindow(menu));
+
+        if (!cat.equals(this.shownCat)) {
+            if (this.shownCat != null) {
+                this.catAt = System.nanoTime();
+            }
+
+            this.shownCat = cat;
+            this.closeDrop();
+        }
+
+        if (share != null) {
+            this.closeDrop();
+        }
+
+        // A press anywhere but the open list closes it. The page is occluded while the list is open, so that press does nothing else.
+        if (this.openDrop != null && Kx.pressPending() && !this.inDropList(Kx.pressX(), Kx.pressY())) {
+            this.closeDrop();
+        }
+
+        this.dropSeen = false;
+        float colW = w < 560.0F ? Math.max(120.0F, w * 0.28F) : Math.max(150.0F, Math.min(200.0F, w * 0.2F));
+        float gap = w < 640.0F ? 12.0F : 18.0F;
+        this.drawSidebar(menu, x, y, colW, h, cat, deck);
+        this.drawContent(x + colW + gap, y, w - colW - gap, h, t, cat, deck);
+        this.dropdownLayer(x, y, w, h);
+        if (this.openDrop != null) {
+            Kx.occlude(x, y, w, h);
+        }
+
+        if (share != null) {
+            Kx.overlay(() -> drawShareWindow(menu));
+        }
     }
 
-    // ------------------------------------------------------------------ General
+    private boolean inDropList(float px, float py) {
+        float[] r = this.dropList;
+        return r != null && px >= r[0] && py >= r[1] && px < r[0] + r[2] && py < r[1] + r[3];
+    }
 
-    private void general(KxMenuScreen menu, float x, float y, float w, float h, float t) {
-        KxPrefs p = KxPrefs.get();
-        var popup = KrovexClientMod.popupPreference();
-        var pause = KrovexClientMod.escapeMenuSettings();
-        String[][] rows = {
-                {"Reduce animations", "Turn off menu motion and fades"},
-                {"Reduce blur", "Solid panels instead of glass blur. Better FPS on slower PCs"},
-                {"Click sounds", "Soft sound on clicks and toggles"},
-                {"Quick popup", "The menu key opens a small popup instead of the full menu"},
-                {"Custom Pause Appearance", "Use the Krovex pause screen instead of the vanilla one"},
-                {"Play launch intro", "Show the Krovex logo animation when the game starts. Off goes straight to the title screen"},
-                {"Custom menu", "Use the Krovex screens everywhere. Off shows the normal Minecraft screens. This menu stays"},
-                {"Custom chat", "Use the Krovex chat. Off shows the normal Minecraft chat. Separate from Custom menu"}};
-        float cw = (w - 12) / 2, rh = Math.min(76, (h - 5 * 12) / 6);
-        float off = Kx.beginScroll("set-gen", x - 4, y - 4, w + 8, h + 8, 6 * rh + 5 * 12 + 8);
-        for (int i = 0; i < rows.length; i++) {
-            float rx = x + (i % 2) * (cw + 12), ry = y + (i / 2) * (rh + 12) - off;
-            boolean cur = switch (i) {
-                case 0 -> p.reduceAnimations; case 1 -> p.reduceBlur; case 2 -> p.clickSounds;
-                case 3 -> popup.showQuickPopup(); case 4 -> pause.customPauseAppearanceEnabled();
-                case 5 -> p.playIntro; case 6 -> p.customMenu; default -> p.customChat;
-            };
-            Kx.enter(t - Math.min(i * .07f, .28f), .5f, 12, .97f, rx + cw / 2, ry + rh / 2);
-            boolean nv = Ui.toggleRow("set-" + i, rows[i][0], rows[i][1], rx, ry, cw, rh, cur);
-            Kx.endEnter();
-            if (nv != cur) {
-                switch (i) {
-                    case 0 -> p.reduceAnimations = nv; case 1 -> p.reduceBlur = nv; case 2 -> p.clickSounds = nv;
-                    case 3 -> { popup.setShowQuickPopup(nv); popup.save(KrovexConfigPaths.popupPreferenceFile()); }
-                    case 4 -> { pause.setCustomPauseAppearanceEnabled(nv); pause.save(KrovexConfigPaths.escapeMenuSettingsFile()); }
-                    case 5 -> p.playIntro = nv; case 6 -> p.customMenu = nv; default -> p.customChat = nv;
+    // ---------------------------------------------------------------- left column
+
+    private void drawSidebar(KxMenuScreen menu, float x, float y, float w, float h, String cat, boolean deck) {
+        SettingsUi.panel(x, y, w, h);
+        float pad = 10.0F;
+        float fx = x + pad;
+        float fy = y + pad;
+        float fw = w - 2.0F * pad;
+        float fh = Math.max(32.0F, Kx.sz(14.0F) + 16.0F);
+        boolean hasText = !this.query.isEmpty();
+        // The clear button is hit-tested before the field so it wins the press; it is drawn after it.
+        boolean clear = hasText && Kx.area("set2-search-clear", fx + fw - fh, fy, fh, fh);
+        String before = this.query;
+        this.query = Kx.field(SEARCH_ID, this.query, "Search settings", fx, fy, fw, fh, 8.0F, Kx.solid(SettingsUi.controlFill()), 40);
+        if (clear) {
+            this.query = "";
+        }
+
+        if (hasText && SettingsUi.mouseIn(fx + fw - fh, fy, fh, fh) && Kx.over(fx + fw - fh, fy, fh, fh)) {
+            Kx.rect(fx + fw - fh + 5.0F, fy + 5.0F, fh - 10.0F, fh - 10.0F, 6.0F, 0x14FFFFFF);
+        }
+
+        Kx.icon(hasText ? SettingsUi.IC_CLOSE : SettingsUi.IC_SEARCH, fx + fw - fh + (fh - 14.0F) / 2.0F, fy + (fh - 14.0F) / 2.0F, 14.0F, 2.2F, SettingsUi.descText());
+        if (!this.query.equals(before)) {
+            Kx.scrollTo("set2-list-search", 0.0F);
+            this.closeDrop();
+        }
+
+        boolean searching = !this.query.isBlank();
+        float ts = Kx.sz(13.0F);
+        float rh = ts + 22.0F;
+        float cy = fy + fh + 12.0F;
+        float bx = x + 6.0F;
+        float bw = w - 12.0F;
+
+        for (Cat c : CATS) {
+            String id = "set2-cat-" + c.id();
+            boolean active = !searching && c.id().equals(cat);
+            boolean over = Kx.hover(id, bx, cy, bw, rh);
+            float hv = Kx.fade(id + "#h", over && !active, 0.12F);
+            if (active) {
+                Kx.rect(bx, cy, bw, rh, 7.0F, 0x1AFFFFFF);
+                Kx.rectRaw(bx, cy + 8.0F, 3.0F, rh - 16.0F, 1.5F, SettingsUi.accent(deck));
+            } else {
+                SettingsUi.hoverFill(bx, cy, bw, rh, 7.0F, hv);
+            }
+
+            int tc = active ? -1 : SettingsUi.navText();
+            Kx.icon(c.icon(), bx + 14.0F, cy + (rh - 16.0F) / 2.0F, 16.0F, 1.8F, tc);
+            int weight = active ? 700 : 500;
+            Kx.text(Kx.fit(c.title(), bw - 48.0F, ts, weight), bx + 40.0F, SettingsUi.mid(cy, rh, ts), ts, weight, tc);
+            if (Kx.area(id, bx, cy, bw, rh)) {
+                menu.settingsTab = c.id();
+                if (searching) {
+                    this.query = "";
                 }
-                p.save();
+
+                if (Kx.focused(SEARCH_ID)) {
+                    Kx.clearFocus();
+                }
+
+                this.closeDrop();
             }
+
+            cy += rh + 2.0F;
         }
-        // Menu background opacity
-        float ry = y + 4 * (rh + 12) - off;
-        Kx.glass(x, ry, cw, rh, 22);
-        Kx.text("Menu background opacity", x + 18, ry + 14, 15, 800, 0xFFFFFFFF);
-        float chipW = Kx.chipW(p.backgroundOpacity + "%", 11);
-        Kx.chip(p.backgroundOpacity + "%", x + cw - 18 - chipW, ry + 12);
-        float op = Kx.slider("set-bgop", x + 18, ry + rh - 14 - 28, cw - 36, 28, 0, 100, 1, p.backgroundOpacity);
-        if (Math.round(op) != p.backgroundOpacity) p.backgroundOpacity = Math.round(op);
-        if (ModulesPage.released("set-bgop")) p.save();
-        // Menu key
-        float mx = x + cw + 12;
-        var key = KrovexClientMod.KROVEX_MENU_KEY;
-        String label = KxBind.capturing(key) ? "Press a key…" : KxBind.name(key);
-        if (Ui.buttonRow("set-menukey", "Menu key", "Opens and closes this menu", label, mx, ry, cw, rh)) KxBind.start(key, "Menu key");
-        // Reset everything
-        ry += rh + 12;
-        Kx.glass(x, ry, cw, rh, 22);
-        Kx.text("Reset everything", x + 18, ry + rh / 2 - 18, 15, 800, 0xFFFFFFFF);
-        Kx.text("Back to the default modules, keys, sky and theme", x + 18, ry + rh / 2 + 2, Kx.sz(13), 500, Kx.SUB);
-        float bw = Ui.pillW("Reset");
-        boolean over = Kx.hover("set-reset", x + cw - 18 - bw, ry + (rh - 44) / 2, bw, 44);
-        Kx.box(x + cw - 18 - bw, ry + (rh - 44) / 2, bw, 44, 22, Kx.solid(0x1AFFFFFF), 1, 0x80FFFFFF);
-        if (Kx.fade("set-reset#h", over, .15f) > 0) Kx.rect(x + cw - 18 - bw, ry + (rh - 44) / 2, bw, 44, 22, 0x24FFFFFF);
-        Kx.textC("Reset", x + cw - 18 - bw / 2, ry + (rh - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
-        if (Kx.area("set-reset", x + cw - 18 - bw, ry + (rh - 44) / 2, bw, 44))
-            Kx.confirmReset("Everything in Krovex goes back to default: modules, keys, sky, theme and HUD.", () -> { ResetAll.run(); menu.settingsTab = "General"; });
-        // Auto-update: the "auto-update" module, shown here instead of on the Modules page
-        var mods = KrovexClientMod.moduleStateStore();
-        if (mods != null) {
-            var au = mods.stateFor("auto-update");
-            boolean auOn = au.enabled();
-            boolean auNew = Ui.toggleRow("set-autoupdate", "Auto-update", "Gets new Krovex versions by itself. They install when you close the game", mx, ry, cw, rh, auOn);
-            if (auNew != auOn) { au.setEnabled(auNew); mods.save(); }
-        }
-        Kx.endScroll();
     }
 
-    // ------------------------------------------------------------------ Accessibility
+    // ---------------------------------------------------------------- right side
 
-    private void accessibility(KxMenuScreen menu, float x, float y, float w, float h, float t) {
-        KxPrefs p = KxPrefs.get();
-        // Menu size card (span 2)
-        float ch = 190;
-        Kx.enter(t, .5f, 12, .97f, x + w / 2, y + ch / 2);
-        Kx.glass(x, y, w, ch, 22);
-        Kx.text("Menu size", x + 18, y + 16, 15, 800, 0xFFFFFFFF);
-        float cw = Kx.chipW(pendingScale(p) + "%", 11);
-        Kx.chip(pendingScale(p) + "%", x + w - 18 - cw, y + 14);
-        Kx.text("Scales the whole menu and every Krovex screen in game. The sample below shows the effect.", x + 18, y + 40, Kx.sz(13), 500, Kx.SUB);
-        float v = Kx.slider("set-ui-scale", x + 18, y + 60, w - 36, 28, 80, 130, 5, pendingScale(p));
-        pending = Math.round(v);
-        if (ModulesPage.released("set-ui-scale")) { p.menuScale = pending; pending = -1; p.save(); }
-        // sample: drawn at the chosen size relative to now
-        float sy = y + 98, sh = ch - 98 - 16;
-        Kx.box(x + 18, sy, w - 36, sh, 16, Kx.solid(0x731A0B3D), 1, 0x40FFFFFF);
-        Kx.clip(x + 18, sy, w - 36, sh);
-        float z = pendingScale(p) / (float) p.menuScale;
-        var m = Kx.c.getMatrices();
-        m.pushMatrix();
-        m.translate(Kx.px(x + 28), Kx.px(sy + 10));
-        m.scale(z, z);
-        Kx.text("Sample setting", 0, 2, 15, 800, 0xFFFFFFFF);
-        Kx.text("This is how text and buttons will look", 0, 22, Kx.sz(13), 500, Kx.SUB);
-        Kx.glass(300, 0, Ui.pillW("Button"), 44, 22);
-        Kx.textC("Button", 300 + Ui.pillW("Button") / 2, (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
-        m.popMatrix();
-        Kx.unclip();
-        Kx.endEnter();
-        // toggles
-        String[][] rows = {{"Larger text", "Bigger descriptions and buttons everywhere"},
-                {"High contrast", "Stronger borders and darker panels"},
-                {"Colour-blind friendly", "ON and OFF text on switches, and a warning mark on conflicts"}};
-        float half = (w - 12) / 2, rh = 76, ry = y + ch + 12;
-        for (int i = 0; i < 3; i++) {
-            float rx = x + (i % 2) * (half + 12), yy = ry + (i / 2) * (rh + 12);
-            boolean cur = i == 0 ? p.largerText : i == 1 ? p.highContrast : p.colourBlind;
-            Kx.enter(t - .07f * (i + 1), .5f, 12, .97f, rx + half / 2, yy + rh / 2);
-            boolean nv = Ui.toggleRow("acc-" + i, rows[i][0], rows[i][1], rx, yy, half, rh, cur);
+    private void drawContent(float x, float y, float w, float h, float t, String cat, boolean deck) {
+        String q = this.query.trim().toLowerCase(Locale.ROOT);
+        boolean searching = !q.isEmpty();
+        List<Item> items = searching ? this.searchItems(q) : this.categoryItems(cat);
+        float since = Math.min(t, (System.nanoTime() - this.catAt) / 1.0E9F);
+        Kx.enter(since, 0.3F, 6.0F, 1.0F, x + w / 2.0F, y + h / 2.0F);
+
+        try {
+            String title;
+            String desc;
+            if (searching) {
+                long n = items.stream().filter(i -> i.row() != null).count();
+                title = "Search results";
+                desc = n == 0 ? "Nothing found" : n == 1 ? "1 setting found" : n + " settings found";
+            } else {
+                Cat c = cat(cat);
+                title = c.title();
+                desc = c.desc();
+            }
+
+            Kx.text(Kx.fit(title, w - 8.0F, 20.0F, 700), x + 2.0F, y + 4.0F, 20.0F, 700, -1);
+            float ds = Kx.sz(13.0F);
+            Kx.text(Kx.fit(desc, w - 8.0F, ds, 500), x + 2.0F, y + 32.0F, ds, 500, SettingsUi.descText());
+            float headerH = 32.0F + ds + 16.0F;
+            float ly = y + headerH;
+            float lh = h - headerH;
+            if (lh <= 0.0F) {
+                return;
+            }
+
+            if (items.isEmpty()) {
+                this.emptyState(x, ly, w, lh);
+                return;
+            }
+
+            float contentH = 4.0F;
+            for (Item it : items) {
+                contentH += it.height();
+            }
+
+            float off = Kx.beginScroll(searching ? "set2-list-search" : "set2-list-" + cat, x, ly, w, lh, contentH);
+
+            try {
+                float iy = ly - off;
+                float iw = w - 10.0F;
+                for (Item it : items) {
+                    if (it.row() == null) {
+                        SettingsUi.section(it.header(), x + 4.0F, iy + it.height() - 19.0F);
+                    } else {
+                        this.drawRow(it.row(), x, iy, iw, rowHeight(it.row()), deck);
+                    }
+
+                    iy += it.height();
+                }
+            } finally {
+                Kx.endScroll();
+            }
+        } finally {
             Kx.endEnter();
-            if (nv != cur) {
-                if (i == 0) p.largerText = nv; else if (i == 1) p.highContrast = nv; else p.colourBlind = nv;
-                p.save();
+        }
+    }
+
+    private void emptyState(float x, float y, float w, float h) {
+        float cx = x + w / 2.0F;
+        float cy = y + Math.min(h / 2.0F, 120.0F);
+        Kx.icon(SettingsUi.IC_SEARCH, cx - 14.0F, cy - 44.0F, 28.0F, 1.8F, SettingsUi.sectionText());
+        String msg = "No settings match “" + this.query.trim() + "”";
+        Kx.textC(Kx.fit(msg, w - 24.0F, 15.0F, 700), cx, cy, 15.0F, 700, -1, Kx.Font.BODY);
+        Kx.textC("Try another word, like “sound” or “pause”", cx, cy + 24.0F, Kx.sz(13.0F), 500, SettingsUi.descText(), Kx.Font.BODY);
+    }
+
+    private static float rowHeight(Row r) {
+        if (r.control() instanceof Note) {
+            return Kx.sz(12.0F) + 18.0F;
+        }
+
+        return Math.max(54.0F, Kx.sz(14.0F) + Kx.sz(12.0F) + 30.0F);
+    }
+
+    private static Item row(Row r) {
+        return new Item(r, null, rowHeight(r) + 6.0F);
+    }
+
+    private static Item header(String label, boolean first) {
+        return new Item(null, label.toUpperCase(Locale.ROOT), first ? 22.0F : 34.0F);
+    }
+
+    private List<Item> categoryItems(String cat) {
+        List<Item> out = new ArrayList<>();
+        String section = null;
+
+        for (Row r : this.rows) {
+            if (r.cat().equals(cat)) {
+                if (r.section() != null && !r.section().equals(section)) {
+                    out.add(header(r.section(), out.isEmpty()));
+                }
+
+                section = r.section();
+                out.add(row(r));
             }
         }
-        float rx = x + half + 12, yy = ry + rh + 12;
-        Kx.enter(t - .28f, .5f, 12, .97f, rx + half / 2, yy + rh / 2);
-        if (Ui.buttonRow("acc-general", "Reduce animations and blur", "Also help with motion sensitivity. Find them in General.", "Open General", rx, yy, half, rh))
-            menu.settingsTab = "General";
-        Kx.endEnter();
+
+        return out;
     }
 
-    /** While the Menu size slider is dragged the value is previewed in the sample, and applied on release. */
-    private int pending = -1;
-    private int pendingScale(KxPrefs p) { return pending > 0 ? pending : p.menuScale; }
+    private List<Item> searchItems(String q) {
+        String[] words = q.split("\\s+");
+        List<Item> out = new ArrayList<>();
 
-    // ------------------------------------------------------------------ Share tab
+        for (Cat c : CATS) {
+            boolean any = false;
 
-    private void shareTab(float x, float y, float w, float h, float t) {
-        float cw = (w - 12) / 2, ch = 200;
-        Kx.enter(t, .5f, 12, .97f, x + cw / 2, y + ch / 2);
-        card(x, y, cw, ch, "Share code", "Share your setup",
-                "Get a short code to post on Discord. Anyone can paste it to get your modules, keybinds, sky, theme and HUD layout.");
-        float by = y + ch - 22 - 44;
-        if (Ui.whitePill("share-get", "Get my code", x + 22, by, Ui.pillW("Get my code"), 44)) openShare("export", "My setup");
-        if (Ui.smallPill("share-paste", "Paste a code", x + 22 + Ui.pillW("Get my code") + 8, by, Ui.pillW("Paste a code"), 44)) openShare("import", null);
-        Kx.endEnter();
-        float rx = x + cw + 12;
-        Kx.enter(t - .07f, .5f, 12, .97f, rx + cw / 2, y + ch / 2);
-        card(rx, y, cw, ch, "Backup file", "Save to a file",
-                "The same setup as a .krovex file in your game folder. Good for backups before you try something new.");
-        if (Ui.smallPill("share-save", "Save file", rx + 22, by, Ui.pillW("Save file"), 44)) saveFile();
-        if (Ui.smallPill("share-open", "Open file", rx + 22 + Ui.pillW("Save file") + 8, by, Ui.pillW("Open file"), 44)) openFile();
-        Kx.endEnter();
-        float sy = y + ch + 12;
-        Kx.enter(t - .14f, .5f, 12, .97f, x + w / 2, sy + 30);
-        Kx.glass(x, sy, w, 60, 22);
-        float cwid = Kx.chip("Safe", x + 18, sy + 18);
-        Kx.text("A code never includes your account, Spotify sign-in, worlds or servers. Importing asks first and tells you what will change.",
-                x + 18 + cwid + 12, sy + 22, Kx.sz(13), 500, Kx.SUB);
-        Kx.endEnter();
+            for (Row r : this.rows) {
+                if (r.cat().equals(c.id()) && r.searchable() && matches(r, words)) {
+                    if (!any) {
+                        out.add(header(c.title(), out.isEmpty()));
+                        any = true;
+                    }
+
+                    out.add(row(r));
+                }
+            }
+        }
+
+        return out;
     }
 
-    private static void card(float x, float y, float w, float h, String chip, String title, String text) {
-        Kx.glass(x, y, w, h, 22);
-        Kx.gloss(x, y, w, h, 22);
-        Kx.chip(chip, x + 22, y + 22);
-        Kx.head(title, x + 22, y + 22 + 27 + 12, 18, 500, 0xFFFFFFFF);
-        Kx.para(text, x + 22, y + 22 + 27 + 12 + 24 + 6, w - 44, Kx.sz(13), 500, Kx.SUB, 1.5f);
+    private static boolean matches(Row r, String[] words) {
+        String hay = (r.label() + " " + r.desc() + " " + r.keywords() + " " + (r.section() == null ? "" : r.section())).toLowerCase(Locale.ROOT);
+
+        for (String word : words) {
+            if (!word.isEmpty() && !hay.contains(word)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    static Path backupFile() { return MinecraftClient.getInstance().runDirectory.toPath().resolve("krovex-setup.krovex"); }
+    private static float controlWidth(Control c, float rowW) {
+        if (c instanceof Toggle) {
+            return SettingsUi.SWITCH_W;
+        } else if (c instanceof Choice) {
+            return Math.clamp(rowW * 0.24F, 120.0F, 170.0F);
+        } else if (c instanceof Slide) {
+            return Math.clamp(rowW * 0.3F, 150.0F, 250.0F);
+        } else if (c instanceof Buttons b) {
+            float sum = 0.0F;
+
+            for (Btn btn : b.list()) {
+                sum += SettingsUi.buttonW(btn.label().get()) + 8.0F;
+            }
+
+            return Math.max(0.0F, sum - 8.0F);
+        } else {
+            return 0.0F;
+        }
+    }
+
+    private void drawRow(Row r, float x, float y, float w, float h, boolean deck) {
+        String id = "set2-" + r.id();
+        if (r.control() instanceof Note) {
+            float ds = Kx.sz(12.0F);
+            Kx.icon(SettingsUi.IC_INFO, x + 4.0F, y + (h - 14.0F) / 2.0F, 14.0F, 2.0F, SettingsUi.sectionText());
+            Kx.text(Kx.fit(r.desc(), w - 30.0F, ds, 500), x + 26.0F, SettingsUi.mid(y, h, ds), ds, 500, SettingsUi.descText());
+            return;
+        }
+
+        String reason = r.reason();
+        boolean on = reason == null;
+        if (!on) {
+            Kx.pushAlpha(0.45F);
+        }
+
+        try {
+            boolean over = on && Kx.hover(id + "-row", x, y, w, h);
+            SettingsUi.row(x, y, w, h, Kx.fade(id + "-row#h", over, 0.12F));
+            float pad = 16.0F;
+            float cw = controlWidth(r.control(), w);
+            float textW = Math.max(40.0F, w - 2.0F * pad - cw - 16.0F);
+            float ts = Kx.sz(14.0F);
+            float ds = Kx.sz(12.0F);
+            float ty = y + (h - (ts + 5.0F + ds)) / 2.0F - ts * 0.30F;
+            Kx.text(Kx.fit(r.label(), textW, ts, 700), x + pad, ty, ts, 700, -1);
+            Kx.text(Kx.fit(on ? r.desc() : reason, textW, ds, 500), x + pad, ty + ts + 5.0F, ds, 500, SettingsUi.descText());
+            float right = x + w - pad;
+            float ch = SettingsUi.CONTROL_H;
+            float cy = y + (h - ch) / 2.0F;
+            switch (r.control()) {
+                case Toggle tg -> {
+                    boolean v = tg.get().getAsBoolean();
+                    SettingsUi.switchTrack(id, right - SettingsUi.SWITCH_W, y + (h - SettingsUi.SWITCH_H) / 2.0F, v, deck);
+                    // The whole row flips the switch.
+                    if (on && Kx.area(id, x, y, w, h)) {
+                        tg.set().accept(!v);
+                    }
+                }
+                case Choice c -> {
+                    String[] opts = c.options();
+                    int cur = Math.clamp(c.get().getAsInt(), 0, opts.length - 1);
+                    boolean open = on && this.openDrop == r;
+                    float bx = right - cw;
+                    if (SettingsUi.dropBox(id + "-dd", opts[cur], bx, cy, cw, ch, open, on, deck)) {
+                        if (open) {
+                            this.closeDrop();
+                        } else {
+                            this.openDrop = r;
+                            this.dropList = null;
+                        }
+
+                        open = this.openDrop == r;
+                    }
+
+                    if (open) {
+                        this.dropSeen = true;
+                        this.dropBox[0] = bx;
+                        this.dropBox[1] = cy;
+                        this.dropBox[2] = cw;
+                        this.dropBox[3] = ch;
+                    }
+                }
+                case Slide s -> {
+                    String sid = id + "-slider";
+                    float valW = Kx.textW(s.max() + s.unit(), Kx.sz(13.0F), 700) + 6.0F;
+                    float trackW = Math.max(40.0F, cw - valW - 12.0F);
+                    int v = s.get().getAsInt();
+                    int nv = SettingsUi.slider(sid, right - cw, y + (h - 22.0F) / 2.0F, trackW, 22.0F, s.min(), s.max(), s.step(), v, on, deck);
+                    if (nv != v) {
+                        s.drag().accept(nv);
+                    }
+
+                    if (ModulesPage.released(sid)) {
+                        s.release().run();
+                    }
+
+                    float vs = Kx.sz(13.0F);
+                    Kx.textR(nv + s.unit(), right, SettingsUi.mid(y, h, vs), vs, 700, -1);
+                }
+                case Buttons b -> {
+                    float bx = right;
+                    List<Btn> list = b.list();
+
+                    for (int i = list.size() - 1; i >= 0; i--) {
+                        Btn btn = list.get(i);
+                        String label = btn.label().get();
+                        float bw = SettingsUi.buttonW(label);
+                        bx -= bw;
+                        if (SettingsUi.button(id + "-b" + i, label, btn.style(), bx, cy, bw, ch, on, deck)) {
+                            btn.run().run();
+                        }
+
+                        bx -= 8.0F;
+                    }
+                }
+                case Note n -> {
+                }
+            }
+        } finally {
+            if (!on) {
+                Kx.popAlpha();
+            }
+        }
+    }
+
+    /** Handles the open dropdown's options (clickedTop, outside every clip) and queues its list as an overlay. */
+    private void dropdownLayer(float px, float py, float pw, float ph) {
+        Row r = this.openDrop;
+        if (r == null) {
+            return;
+        }
+
+        if (!this.dropSeen || !(r.control() instanceof Choice c) || r.reason() != null) {
+            this.closeDrop();
+            return;
+        }
+
+        String[] opts = c.options();
+        float itemH = Math.max(30.0F, Kx.sz(13.0F) + 16.0F);
+        float pad = 4.0F;
+        float lw = this.dropBox[2];
+        float lh = opts.length * itemH + 2.0F * pad;
+        float lx = this.dropBox[0];
+        float ly = this.dropBox[1] + this.dropBox[3] + 4.0F;
+        if (ly + lh > py + ph) {
+            ly = this.dropBox[1] - 4.0F - lh;
+        }
+
+        ly = Math.max(py, ly);
+        this.dropList = new float[]{lx, ly, lw, lh};
+        int cur = Math.clamp(c.get().getAsInt(), 0, opts.length - 1);
+        int picked = -1;
+
+        for (int i = 0; i < opts.length; i++) {
+            if (Kx.clickedTop("set2-ddo-" + i, lx + pad, ly + pad + i * itemH, lw - 2.0F * pad, itemH)) {
+                picked = i;
+            }
+        }
+
+        if (picked >= 0) {
+            Kx.blip();
+            this.closeDrop();
+            if (picked != cur) {
+                c.set().accept(picked);
+            }
+
+            return;
+        }
+
+        float fly = ly;
+        Kx.overlay(() -> SettingsUi.dropList(opts, cur, lx, fly, lw, lh, itemH, pad));
+    }
+
+    // ---------------------------------------------------------------- backup file
+
+    static Path backupFile() {
+        return MinecraftClient.getInstance().runDirectory.toPath().resolve("krovex-setup.krovex");
+    }
 
     private static void saveFile() {
         try {
@@ -243,126 +789,210 @@ final class SettingsPage implements Page {
 
     private static void openFile() {
         Thread th = new Thread(() -> {
-            String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Open a Krovex setup file",
-                    backupFile().toString(), null, "Krovex setup (*.krovex)", false);
-            if (path == null) return;
-            String text;
-            try { text = Files.readString(Path.of(path), StandardCharsets.UTF_8).strip(); } catch (Exception e) { text = ""; }
-            String code = text;
-            MinecraftClient.getInstance().execute(() -> {
-                openShare("import", null);
-                shareText = code;
-                shareRes = KxSnapshot.parse(code);
-                fileError = !shareRes.ok();
-            });
+            String path = TinyFileDialogs.tinyfd_openFileDialog("Open a Krovex setup file", backupFile().toString(), null, "Krovex setup (*.krovex)", false);
+            if (path != null) {
+                String text;
+                try {
+                    text = Files.readString(Path.of(path), StandardCharsets.UTF_8).strip();
+                } catch (Exception e) {
+                    text = "";
+                }
+
+                String code = text;
+                MinecraftClient.getInstance().execute(() -> {
+                    openShare("import", null);
+                    shareText = code;
+                    shareRes = KxSnapshot.parse(code);
+                    fileError = !shareRes.ok();
+                });
+            }
         }, "krovex-open-setup");
         th.setDaemon(true);
         th.start();
     }
 
-    // ------------------------------------------------------------------ the share window
+    // ---------------------------------------------------------------- share dialog (shared with ModulesPage and ProfilesPage)
 
     static void drawShareWindow(KxMenuScreen menu) {
         Kx.beginModal();
-        float W = Kx.W, H = Kx.H;
-        Kx.rect(32, 32, W - 64, H - 64, 34, 0x99080218);
+        float W = Kx.W;
+        float H = Kx.H;
+        Kx.rect(32.0F, 32.0F, W - 64.0F, H - 64.0F, 34.0F, -1727528424);
         boolean export = "export".equals(share);
         Map<String, Object> snap = export ? KxSnapshot.capture(shareName.isEmpty() ? "My setup" : shareName, true) : null;
         String code = export ? KxSnapshot.encode(snap) : "";
-        String title = export ? "Share " + (shareName.isEmpty() || shareName.equals("My setup") ? "my setup" : shareName) : "Paste a share code";
-        String sub = export ? "Post this code anywhere. It holds modules, keybinds, sky, theme and HUD layout, and nothing about your account."
-                : "Paste a code from a friend or Discord. It becomes a new profile, so your own settings are never overwritten.";
-        float w = 620, pad = 26;
-        List<String> subLines = Kx.wrap(sub, w - 2 * pad, Kx.sz(14), 500);
-        float h = pad + 44 + 12 + subLines.size() * Kx.sz(14) * 1.5f + 12;
-        List<String> codeLines = export ? Kx.wrap(breakable(code), w - 2 * pad - 28, 12, 500) : List.of();
-        if (export) h += Math.min(96, codeLines.size() * 18 + 24) + 12 + 27 + 12 + 44;
-        else {
-            h += 52 + 12;
-            if (fileError) h += 150 + 12;
-            else if (shareRes != null && !shareRes.ok()) h += 44 + 12;
-            else if (shareRes != null) h += 140 + 12;
-            h += 44;
+        String title = export ? "Share " + (!shareName.isEmpty() && !shareName.equals("My setup") ? shareName : "my setup") : "Paste a share code";
+        String sub = export
+            ? "Post this code anywhere. It holds modules, keybinds, sky, theme and HUD layout, and nothing about your account."
+            : "Paste a code from a friend or Discord. It becomes a new profile, so your own settings are never overwritten.";
+        float w = 620.0F;
+        float pad = 26.0F;
+        List<String> subLines = Kx.wrap(sub, w - 2.0F * pad, Kx.sz(14.0F), 500);
+        float h = pad + 44.0F + 12.0F + subLines.size() * Kx.sz(14.0F) * 1.5F + 12.0F;
+        List<String> codeLines = export ? Kx.wrap(breakable(code), w - 2.0F * pad - 28.0F, 12.0F, 500) : List.of();
+        if (export) {
+            h += Math.min(96, codeLines.size() * 18 + 24) + 12 + 27 + 12 + 44;
+        } else {
+            h += 64.0F;
+            if (fileError) {
+                h += 162.0F;
+            } else if (shareRes != null && !shareRes.ok()) {
+                h += 56.0F;
+            } else if (shareRes != null) {
+                h += 152.0F;
+            }
+
+            h += 44.0F;
         }
+
         h += pad;
-        float x = (W - w) / 2, y = (H - h) / 2;
-        float age = (System.nanoTime() - shareAt) / 1e9f;
-        Kx.enter(age, .5f, 12, .97f, W / 2, H / 2);
-        Kx.glass(x, y, w, h, 28, Kx.grad(160, 0xF7401E8C, 0xFA1A0B3D));
-        Kx.head(title, x + pad, y + pad + 10, 20, 500, 0xFFFFFFFF);
-        boolean close = Kx.pill("share-x", "✕", x + w - pad - 44, y + pad, 44, 44, Pill.GLASS);
-        float cy = y + pad + 44 + 12;
-        for (String l : subLines) { Kx.text(l, x + pad, cy, Kx.sz(14), 500, Kx.SUB); cy += Kx.sz(14) * 1.5f; }
-        cy += 12;
+        float x = (W - w) / 2.0F;
+        float y = (H - h) / 2.0F;
+        float age = (float)(System.nanoTime() - shareAt) / 1.0E9F;
+        Kx.enter(age, 0.5F, 12.0F, 0.97F, W / 2.0F, H / 2.0F);
+        Kx.glass(x, y, w, h, 28.0F, Kx.grad(160.0, -146792820, -98956483));
+        Kx.head(title, x + pad, y + pad + 10.0F, 20.0F, 500, -1);
+        boolean close = Kx.pill("share-x", "✕", x + w - pad - 44.0F, y + pad, 44.0F, 44.0F, Kx.Pill.GLASS);
+        float cy = y + pad + 44.0F + 12.0F;
+
+        for (String l : subLines) {
+            Kx.text(l, x + pad, cy, Kx.sz(14.0F), 500, -2700041);
+            cy += Kx.sz(14.0F) * 1.5F;
+        }
+
+        cy += 12.0F;
         if (export) {
             float bh = Math.min(96, codeLines.size() * 18 + 24);
-            Kx.glass(x + pad, cy, w - 2 * pad, bh, 16);
-            Kx.clip(x + pad, cy, w - 2 * pad, bh);
-            for (int i = 0; i < codeLines.size(); i++) Kx.text(codeLines.get(i), x + pad + 14, cy + 12 + i * 18, 12, 500, 0xFFFFFFFF);
+            Kx.glass(x + pad, cy, w - 2.0F * pad, bh, 16.0F);
+            Kx.clip(x + pad, cy, w - 2.0F * pad, bh);
+
+            for (int i = 0; i < codeLines.size(); i++) {
+                Kx.text(codeLines.get(i), x + pad + 14.0F, cy + 12.0F + i * 18, 12.0F, 500, -1);
+            }
+
             Kx.unclip();
-            cy += bh + 12;
+            cy += bh + 12.0F;
             float chx = x + pad;
-            for (String c : KxSnapshot.chips(snap)) chx += Kx.chip(c, chx, cy) + 6;
-            cy += 27 + 12;
-            float bw = (w - 2 * pad - 10) / 2;
-            if (Kx.pill("share-done", "Done", x + pad, cy, bw, 44, Pill.GLASS)) close = true;
-            if (Kx.pill("share-copy", "Copy code", x + pad + bw + 10, cy, bw, 44, Pill.WHITE)) {
+
+            for (String c : KxSnapshot.chips(snap)) {
+                chx += Kx.chip(c, chx, cy) + 6.0F;
+            }
+
+            cy += 39.0F;
+            float bw = (w - 2.0F * pad - 10.0F) / 2.0F;
+            if (Kx.pill("share-done", "Done", x + pad, cy, bw, 44.0F, Kx.Pill.GLASS)) {
+                close = true;
+            }
+
+            if (Kx.pill("share-copy", "Copy code", x + pad + bw + 10.0F, cy, bw, 44.0F, Kx.Pill.WHITE)) {
                 MinecraftClient.getInstance().keyboard.setClipboard(code);
                 Kx.toast("Code copied");
             }
         } else {
             String before = shareText;
-            shareText = Kx.field("share-in", shareText, "Paste a code that starts with KRX1-", x + pad, cy, w - 2 * pad, 52, 16, null, 20000);
-            if (!shareText.equals(before)) { shareRes = null; fileError = false; }
-            cy += 52 + 12;
-            if (fileError) {
-                Kx.glass(x + pad, cy, w - 2 * pad, 150, 22);
-                Kx.chip("Import · error", x + pad + 18, cy + 16, 0xFF991B1B, 11);
-                Kx.head("That setup file did not load", x + pad + 18, cy + 52, 18, 500, 0xFFFFFFFF);
-                Kx.text("The file is not a Krovex setup or is damaged. Nothing was changed.", x + pad + 18, cy + 80, Kx.sz(14), 500, Kx.SUB);
-                if (Ui.smallPill("share-another", "Choose another file", x + pad + 18, cy + 150 - 14 - 36, Ui.pillW("Choose another file"), 36)) openFile();
-                cy += 150 + 12;
-            } else if (shareRes != null && !shareRes.ok()) {
-                Kx.box(x + pad, cy, w - 2 * pad, 44, 14, Kx.solid(0xFF7F1D1D), 1, 0x4DFFFFFF);
-                Kx.text(Kx.fit(shareRes.msg(), w - 2 * pad - 28, Kx.sz(13), 700), x + pad + 14, cy + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
-                cy += 44 + 12;
-            } else if (shareRes != null) {
-                Kx.box(x + pad, cy, w - 2 * pad, 140, 14, Kx.solid(0x991A0B3D), 1, 0x40FFFFFF);
-                Kx.text(shareRes.msg(), x + pad + 14, cy + 12, 14, 800, 0xFFFFFFFF);
-                float chx = x + pad + 14;
-                for (String c : KxSnapshot.chips(shareRes.snap())) chx += Kx.chip(c, chx, cy + 38) + 6;
-                Kx.para("Importing adds a new profile and switches to it. Your current settings stay saved in your own profile, so nothing is lost. Switch back any time in Profiles.",
-                        x + pad + 14, cy + 74, w - 2 * pad - 28, Kx.sz(13), 500, Kx.SUB, 1.4f);
-                cy += 140 + 12;
+            shareText = Kx.field("share-in", shareText, "Paste a code that starts with KRX", x + pad, cy, w - 2.0F * pad, 52.0F, 16.0F, null, 20000);
+            if (!shareText.equals(before)) {
+                shareRes = null;
+                fileError = false;
             }
-            float bw = (w - 2 * pad - 20) / 3;
-            if (Kx.pill("share-cancel", "Cancel", x + pad, cy, bw, 44, Pill.GLASS)) close = true;
-            if (Kx.pill("share-check", "Check code", x + pad + bw + 10, cy, bw, 44, Pill.GLASS)) { shareRes = KxSnapshot.parse(shareText); fileError = false; }
+
+            cy += 64.0F;
+            if (fileError) {
+                Kx.glass(x + pad, cy, w - 2.0F * pad, 150.0F, 22.0F);
+                Kx.chip("Import · error", x + pad + 18.0F, cy + 16.0F, -6743269, 11.0F);
+                Kx.head("That setup file did not load", x + pad + 18.0F, cy + 52.0F, 18.0F, 500, -1);
+                Kx.text("The file is not a Krovex setup or is damaged. Nothing was changed.", x + pad + 18.0F, cy + 80.0F, Kx.sz(14.0F), 500, -2700041);
+                if (Ui.smallPill("share-another", "Choose another file", x + pad + 18.0F, cy + 150.0F - 14.0F - 36.0F, Ui.pillW("Choose another file"), 36.0F)) {
+                    openFile();
+                }
+
+                cy += 162.0F;
+            } else if (shareRes != null && !shareRes.ok()) {
+                Kx.box(x + pad, cy, w - 2.0F * pad, 44.0F, 14.0F, Kx.solid(-8446691), 1.0F, 1308622847);
+                Kx.text(
+                    Kx.fit(shareRes.msg(), w - 2.0F * pad - 28.0F, Kx.sz(13.0F), 700),
+                    x + pad + 14.0F,
+                    cy + (44.0F - Kx.sz(13.0F)) / 2.0F,
+                    Kx.sz(13.0F),
+                    700,
+                    -1
+                );
+                cy += 56.0F;
+            } else if (shareRes != null) {
+                Kx.box(x + pad, cy, w - 2.0F * pad, 140.0F, 14.0F, Kx.solid(-1726346435), 1.0F, 1090519039);
+                Kx.text(shareRes.msg(), x + pad + 14.0F, cy + 12.0F, 14.0F, 800, -1);
+                float chx = x + pad + 14.0F;
+
+                for (String c : KxSnapshot.chips(shareRes.snap())) {
+                    chx += Kx.chip(c, chx, cy + 38.0F) + 6.0F;
+                }
+
+                Kx.para(
+                    "Importing adds a new profile and switches to it. Your current settings stay saved in your own profile, so nothing is lost. Switch back any time in Profiles.",
+                    x + pad + 14.0F,
+                    cy + 74.0F,
+                    w - 2.0F * pad - 28.0F,
+                    Kx.sz(13.0F),
+                    500,
+                    -2700041,
+                    1.4F
+                );
+                cy += 152.0F;
+            }
+
+            float bw = (w - 2.0F * pad - 20.0F) / 3.0F;
+            if (Kx.pill("share-cancel", "Cancel", x + pad, cy, bw, 44.0F, Kx.Pill.GLASS)) {
+                close = true;
+            }
+
+            if (Kx.pill("share-check", "Check code", x + pad + bw + 10.0F, cy, bw, 44.0F, Kx.Pill.GLASS)) {
+                shareRes = KxSnapshot.parse(shareText);
+                fileError = false;
+            }
+
             boolean ready = shareRes != null && shareRes.ok();
-            Kx.pushAlpha(ready ? 1 : .4f);
-            boolean apply = Ui.whitePill("share-apply", "Import as new profile", x + pad + 2 * (bw + 10), cy, bw, 44);
+            Kx.pushAlpha(ready ? 1.0F : 0.4F);
+            boolean apply = Ui.whitePill("share-apply", "Import as new profile", x + pad + 2.0F * (bw + 10.0F), cy, bw, 44.0F);
             Kx.popAlpha();
             if (apply) {
                 KxSnapshot.Parsed r = ready ? shareRes : KxSnapshot.parse(shareText);
-                if (!r.ok()) shareRes = r;
-                else if (KxProfiles.full()) shareRes = new KxSnapshot.Parsed(false, "Profile limit reached. Delete a profile first, then import again.", null);
-                else { KxProfiles.importSnapshot(r.snap()); close = true; }
+                if (!r.ok()) {
+                    shareRes = r;
+                } else if (KxProfiles.full()) {
+                    shareRes = new KxSnapshot.Parsed(false, "Profile limit reached. Delete a profile first, then import again.", null);
+                } else {
+                    KxProfiles.importSnapshot(r.snap());
+                    close = true;
+                }
             }
         }
+
         Kx.endEnter();
-        if (Kx.pressPending() && !Kx.over(x, y, w, h) && !overDialog(x, y, w, h)) close = true;
+        if (Kx.pressPending() && !Kx.over(x, y, w, h) && !overDialog(x, y, w, h)) {
+            close = true;
+        }
+
         Kx.endModal();
-        if (close) share = null;
+        if (close) {
+            share = null;
+        }
     }
 
     private static boolean overDialog(float x, float y, float w, float h) {
         return Kx.pressX() >= x && Kx.pressY() >= y && Kx.pressX() < x + w && Kx.pressY() < y + h;
     }
 
-    /** Lets a long code wrap: a space every 48 characters (only for display). */
     private static String breakable(String s) {
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < s.length(); i += 48) { if (i > 0) b.append(' '); b.append(s, i, Math.min(s.length(), i + 48)); }
+
+        for (int i = 0; i < s.length(); i += 48) {
+            if (i > 0) {
+                b.append(' ');
+            }
+
+            b.append(s, i, Math.min(s.length(), i + 48));
+        }
+
         return b.toString();
     }
 }

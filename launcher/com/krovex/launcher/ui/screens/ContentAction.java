@@ -2,6 +2,8 @@ package com.krovex.launcher.ui.screens;
 
 import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
+import com.krovex.launcher.ui.deck.Deck;
+import com.krovex.launcher.ui.deck.DeckIcons;
 import java.awt.*;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
@@ -57,45 +59,37 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
 
     private JButton makeButton(JTable table, boolean enabled, double position) {
         JButton button = new JButton(new Icon() {
-            public int getIconWidth() { return trash ? 40 : 66; }
+            public int getIconWidth() { return trash ? 30 : 50; }
             public int getIconHeight() { return 40; }
             public void paintIcon(Component component, Graphics graphics, int x, int y) {
-                Graphics2D g = Glass.aa(graphics);
+                Graphics2D g = Deck.aa(graphics);
                 g.translate(x, y);
                 double thumb = ((Number) ((JButton) component).getClientProperty("switch.position")).doubleValue();
+                boolean hot = component instanceof JButton b && b.getModel().isRollover();
                 if (trash) {
-                    // the design's red trash glyph
-                    g.setColor(Glass.c(0xFFFF9BB0));
-                    g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g.drawLine(11, 13, 29, 13);
-                    g.drawLine(17, 10, 23, 10);
-                    g.draw(new RoundRectangle2D.Float(13.5f, 15, 13, 14, 4, 4));
-                    g.drawLine(18, 19, 18, 25);
-                    g.drawLine(22, 19, 22, 25);
-                } else {
-                    // the design's .tk switch: 56x30 track, accent gradient + glow when on, white knob
-                    float tx = 5, ty = 5, tw = 56, th = 30, p = (float) thumb;
-                    if (p > .01f) {
-                        Glass.shadow(g, tx, ty, tw, th, th / 2, 0, 9,
-                                Glass.themed(0xF2C4B5FD) & 0x00FFFFFF | Math.round(110 * p) << 24);
+                    // the deck's muted trash; light red while hovered
+                    if (hot) {
+                        g.setColor(new Color(255, 255, 255, 16));
+                        g.fill(Deck.round(1, 6, 28, 28, 8));
                     }
-                    RoundRectangle2D track = new RoundRectangle2D.Float(tx, ty, tw, th, th, th);
-                    g.setColor(Glass.c(0x8C1A0B3D));
-                    g.fill(track);
+                    DeckIcons.paint(g, "trash", 7, 12, 16, hot ? Deck.danger() : Deck.muted(), 1.6f);
+                } else {
+                    // the deck switch (.sw): 44x24 track, violet gradient when on, white knob
+                    float w = 44, h = 24, tx = 3, ty = 8, p = (float) thumb;
+                    g.setColor(Deck.c(0xFF1C1A2C));
+                    g.fill(Deck.round(tx, ty, w, h, h / 2));
                     if (p > .01f) {
                         Composite old = g.getComposite();
-                        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1f, p)));
-                        g.setPaint(new GradientPaint(tx, ty, Glass.c(0xFFC4B5FD), tx + tw, ty + th, Glass.c(0xFF7C3AED)));
-                        g.fill(track);
+                        g.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, p)));
+                        g.setPaint(new GradientPaint(0, ty, Deck.c(Deck.L2), 0, ty + h, Deck.c(Deck.ACC)));
+                        g.fill(Deck.round(tx, ty, w, h, h / 2));
                         g.setComposite(old);
                     }
-                    g.setColor(Glass.c(0x59FFFFFF));
-                    g.draw(new RoundRectangle2D.Float(tx + .5f, ty + .5f, tw - 1, th - 1, th - 1, th - 1));
-                    float knob = 22, kx = tx + 4 + (tw - knob - 8) * p, ky = ty + 4;
-                    g.setColor(Glass.c(0x800A021E));
-                    g.fill(new Ellipse2D.Float(kx, ky + 1.5f, knob, knob));
-                    g.setColor(Color.WHITE);
-                    g.fill(new Ellipse2D.Float(kx, ky, knob, knob));
+                    g.setColor(p > .5f ? new Color(255, 255, 255, 64) : Deck.line2());
+                    g.draw(Deck.round(tx + .5f, ty + .5f, w - 1, h - 1, h / 2 - .5f));
+                    float kx = tx + 3 + 20 * p;
+                    g.setColor(p > .5f ? Color.WHITE : Deck.c(0xFFC9BCF2));
+                    g.fill(new Ellipse2D.Float(kx, ty + 4, 16, 16));
                 }
                 g.dispose();
             }
@@ -109,7 +103,7 @@ final class ContentAction extends AbstractCellEditor implements TableCellRendere
         button.setOpaque(false);
         button.setContentAreaFilled(false);
         button.setFocusPainted(false);
-        button.setRolloverEnabled(false);
+        button.setRolloverEnabled(trash);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return button;
     }

@@ -24,21 +24,26 @@ public final class DefaultSetup {
     private DefaultSetup() {}
 
     /** Called from onInitializeClient with whether a Krovex config existed before this start. */
+    private static boolean cleaned;
+
     public static void schedule(boolean hadConfig) { pending = !hadConfig; }
 
     /** Called every client tick; applies once, after the game options (keybinds) exist. */
     public static void tick(MinecraftClient client) {
+        if (!cleaned) { cleaned = true; com.krovex.client.gui.kx.menu.ThemePage.cleanUpEdited(); }
         if (!pending || client.options == null) return;
         pending = false;
         try (InputStream in = DefaultSetup.class.getResourceAsStream("/assets/krovex-client/default-setup.json")) {
             if (in == null) return;
             Map<String, Object> snap = Json.parseObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             var themes = KrovexClientMod.themeStore();
-            if (themes != null && themes.findById(THEME_ID).isEmpty()) {
-                themes.save(ThemePresets.krovexPurple().toBuilder().id(THEME_ID).name("Krovex Purple (edited)")
-                        .fontFamily("Poppins").builtin(false).build());
-            }
             KxSnapshot.apply(snap);
+            // the author's HUD look = the Krovex Purple preset itself + Poppins as the picked font (no "(edited)" copy)
+            if (themes != null) themes.setActiveThemeId(ThemePresets.krovexPurple().id());
+            KxPrefs p = KxPrefs.get();
+            p.hudFont = "Poppins";
+            p.save();
+            com.krovex.client.gui.KrovexFontRegistry.invalidate();
         } catch (Exception error) {
             org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Default setup could not be applied", error);
         }

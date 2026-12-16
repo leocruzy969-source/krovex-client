@@ -17,7 +17,9 @@ final class HomePage implements Page {
     @Override
     public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
         var store = KrovexClientMod.moduleStateStore();
-        List<ModuleDefinition> all = ModuleRegistry.all();
+        // same set as the Modules page: capes (Cosmetics) and auto-update (Settings) are not counted as modules
+        List<ModuleDefinition> all = new ArrayList<>();
+        for (ModuleDefinition d : ModuleRegistry.all()) if (!com.krovex.client.gui.deck.DeckModules.HIDDEN.contains(d.id())) all.add(d);
         int on = 0;
         List<ModuleDefinition> favs = new ArrayList<>();
         for (ModuleDefinition d : all) {
@@ -43,9 +45,20 @@ final class HomePage implements Page {
         float py = ty + 34 + 34 + 12;
         py += Kx.para("Every module, sky and HUD element lives here. Nothing that touches combat, ever.", x + 30, py, textW, Kx.sz(14), 500, 0xFFF3EEFF, 1.5f);
         py += 16;
-        float bw1 = Kx.textW("Browse modules", Kx.sz(14), 800) + 36, bw2 = Kx.textW("Pick a sky", Kx.sz(14), 700) + 36;
+        float bw1 = Kx.textW("Browse modules", Kx.sz(14), 800) + 36, bw2 = Kx.textW("Pick a sky", Kx.sz(14), 700) + 36,
+                bw3 = Kx.textW("Music", Kx.sz(14), 700) + 36;
         if (Kx.pill("home-browse", "Browse modules", x + 30, py, bw1, 44, Pill.WHITE)) menu.go("Modules");
         if (Kx.pill("home-sky", "Pick a sky", x + 30 + bw1 + 10, py, bw2, 44, Pill.GHOST)) menu.go("Sky");
+        // Music lives here at the top of Home (it left the new menu's header tabs)
+        if (Kx.pill("home-music-top", "Music", x + 30 + bw1 + 10 + bw2 + 10, py, bw3, 44, Pill.GHOST)) menu.go("Music");
+        // small "now playing" line under the buttons while a song plays (hidden when the hero is too short)
+        var np = KrovexClientMod.spotifyNowPlayingClient() == null ? null : KrovexClientMod.spotifyNowPlayingClient().currentTrack().orElse(null);
+        float npY = py + 44 + 10;
+        if (np != null && np.hasTrack() && npY + 16 < y + topH - 12) {
+            String line = "Now playing: " + np.title() + (np.artist() == null || np.artist().isBlank() ? "" : " \u00b7 " + np.artist());
+            Kx.rect(x + 30, npY + 4, 6, 6, 3, 0xFF4ADE80);
+            Kx.text(Kx.fit(line, textW + ring * .2f, Kx.sz(12), 600), x + 42, npY, Kx.sz(12), 600, 0xFFF3EEFF);
+        }
         float rx = x + heroW - 30 - ring, ry = y + (topH - ring) / 2;
         Kx.rect(rx + ring * 0.115f, ry + ring * 0.115f, ring * .77f, ring * .77f, ring * .385f, 0x59280C64);
         Kx.ring(rx + ring * 0.05f, ry + ring * 0.05f, ring * .9f, ring * 12 / 190f * 1.0f, 1, 0x40FFFFFF);
@@ -73,7 +86,7 @@ final class HomePage implements Page {
         Kx.endEnter();
 
         // ---------------- bottom row
-        float by = y + topH + 18, bh = h - topH - 18, sideW = 300, favW = w - sideW - 14;
+        float by = y + topH + 18, bh = h - topH - 18, sideW = 360, favW = w - sideW - 14;
         Kx.enter(t - .14f, .5f, 12, .97f, x + favW / 2, by + bh / 2);
         Kx.glass(x, by, favW, bh, 22);
         Kx.head("Favourites", x + 18, by + 16, 15, 500, 0xFFFFFFFF);
@@ -99,17 +112,71 @@ final class HomePage implements Page {
         }
         Kx.endEnter();
 
-        float cx = x + favW + 14, half = (bh - 14) / 2;
-        Kx.enter(t - .14f, .5f, 12, .97f, cx + sideW / 2, by + half / 2);
-        var track = KrovexClientMod.spotifyNowPlayingClient() == null ? null : KrovexClientMod.spotifyNowPlayingClient().currentTrack().orElse(null);
-        boolean playing = track != null && track.hasTrack();
-        if (sideCard("home-music", cx, by, sideW, half, "Now playing",
-                playing ? track.title() : "Nothing playing", playing ? track.artist() + " · open Music" : "Play a song in Spotify to see it here")) menu.go("Music");
+        // the now-playing card takes most of the column (cover, song, the line being sung); the profile card is short
+        float cx = x + favW + 14, profH = Math.min(96, (bh - 14) * .4f), musicH = bh - 14 - profH;
+        Kx.enter(t - .14f, .5f, 12, .97f, cx + sideW / 2, by + musicH / 2);
+        if (musicCard(cx, by, sideW, musicH)) menu.go("Music");
         Kx.endEnter();
-        Kx.enter(t - .21f, .5f, 12, .97f, cx + sideW / 2, by + half + 14 + half / 2);
-        if (sideCard("home-profile", cx, by + half + 14, sideW, half, "HUD profile", Pages.activeProfileName(), "Click to switch profile"))
+        Kx.enter(t - .21f, .5f, 12, .97f, cx + sideW / 2, by + musicH + 14 + profH / 2);
+        if (sideCard("home-profile", cx, by + musicH + 14, sideW, profH, "HUD profile", Pages.activeProfileName(), "Click to switch profile"))
             Pages.cycleProfile();
         Kx.endEnter();
+    }
+
+    /** Now playing on Home: album cover, title + artist, the lyric line being sung (and the next one), progress. */
+    private static boolean musicCard(float x, float y, float w, float h) {
+        var client = KrovexClientMod.spotifyNowPlayingClient();
+        var prefs = KrovexClientMod.musicPreferences();
+        var track = client == null ? null : client.currentTrack().orElse(null);
+        boolean playing = prefs != null && prefs.enabled() && track != null && track.hasTrack();
+        String id = "home-music";
+        boolean over = Kx.hover(id, x, y, w, h);
+        float lift = Kx.fade(id + "#h", over, .15f);
+        var m = Kx.c.getMatrices();
+        m.pushMatrix();
+        m.translate(0, Kx.px(-2 * lift));
+        Kx.glass(x, y, w, h, 22);
+        Kx.gloss(x, y, w, h, 22);
+        if (lift > 0) Kx.rect(x, y, w, h, 22, (Math.round(lift * 0x1E) << 24) | 0xFFFFFF);
+        Kx.chip("Now playing", x + 16, y + 14);
+        // cover (or the purple placeholder with the music icon)
+        float cs = Math.max(40, Math.min(84, h - 14 - 27 - 12 - 16 - (playing ? 44 : 0)));
+        float cy = y + 14 + 27 + 12;
+        var cover = playing ? com.krovex.client.music.CoverArt.current() : null;
+        if (cover != null) {
+            int px = Math.round(Kx.px(x + 16)), py = Math.round(Kx.px(cy)), ps = Math.round(Kx.px(cs));
+            Kx.c.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, cover, px, py, 0f, 0f, ps, ps, 64, 64, 64, 64, 0xFFFFFFFF);
+        } else {
+            Kx.box(x + 16, cy, cs, cs, 14, Kx.gradStops(145, new int[] {Kx.L1, Kx.ACC, 0xFF3B0F8F}, new double[] {0, .55, 1}), 1, 0x4DFFFFFF);
+            Kx.icon(KxMenuScreen.ICONS.get("Music"), x + 16 + cs * .25f, cy + cs * .25f, cs * .5f, 1.5f, 0xD9FFFFFF);
+        }
+        Kx.outline(x + 16, cy, cs, cs, cover != null ? 2 : 14, 1, 0x40FFFFFF);
+        float tx = x + 16 + cs + 14, tw = w - (tx - x) - 16;
+        String title = playing ? track.title() : prefs != null && !prefs.enabled() ? "Music is off" : "Nothing playing";
+        String artist = playing ? (track.artist() == null ? "" : track.artist()) : prefs != null && !prefs.enabled() ? "Turn it on in Music" : "Play a song in Spotify to see it here";
+        Kx.text(Kx.fit(title, tw, 16, 800), tx, cy + cs / 2 - 20, 16, 800, 0xFFFFFFFF);
+        Kx.text(Kx.fit(artist, tw, Kx.sz(13), 500), tx, cy + cs / 2 + 2, Kx.sz(13), 500, Kx.SUB);
+        if (playing) {
+            // the line being sung, white, and the next one dimmed (imported .lrc or found automatically)
+            var lyrics = KrovexClientMod.currentLyrics().orElse(null);
+            float ly = cy + cs + 12;
+            if (lyrics != null && !lyrics.isEmpty()) {
+                int idx = lyrics.indexAt(track.progressMs());
+                String now = idx < 0 ? "\u2026" : lyrics.text(idx);
+                String next = lyrics.text(idx + 1);
+                if (now.isBlank()) now = "\u266a";
+                Kx.text(Kx.fit(now, w - 32, 14, 700), x + 16, ly, 14, 700, 0xFFFFFFFF);
+                if (!next.isBlank() && ly + 20 + 14 < y + h - 14) Kx.text(Kx.fit(next, w - 32, Kx.sz(12), 500), x + 16, ly + 20, Kx.sz(12), 500, Kx.SUB);
+            } else {
+                Kx.text("No lyrics for this song \u00b7 open Music", x + 16, ly, Kx.sz(12), 500, Kx.SUB);
+            }
+            // progress along the bottom
+            float bw = w - 32, frac = track.progressFraction();
+            Kx.rect(x + 16, y + h - 12, bw, 3, 1.5f, 0x33FFFFFF);
+            if (frac > 0) Kx.rect(x + 16, y + h - 12, Math.max(3, bw * frac), 3, 1.5f, 0xFFFFFFFF);
+        }
+        m.popMatrix();
+        return Kx.area(id, x, y, w, h);
     }
 
     private static boolean sideCard(String id, float x, float y, float w, float h, String chip, String title, String sub) {

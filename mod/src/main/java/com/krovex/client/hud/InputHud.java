@@ -54,8 +54,11 @@ final class InputHud {
         boolean showKeys = keys.visible() && KrovexHudOverlay.enabled("keystrokes");
         boolean showCps = cps.visible() && KrovexHudOverlay.enabled("cps-counter");
         java.awt.Rectangle keyRect = null;
+        final int base = Glass.accent;                   // each module may use its own colour (ModuleColour)
         if (showKeys) {
-            keyRect = full() ? drawFull(context, client, keys, left, right) : drawCompact(context, client, keys);
+            Glass.accent = com.krovex.client.features.ModuleColour.accent("keystrokes", base);
+            try { keyRect = full() ? drawFull(context, client, keys, left, right) : drawCompact(context, client, keys); }
+            finally { Glass.accent = base; }
             TabFade.seen("keystrokes", keyRect);
             if (bounds != null) bounds.put("keystrokes", keyRect);
         }
@@ -69,7 +72,10 @@ final class InputHud {
             cps = moved;
         }
         if (showCps) {
-            var r = HudWidgets.chip(context, cps, "cps-counter", HudWidgets.CURSOR, Integer.toString(left), "CPS");
+            Glass.accent = com.krovex.client.features.ModuleColour.accent("cps-counter", base);
+            java.awt.Rectangle r;
+            try { r = HudWidgets.chip(context, cps, "cps-counter", HudWidgets.CURSOR, Integer.toString(left), "CPS"); }
+            finally { Glass.accent = base; }
             TabFade.seen("cps-counter", r);
             if (bounds != null) bounds.put("cps-counter", r);
         }

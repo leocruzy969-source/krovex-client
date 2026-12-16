@@ -150,12 +150,30 @@ public final class LocalMediaSession {
         send(command);
     }
 
+    private volatile long seekToMs = -1, seekAtMs;
+
+    /** Jump to {@code ms} in the current song; the new position shows right away until Spotify reports it. */
+    public void seek(long ms) {
+        long now = System.currentTimeMillis();
+        seekToMs = Math.max(0, ms);
+        seekAtMs = now;
+        send("seek " + seekToMs);
+    }
+
     public Optional<SpotifyTrack> current() {
         Snapshot s = snapshot;
         if (s == null) return Optional.empty();
         long ageMs = (System.nanoTime() - s.capturedNanos()) / 1_000_000;
         if (ageMs > STALE_AFTER_MS) return Optional.empty();
         SpotifyTrack t = s.track();
+        long sinceSeek = System.currentTimeMillis() - seekAtMs;
+        if (seekToMs >= 0 && sinceSeek < 2500) {
+            // until a snapshot taken after the jump arrives, show the position we jumped to
+            long at = seekToMs + (t.isPlaying() ? sinceSeek : 0);
+            if (t.durationMs() > 0) at = Math.min(at, t.durationMs());
+            boolean fresh = Math.abs(t.progressMs() + (t.isPlaying() ? ageMs : 0) - at) < 1500;   // Spotify already reports the jump
+            if (!fresh) return Optional.of(new SpotifyTrack(t.title(), t.artist(), t.albumArtUrl(), t.isPlaying(), at, t.durationMs()));
+        }
         Boolean expected = expectedPlaying;
         if (expected != null && System.currentTimeMillis() - expectedAtMs < 1800 && expected != t.isPlaying()) {
             t = new SpotifyTrack(t.title(), t.artist(), t.albumArtUrl(), expected, t.progressMs(), t.durationMs());

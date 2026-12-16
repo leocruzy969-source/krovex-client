@@ -115,8 +115,11 @@ public final class KrovexHudOverlay {
                 alpha *= com.krovex.client.features.DynamicHud.alphaFor(def.id(), signatureFor(def.id(), client), now);
             if (alpha <= .01f) continue;
             if (alpha < .999f) com.krovex.client.features.HudAlpha.set(alpha);
+            // the module's own colour ("Colour: Custom") replaces the theme accent for this widget only (ModuleColour)
+            int baseAccent = Glass.accent;
+            Glass.accent = com.krovex.client.features.ModuleColour.accent(def.id(), baseAccent);
             try { renderModule(context, profile, def, theme, client, now, bounds); }
-            finally { com.krovex.client.features.HudAlpha.reset(); }
+            finally { com.krovex.client.features.HudAlpha.reset(); Glass.accent = baseAccent; }
         }
 
         int leftNow = clicks(leftClicks), rightNow = clicks(rightClicks);
@@ -288,7 +291,10 @@ public final class KrovexHudOverlay {
         if (current.isEmpty() && prefs.hideWhenStopped() && !editor) return;
         HudElementLayout layout = profile.layoutFor("music-widget");
         if (!layout.visible()) return;            // "Music pill" switch / HUD Editor element list
-        var rectangle = music.pill(context, client, layout, current, editor);
+        int base = Glass.accent;
+        if (prefs.ownColour()) Glass.accent = 0xFF000000 | prefs.customColour();   // Music page "Colour: Custom"
+        java.awt.Rectangle rectangle;
+        try { rectangle = music.pill(context, client, layout, current, editor); } finally { Glass.accent = base; }
         TabFade.seen("music-widget", rectangle);
         if (editor) bounds.put("music-widget", rectangle);
     }
@@ -311,7 +317,10 @@ public final class KrovexHudOverlay {
         boolean sample = track.isEmpty();
         long progress = sample ? System.currentTimeMillis() % 16_000 : track.get().progressMs();
         com.krovex.client.music.LrcLyrics lines = sample ? MusicHud.SAMPLE : lyrics.orElse(null);
-        java.awt.Rectangle rectangle = music.card(context, layout, sample ? null : track.get(), lines, progress, sample);
+        int base = Glass.accent;
+        if (prefs.ownColour()) Glass.accent = 0xFF000000 | prefs.customColour();   // Music page "Colour: Custom"
+        java.awt.Rectangle rectangle;
+        try { rectangle = music.card(context, layout, sample ? null : track.get(), lines, progress, sample); } finally { Glass.accent = base; }
         TabFade.seen("hud-lyrics", rectangle);
         if (editor && rectangle != null) bounds.put("hud-lyrics", rectangle);
         return true;

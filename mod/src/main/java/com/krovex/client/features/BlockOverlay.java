@@ -27,7 +27,7 @@ public final class BlockOverlay {
 
     /** ARGB fill colour from the settings. */
     public static int colour() {
-        int rgb = CombatVisuals.hitboxColourAt((int) Math.round(Features.value(ID, "colour", 0))) & 0xFFFFFF;
+        int rgb = CombatVisuals.hitboxColourAt(ID, (int) Math.round(Features.value(ID, "colour", 0))) & 0xFFFFFF;
         int a = (int) Math.round(Math.clamp(Features.value(ID, "opacity", .3), .05, .8) * 255);
         return a << 24 | rgb;
     }

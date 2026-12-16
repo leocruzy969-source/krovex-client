@@ -47,6 +47,7 @@ public final class HudPreview {
         int synced = com.krovex.client.features.Features.themeAccent(theme.accentColor());
         if (synced != theme.accentColor()) theme = theme.toBuilder().accentColor(synced).build();
         Glass.theme(theme);
+        Glass.accent = com.krovex.client.features.ModuleColour.accent(id, Glass.accent);   // the module's own colour, if picked
         HudElementLayout layout = KrovexClientMod.hudProfileStore().active().layoutFor(id);
         Object r = switch (id) {
             case "fps-counter" -> HudWidgets.chip(c, layout, id, HudWidgets.BOLT, Integer.toString(Math.max(1, client.getCurrentFps())), "FPS");

@@ -14,11 +14,11 @@ import java.util.function.DoubleFunction;
  * Every per-module option, carried over from the old ModuleSettingsScreen (same keys, ranges and defaults, so saved
  * values keep working), plus the design's Scale and Opacity for every HUD module.
  */
-final class ModuleSpecs {
+public final class ModuleSpecs {
     private ModuleSpecs() {}
 
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
-    static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
+    public static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
             "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
             "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
@@ -31,22 +31,43 @@ final class ModuleSpecs {
     }
 
     /** One control on a module's settings page. */
-    sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice, Pick, WaypointList {}
+    public sealed interface Control permits Slider, Flag, Setting, Scale, Opacity, Buttons, Conflicts, Choice, Pick, WaypointList, CustomColour {}
 
-    record Slider(String label, String key, double min, double max, double def, double step, DoubleFunction<String> fmt) implements Control {}
-    record Flag(String label, String key, boolean def) implements Control {}
+    public record Slider(String label, String key, double min, double max, double def, double step, DoubleFunction<String> fmt) implements Control {}
+    public record Flag(String label, String key, boolean def) implements Control {}
     /** The single int "setting" some modules keep (burst limit, attack readiness). */
-    record Setting(String label, int min, int max, int def, int step, boolean onOff) implements Control {}
-    record Scale() implements Control {}
-    record Opacity() implements Control {}
-    record Buttons(String[] labels, Runnable[] actions) implements Control {}
-    record Conflicts() implements Control {}
+    public record Setting(String label, int min, int max, int def, int step, boolean onOff) implements Control {}
+    public record Scale() implements Control {}
+    public record Opacity() implements Control {}
+    public record Buttons(String[] labels, Runnable[] actions) implements Control {}
+    public record Conflicts() implements Control {}
     /** The waypoints of the world you are in: rename, colour, delete. */
-    record WaypointList() implements Control {}
+    public record WaypointList() implements Control {}
     /** Pick one of a few named options; stored as the option's index in the module value {@code key}. */
-    record Choice(String label, String key, String[] options) implements Control {}
+    public record Choice(String label, String key, String[] options) implements Control {}
     /** Like Choice, for many options: the pills wrap onto as many rows as they need under the label. */
-    record Pick(String label, String key, String[] options) implements Control {}
+    public record Pick(String label, String key, String[] options, int def) implements Control {
+        public Pick(String label, String key, String[] options) { this(label, key, options, 0); }
+    }
+    /**
+     * The module's own colour (ModuleColour.KEY, RGB): hue bar + shade bar + hex. Shown only while the module value
+     * {@code whenKey} equals {@code whenIndex} (the "Custom" entry of a colour list, or "Colour: Custom").
+     */
+    public record CustomColour(String key, String whenKey, int whenIndex) implements Control {
+        /** True while the picker should be shown for this module state (an absent value is never the "Custom" entry). */
+        public boolean shown(ModuleState s) { return s != null && whenIndex > 0 && Math.round(s.value(whenKey, 0)) == whenIndex; }
+    }
+
+    /** Modules that just use the theme accent: they get "Colour: Theme / Custom" + the picker. */
+    public static final Set<String> OWN_COLOUR = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
+            "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info",
+            "player-outline", "block-outline", "own-nametag", "custom-hotbar", "kill-effects", "waypoints");
+
+    /** The picker for a list made with ModuleColour.withCustom: shown while the "Custom" entry (last) is picked. */
+    private static CustomColour pickerFor(String key, String[] options) {
+        return new CustomColour(com.krovex.client.features.ModuleColour.KEY, key, options.length - 1);
+    }
 
     private static String two(double v) { return String.format(Locale.ROOT, "%.2f", v); }
     private static String hour(double v) {
@@ -56,7 +77,7 @@ final class ModuleSpecs {
     private static String pct(double v) { return Math.round(v * 100) + "%"; }
     private static String secs(double v) { return (v == Math.rint(v) ? String.valueOf((int) v) : String.format(Locale.ROOT, "%.1f", v)) + " s"; }
 
-    static List<Control> controls(String id) {
+    public static List<Control> controls(String id) {
         List<Control> l = new ArrayList<>();
         if (HUD.contains(id)) { l.add(new Scale()); l.add(new Opacity()); }
         switch (id) {
@@ -102,6 +123,7 @@ final class ModuleSpecs {
             }
             case "hitboxes" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
+                l.add(pickerFor("colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
                 l.add(new Flag("Players", "players", true));
                 l.add(new Flag("Mobs and animals", "mobs", true));
                 l.add(new Flag("Items, arrows and other things", "other", true));
@@ -145,11 +167,13 @@ final class ModuleSpecs {
                 l.add(new Choice("Crit particles", "crit", com.krovex.client.features.HitParticles.MODES));
                 l.add(new Choice("Sharpness particles", "sharp", com.krovex.client.features.HitParticles.MODES));
                 l.add(new Pick("Own colour", "colour", com.krovex.client.features.HitParticles.COLOURS));
+                l.add(pickerFor("colour", com.krovex.client.features.HitParticles.COLOURS));
                 l.add(new Slider("Amount", "amount", .5, 5, 1, .5, v -> String.format(Locale.ROOT, "%.1fx", v)));
                 l.add(new Flag("Always show sharpness particles on your hits", "always", false));
             }
             case "block-overlay" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
+                l.add(pickerFor("colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
                 l.add(new Slider("Opacity", "opacity", .05, .8, .3, .05, ModuleSpecs::pct));
             }
             case "item-physics" -> l.add(new Flag("Spin while falling", "spin", true));
@@ -201,6 +225,7 @@ final class ModuleSpecs {
             case "crosshair-indicator" -> {
                 l.add(new Pick("Shape", "shape", com.krovex.client.features.Crosshair.IND_SHAPES));
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.IND_COLOURS));
+                l.add(pickerFor("colour", com.krovex.client.features.Crosshair.IND_COLOURS));
                 l.add(new Slider("Size", "size", 1, 20, 6, 1, v -> Math.round(v) + " px"));
                 l.add(new Slider("Thickness", "thickness", 1, 6, 2, 1, v -> Math.round(v) + " px"));
                 l.add(new Slider("Gap", "gap", 0, 12, 3, 1, v -> Math.round(v) + " px"));
@@ -214,7 +239,8 @@ final class ModuleSpecs {
                     mc.setScreen(new com.krovex.client.gui.kx.screens.KxCrosshairEditor(mc.currentScreen));
                 }}));
                 l.add(new Pick("Shape", "style", com.krovex.client.features.Crosshair.STYLES));
-                l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.COLOURS));
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.COLOURS, com.krovex.client.features.Crosshair.DEFAULT_COLOUR));
+                l.add(pickerFor("colour", com.krovex.client.features.Crosshair.COLOURS));
                 l.add(new Slider("Size", "size", 1, 20, 6, 1, v -> Math.round(v) + " px"));
                 l.add(new Slider("Thickness", "thickness", 1, 6, 2, 1, v -> Math.round(v) + " px"));
                 l.add(new Slider("Gap", "gap", 0, 12, 3, 1, v -> Math.round(v) + " px"));
@@ -266,6 +292,7 @@ final class ModuleSpecs {
             case "weather-changer" -> l.add(new Pick("Weather", "weather", com.krovex.client.features.WeatherChanger.NAMES));
             case "projectile-trails" -> {
                 l.add(new Pick("Trail", "style", com.krovex.client.features.ProjectileTrails.NAMES));
+                l.add(new CustomColour(com.krovex.client.features.ModuleColour.KEY, "style", com.krovex.client.features.ProjectileTrails.CUSTOM_STYLE));
                 l.add(new Slider("Amount", "amount", .1, 1, 1, .05, ModuleSpecs::pct));
                 l.add(new Flag("Only my projectiles", "mine", true));
             }
@@ -292,6 +319,7 @@ final class ModuleSpecs {
             }
             case "glint-colour" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
+                l.add(pickerFor("colour", com.krovex.client.features.HitColour.NAMES));
                 l.add(new Slider("Brightness", "strength", .3, 2, 1, .05, ModuleSpecs::pct));
             }
             case "motion-blur" -> l.add(new Slider("Strength", "strength", .05, 1, .5, .05, ModuleSpecs::pct));
@@ -326,6 +354,7 @@ final class ModuleSpecs {
             }
             case "hit-colour" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
+                l.add(pickerFor("colour", com.krovex.client.features.HitColour.NAMES));
                 l.add(new Slider("Strength", "strength", .2, 1, .7, .05, ModuleSpecs::pct));
             }
             case "screenshot-tools" -> {
@@ -338,11 +367,15 @@ final class ModuleSpecs {
             }
             default -> { }
         }
+        if (OWN_COLOUR.contains(id)) {
+            l.add(new Choice("Colour", com.krovex.client.features.ModuleColour.OWN, com.krovex.client.features.ModuleColour.OWN_OPTIONS));
+            l.add(new CustomColour(com.krovex.client.features.ModuleColour.KEY, com.krovex.client.features.ModuleColour.OWN, 1));
+        }
         return l;
     }
 
     /** The design's notes under the preview. */
-    static String note(String id) {
+    public static String note(String id) {
         return switch (id) {
             case "player-outline" -> "Colour follows your theme accent. Only your own model is outlined.";
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
@@ -385,7 +418,7 @@ final class ModuleSpecs {
     }
 
     /** Resets a module to its shipped defaults: its values, HUD opacity and scale. (The keybind is reset by the caller.) */
-    static void reset(ModuleDefinition d) {
+    public static void reset(ModuleDefinition d) {
         var store = KrovexClientMod.moduleStateStore();
         ModuleState fresh = new ModuleState(d.id());
         ModuleState s = store.stateFor(d.id());
@@ -394,7 +427,8 @@ final class ModuleSpecs {
                 case Slider sl -> s.setValue(sl.key(), fresh.value(sl.key(), sl.def()));
                 case Flag f -> s.setFlag(f.key(), fresh.flag(f.key(), f.def()));
                 case Choice ch -> s.setValue(ch.key(), fresh.value(ch.key(), 0));
-                case Pick pk -> s.setValue(pk.key(), fresh.value(pk.key(), 0));
+                case Pick pk -> s.setValue(pk.key(), fresh.value(pk.key(), pk.def()));
+                case CustomColour cc -> s.setValue(cc.key(), fresh.value(cc.key(), com.krovex.client.features.ModuleColour.DEF));
                 case Setting st -> s.setSetting(fresh.setting(st.def()));
                 case Opacity o -> s.setBackgroundOpacity(fresh.backgroundOpacity());
                 case Scale sc -> {

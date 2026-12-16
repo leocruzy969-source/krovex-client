@@ -25,7 +25,7 @@ abstract class KrovexOwnNametagStyleMixin {
         if (entity != mc.player || state.displayName == null || !Features.on("own-nametag")) return;
         try {
             Text name = entity.getName();
-            Text styled = Text.literal(name.getString()).styled(s -> s.withColor(Features.accent() & 0xFFFFFF));
+            Text styled = Text.literal(name.getString()).styled(s -> s.withColor(com.krovex.client.features.ModuleColour.accent("own-nametag", Features.accent()) & 0xFFFFFF));
             if (state.displayName.getString().equals(name.getString())) state.displayName = styled;   // nobody changed it
             else if (state.playerName == null) state.playerName = styled;                           // keep the other mod's tag
         } catch (RuntimeException ignored) { }

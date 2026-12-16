@@ -34,7 +34,7 @@ public final class KxPerfTest {
         }
         if (tick % 30 != 0) return;                                  // 1.5 s per step
         int n = step++;
-        if (n == 0) { log("open menu (first time)"); mc.setScreen(new KxMenuScreen(mc.currentScreen)); return; }
+        if (n == 0) { log("open menu (first time)"); mc.setScreen(KxMenuScreen.open(mc.currentScreen)); return; }
         if (n <= PAGES.size()) {
             if (mc.currentScreen instanceof KxMenuScreen m && n < PAGES.size()) { log("page " + PAGES.get(n)); m.go(PAGES.get(n)); }
             return;
@@ -42,7 +42,7 @@ public final class KxPerfTest {
         int r = n - PAGES.size() - 1;                                // then close / reopen three times
         if (r < 6) {
             if (r % 2 == 0) { log("close menu"); mc.currentScreen.close(); }
-            else { log("reopen menu"); mc.setScreen(new KxMenuScreen(mc.currentScreen)); }
+            else { log("reopen menu"); mc.setScreen(KxMenuScreen.open(mc.currentScreen)); }
             return;
         }
         log("done");

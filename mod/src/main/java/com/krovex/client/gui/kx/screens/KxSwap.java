@@ -70,6 +70,7 @@ public final class KxSwap {
         RULES.add(new Rule(net.minecraft.client.gui.screen.GameMenuScreen.class, s ->
                 ((net.minecraft.client.gui.screen.GameMenuScreen) s).shouldShowMenu()
                         && com.krovex.client.KrovexClientMod.escapeMenuSettings().customPauseAppearanceEnabled()
+                        && !KxPrefs.STYLE_VANILLA.equals(KxPrefs.get().pauseStyle)   // Menus > Pause menu "Vanilla"
                         ? new KxPauseScreen() : s));       // also with Essential: it is kept off this one screen (KrovexEssentialPause*Mixin)
         register(net.minecraft.client.gui.screen.option.OptionsScreen.class,
                 s -> new KxOptionsScreen(KxHost.parentOf(s), net.minecraft.client.MinecraftClient.getInstance().options));

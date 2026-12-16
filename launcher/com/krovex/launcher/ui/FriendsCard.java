@@ -3,6 +3,8 @@ package com.krovex.launcher.ui;
 import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.model.MicrosoftAccount;
 
+import com.krovex.launcher.ui.deck.*;
+
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
@@ -36,25 +38,12 @@ final class FriendsCard extends JPanel {
     private final Installation instance;
     private final Consumer<Installation> play;
     private final Timer timer = new Timer(REFRESH_MS, e -> refresh(false));
-    private final JLabel status = LauncherStyle.text("", 12, false, Glass.sub());
+    private final DeckChip status = new DeckChip("");
     private final JPanel body = new JPanel();
     // the "Add a friend" row lives outside body, so a list refresh never clears what is being typed
     private final JPanel addRow = new JPanel(new BorderLayout(10, 0));
-    private final JTextField addField = new JTextField(12) {
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            Glass.input(g, 0, 0, getWidth(), getHeight(), 12, isFocusOwner());
-            if (getText().isEmpty() && !isFocusOwner()) {
-                g.setFont(getFont());
-                g.setColor(Glass.muted());
-                FontMetrics m = g.getFontMetrics();
-                g.drawString("Minecraft name", 12, (getHeight() - m.getHeight()) / 2 + m.getAscent());
-            }
-            g.dispose();
-            super.paintComponent(graphics);
-        }
-    };
-    private JButton addButton;
+    private final DeckField addField = new DeckField("Add a friend by name", false);
+    private DeckButton addButton;
     private boolean adding;
     private String note = "";
 
@@ -72,17 +61,23 @@ final class FriendsCard extends JPanel {
         this.play = play;
         setOpaque(false);
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
         setAlignmentX(LEFT_ALIGNMENT);
 
-        JPanel head = new JPanel(new BorderLayout(12, 0));
+        // the deck card head: friends tile, "Friends", a mono status chip (OFF / 2 ONLINE)
+        JPanel head = new JPanel(new BorderLayout(10, 0));
         head.setOpaque(false);
         head.setAlignmentX(LEFT_ALIGNMENT);
-        head.add(LauncherStyle.text("Friends", 16, true, Glass.ink()), BorderLayout.WEST);
-        head.add(status, BorderLayout.EAST);
-        head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        head.add(new DeckTile(34, 10, "friends"), BorderLayout.WEST);
+        head.add(new DeckText("Friends", Deck.sans(600, 16), Color.WHITE), BorderLayout.CENTER);
+        JPanel statusHolder = new JPanel(new GridBagLayout());
+        statusHolder.setOpaque(false);
+        status.caps();
+        statusHolder.add(status);
+        head.add(statusHolder, BorderLayout.EAST);
+        head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
         add(head);
-        add(Box.createVerticalStrut(10));
+        add(Box.createVerticalStrut(12));
         body.setOpaque(false);
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
         body.setAlignmentX(LEFT_ALIGNMENT);
@@ -91,25 +86,13 @@ final class FriendsCard extends JPanel {
         addRow.setOpaque(false);
         addRow.setAlignmentX(LEFT_ALIGNMENT);
         addRow.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-        addRow.add(LauncherStyle.text("Add a friend", 12, true, Glass.ink()), BorderLayout.WEST);
-        addField.setOpaque(false);
-        addField.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-        addField.setFont(Glass.body(false, 13));
-        addField.setForeground(Glass.ink());
-        addField.setCaretColor(Glass.ink());
+        addField.height(34).width(120);
         addField.getAccessibleContext().setAccessibleName("Minecraft name of the friend to add");
-        addField.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override public void focusGained(java.awt.event.FocusEvent e) { addField.repaint(); }
-            @Override public void focusLost(java.awt.event.FocusEvent e) { addField.repaint(); }
-        });
         addField.addActionListener(e -> addByName());
         addRow.add(addField, BorderLayout.CENTER);
-        addButton = LauncherStyle.button("Add", true, this::addByName);
-        addButton.setFont(Glass.body(true, 12));
-        addButton.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-        addButton.setPreferredSize(new Dimension(70, 34));
+        addButton = new DeckButton("Add", Deck.Look.PRIMARY, this::addByName).height(34).fontSize(12.5f).padX(14);
         addRow.add(addButton, BorderLayout.EAST);
-        addRow.setPreferredSize(new Dimension(400, 42));
+        addRow.setPreferredSize(new Dimension(240, 42));
         addRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
         addRow.setVisible(false);
         add(addRow);
@@ -130,8 +113,8 @@ final class FriendsCard extends JPanel {
     @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
 
     @Override protected void paintComponent(Graphics graphics) {
-        Graphics2D g = Glass.aa(graphics);
-        Glass.glass(g, 0, 0, getWidth(), getHeight(), 22, false, false);
+        Graphics2D g = Deck.aa(graphics);
+        Deck.card(g, 0, 0, getWidth(), getHeight(), Deck.CARD_R, false);
         g.dispose();
     }
 
@@ -248,22 +231,16 @@ final class FriendsCard extends JPanel {
             last = null;
             LauncherFriends.forget();
             status.setText("Off");
-            JPanel row = new JPanel(new BorderLayout(14, 0));
-            row.setOpaque(false);
-            row.setAlignmentX(LEFT_ALIGNMENT);
-            row.add(LauncherStyle.text("<html>See which of your Krovex friends are online and join them from here. "
-                    + "Turning it on signs this launcher in to the Krovex server with your Minecraft account.</html>",
-                    12, false, Glass.sub()), BorderLayout.CENTER);
-            JButton enable = LauncherStyle.button("Turn on", true, this::turnOn);
-            enable.setFont(Glass.body(true, 13));
-            enable.setPreferredSize(new Dimension(Math.max(104, enable.getPreferredSize().width), 38));
-            JPanel east = new JPanel(new GridBagLayout());
-            east.setOpaque(false);
-            east.add(enable);
-            row.add(east, BorderLayout.EAST);
-            row.setPreferredSize(new Dimension(400, 52));
-            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
-            body.add(row);
+            status.live(false);
+            DeckText about = DeckText.wrap("See which Krovex friends are online and join them from here. "
+                    + "Turning it on signs this launcher in to the Krovex server with your Minecraft account.",
+                    Deck.sans(400, 12.5f), Deck.text2(), 0);
+            about.setAlignmentX(LEFT_ALIGNMENT);
+            body.add(about);
+            body.add(Box.createVerticalStrut(16));
+            DeckButton enable = new DeckButton("Turn on", Deck.Look.PRIMARY, this::turnOn).height(38).fontSize(13.5f).stretch();
+            enable.setAlignmentX(LEFT_ALIGNMENT);
+            body.add(enable);
         } else if (last == null) {
             status.setText("");
             line(busy ? "Looking for your friends..." : "Friends are on.");
@@ -280,6 +257,7 @@ final class FriendsCard extends JPanel {
             List<LauncherFriends.Friend> online = last.friends().stream().filter(LauncherFriends.Friend::online).toList();
             int offline = last.friends().size() - online.size();
             status.setText(online.size() + " online");
+            status.live(!online.isEmpty());
             if (last.friends().isEmpty()) line("No friends yet. Add one below by Minecraft name.");
             else if (online.isEmpty()) line("None of your friends are online right now.");
             int rows = 0;
@@ -292,10 +270,11 @@ final class FriendsCard extends JPanel {
             if (offline > 0) line(offline + " offline");
             List<LauncherFriends.Request> requests = last.requests();
             if (!requests.isEmpty()) {
-                JLabel title = LauncherStyle.text("FRIEND REQUESTS", 11, true, Glass.c(Glass.ACCENT_PALE));
+                body.add(Box.createVerticalStrut(8));
+                DeckText title = new DeckText("FRIEND REQUESTS", Deck.eyebrow(), Deck.muted());
                 title.setAlignmentX(LEFT_ALIGNMENT);
-                title.setBorder(BorderFactory.createEmptyBorder(8, 0, 6, 0));
                 body.add(title);
+                body.add(Box.createVerticalStrut(6));
                 for (int i = 0; i < requests.size() && i < MAX_REQUESTS; i++) {
                     body.add(requestRow(requests.get(i)));
                     body.add(Box.createVerticalStrut(6));
@@ -304,7 +283,7 @@ final class FriendsCard extends JPanel {
             }
         }
         if (!note.isEmpty()) {
-            JLabel n = LauncherStyle.text(note, 12, true, Glass.c(Glass.ACCENT_PALE));
+            DeckText n = DeckText.wrap(note, Deck.sans(500, 12), Deck.c(Deck.L1), 0);
             n.setAlignmentX(LEFT_ALIGNMENT);
             body.add(Box.createVerticalStrut(4));
             body.add(n);
@@ -315,18 +294,18 @@ final class FriendsCard extends JPanel {
     }
 
     private void line(String text) {
-        JLabel label = LauncherStyle.text(text, 12, false, Glass.sub());
+        DeckText label = DeckText.wrap(text, Deck.sans(400, 12.5f), Deck.text2(), 0);
         label.setAlignmentX(LEFT_ALIGNMENT);
-        label.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
         body.add(label);
+        body.add(Box.createVerticalStrut(4));
     }
 
     /** Somebody who added you: name and "Add back" (the server has no route to refuse a request, so there is no Ignore). */
     private JPanel requestRow(LauncherFriends.Request q) {
         JPanel row = new JPanel(new BorderLayout(10, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                Glass.chip(g, 0, 0, getWidth(), getHeight());
+                Graphics2D g = Deck.aa(graphics);
+                Deck.well(g, 0, 0, getWidth(), getHeight(), 12);
                 g.dispose();
             }
         };
@@ -335,13 +314,11 @@ final class FriendsCard extends JPanel {
         row.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 8));
         JPanel text = new JPanel(new GridLayout(2, 1));
         text.setOpaque(false);
-        text.add(LauncherStyle.text(q.offlineAccount() ? q.name() + "  (offline account)" : q.name(), 13, true, Glass.ink()));
-        text.add(LauncherStyle.text("Added you as a friend", 12, false, Glass.sub()));
+        text.add(new DeckText(q.offlineAccount() ? q.name() + "  (offline)" : q.name(), Deck.sans(600, 13), Color.WHITE));
+        text.add(new DeckText("Added you as a friend", Deck.sans(400, 11.5f), Deck.text2()));
         row.add(text, BorderLayout.CENTER);
-        JButton back = LauncherStyle.button("Add back", true, () -> addFriend("uuid", q.uuid(), q.name()));
-        back.setFont(Glass.body(true, 12));
-        back.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-        back.setPreferredSize(new Dimension(96, 32));
+        DeckButton back = new DeckButton("Add back", Deck.Look.PRIMARY, () -> addFriend("uuid", q.uuid(), q.name()))
+                .height(30).fontSize(12).padX(12);
         back.setEnabled(!adding);
         back.getAccessibleContext().setAccessibleName("Add " + q.name() + " back");
         JPanel east = new JPanel(new GridBagLayout());
@@ -357,8 +334,8 @@ final class FriendsCard extends JPanel {
     private JPanel friendRow(LauncherFriends.Friend f) {
         JPanel row = new JPanel(new BorderLayout(10, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Glass.aa(graphics);
-                Glass.chip(g, 0, 0, getWidth(), getHeight());
+                Graphics2D g = Deck.aa(graphics);
+                Deck.well(g, 0, 0, getWidth(), getHeight(), 12);
                 g.dispose();
             }
         };
@@ -368,8 +345,7 @@ final class FriendsCard extends JPanel {
         JComponent dot = new JComponent() {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
-                g.setColor(Glass.raw(0xFF4ADE80));
-                g.fillOval((getWidth() - 9) / 2, (getHeight() - 9) / 2, 9, 9);
+                Deck.dot(g, getWidth() / 2f, getHeight() / 2f, 8, Deck.live());
                 g.dispose();
             }
         };
@@ -377,16 +353,13 @@ final class FriendsCard extends JPanel {
         row.add(dot, BorderLayout.WEST);
         JPanel text = new JPanel(new GridLayout(2, 1));
         text.setOpaque(false);
-        text.add(LauncherStyle.text(f.offlineAccount() ? f.name() + "  (offline account)" : f.name(), 13, true, Glass.ink()));
-        JLabel doing = LauncherStyle.text(f.server() != null ? "Playing on " + f.server() : "Online", 12, false, Glass.sub());
+        text.add(new DeckText(f.offlineAccount() ? f.name() + "  (offline)" : f.name(), Deck.sans(600, 13), Color.WHITE));
+        DeckText doing = new DeckText(f.server() != null ? "Playing on " + f.server() : "Online", Deck.sans(400, 11.5f), Deck.text2());
         if (f.server() != null) doing.setToolTipText(f.server());
         text.add(doing);
         row.add(text, BorderLayout.CENTER);
         if (f.server() != null) {
-            JButton join = LauncherStyle.button("Join", true, () -> join(f));
-            join.setFont(Glass.body(true, 12));
-            join.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-            join.setPreferredSize(new Dimension(70, 32));
+            DeckButton join = new DeckButton("Join", Deck.Look.PRIMARY, () -> join(f)).height(30).fontSize(12).padX(14);
             join.getAccessibleContext().setAccessibleName("Join " + f.name());
             if (instance == null) {
                 join.setEnabled(false);

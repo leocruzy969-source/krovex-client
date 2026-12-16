@@ -18,7 +18,7 @@ abstract class KrovexBlockOutlineMixin {
     private int krovexOutlineColour(int colour) {
         // the black backing line of high-contrast mode keeps its colour
         if (!Features.blockOutline() || colour == 0xFF000000) return colour;
-        return Features.accent();
+        return Features.blockOutlineColour();
     }
 
     @ModifyVariable(method = "method_22712", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 0)

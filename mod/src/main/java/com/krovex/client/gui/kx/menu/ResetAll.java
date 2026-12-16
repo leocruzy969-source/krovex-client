@@ -28,7 +28,21 @@ final class ResetAll {
         KxPrefs p = KxPrefs.get();
         p.theme = KxPrefs.PURPLE;
         p.hue = 0;
+        p.menuStyle = KxPrefs.STYLE_NEW;
+        p.deckAccent = "violet";
+        p.deckStrongGlass = false;
+        p.deckSidebar = false;
+        p.hudFont = "";
+        p.pauseStyle = KxPrefs.STYLE_NEW;
+        p.pauseMedia = true;
+        p.pausePerf = true;
+        p.pausePlayer = true;
         p.save();
+        var esc = KrovexClientMod.escapeMenuSettings();     // the pause choice shows "Vanilla" while this is off
+        if (esc != null && !esc.customPauseAppearanceEnabled()) {
+            esc.setCustomPauseAppearanceEnabled(true);
+            esc.save(com.krovex.client.KrovexConfigPaths.escapeMenuSettingsFile());
+        }
         var style = KrovexClientMod.stylePreference();
         if (style != null) {
             style.setRainbow(false);

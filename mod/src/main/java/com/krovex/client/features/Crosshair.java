@@ -19,7 +19,10 @@ public final class Crosshair {
     public static final String ID = "custom-crosshair";
     public static final String[] STYLES = {"Plus", "Plus + dot", "Dot", "Circle", "Circle + dot", "X", "T", "Arrow", "Square", "Brackets", "Drawn", "X + dot", "Corners", "Corners + dot"};
     public static final int DRAWN = 10;
-    public static final String[] COLOURS = {"Theme", "White", "Red", "Green", "Cyan", "Yellow", "Pink", "Black"};
+    /** Saved as an index: never reorder. "Custom" (ModuleColour) is appended last. The default is White ({@link #DEFAULT_COLOUR}). */
+    public static final String[] COLOURS = ModuleColour.withCustom("Theme", "White", "Red", "Green", "Cyan", "Yellow", "Pink", "Black");
+    /** Index of White: the crosshair starts white, the theme colour is something the player picks. */
+    public static final int DEFAULT_COLOUR = 1;
     private static final int[] RGB = {-1, 0xFFFFFF, 0xFF3B3B, 0x3BFF6E, 0x3BE8FF, 0xFFE03B, 0xFF6EC7, 0x000000};
     public static final int GRID = 15;
 
@@ -36,7 +39,8 @@ public final class Crosshair {
 
     /** The crosshair colour (opaque RGB, no alpha). */
     public static int colour() {
-        int i = (int) Math.clamp(Math.round(Features.value(ID, "colour", 0)), 0, COLOURS.length - 1);
+        int i = (int) Math.clamp(Math.round(Features.value(ID, "colour", DEFAULT_COLOUR)), 0, COLOURS.length - 1);
+        if (ModuleColour.isCustom(COLOURS, i)) return ModuleColour.custom(ID);
         return RGB[i] < 0 ? Features.accent() & 0xFFFFFF : RGB[i];
     }
 
@@ -75,7 +79,7 @@ public final class Crosshair {
     public static final String OTHER_MOD = "crosshairindicator";
     public static final String[] IND_SHAPES = {"Corners", "Corners + dot", "Circle", "Circle + dot", "X", "X + dot", "Plus", "Dot", "Square", "Brackets", "Drawn"};
     private static final int[] IND_STYLE = {12, 13, 3, 4, 5, 11, 0, 2, 8, 9, DRAWN};
-    public static final String[] IND_COLOURS = {"Red", "Theme", "White", "Green", "Cyan", "Yellow", "Pink", "Black"};
+    public static final String[] IND_COLOURS = ModuleColour.withCustom("Red", "Theme", "White", "Green", "Cyan", "Yellow", "Pink", "Black");
     private static final int[] IND_RGB = {0xFF3B3B, -1, 0xFFFFFF, 0x3BFF6E, 0x3BE8FF, 0xFFE03B, 0xFF6EC7, 0x000000};
     private static Boolean otherMod;
     private static String indKey;
@@ -130,7 +134,8 @@ public final class Crosshair {
     }
 
     public static int indicatorColour() {
-        int i = (int) Math.clamp(Math.round(Features.value(INDICATOR, "colour", 0)), 0, IND_RGB.length - 1);
+        int i = (int) Math.clamp(Math.round(Features.value(INDICATOR, "colour", 0)), 0, IND_COLOURS.length - 1);
+        if (ModuleColour.isCustom(IND_COLOURS, i)) return ModuleColour.custom(INDICATOR);
         return IND_RGB[i] < 0 ? Features.accent() & 0xFFFFFF : IND_RGB[i];
     }
 

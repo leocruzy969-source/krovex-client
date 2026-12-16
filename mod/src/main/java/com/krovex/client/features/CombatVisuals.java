@@ -92,12 +92,17 @@ public final class CombatVisuals {
     /** The box colour (opaque ARGB) for the main hitbox. */
     public static int hitboxColour(int vanilla) {
         if (!hitboxes()) return vanilla;
-        return hitboxColourAt((int) Math.round(Features.value(HITBOXES, "colour", 0)));
+        return hitboxColourAt(HITBOXES, (int) Math.round(Features.value(HITBOXES, "colour", 0)));
     }
 
-    /** Colour number i of the list (0 = theme), opaque ARGB; also used by the settings preview. */
-    public static int hitboxColourAt(int i) {
-        i = Math.clamp(i, 0, RGB.length - 1);
+    /** Colour number i of the list (0 = theme), opaque ARGB, for the Hitboxes module; also used by the settings preview. */
+    public static int hitboxColourAt(int i) { return hitboxColourAt(HITBOXES, i); }
+
+    /** Colour number i of the list (0 = theme, last = that module's "Custom" colour), opaque ARGB. */
+    public static int hitboxColourAt(String moduleId, int i) {
+        i = Math.clamp(i, 0, HITBOX_COLOURS.length - 1);
+        if (ModuleColour.isCustom(HITBOX_COLOURS, i)) return 0xFF000000 | ModuleColour.custom(moduleId);
+        i = Math.min(i, RGB.length - 1);
         return 0xFF000000 | (RGB[i] < 0 ? Features.accentBright() & 0xFFFFFF : RGB[i]);
     }
 

@@ -10,7 +10,7 @@ import net.minecraft.client.MinecraftClient;
 public final class Pages {
     private Pages() {}
 
-    static Page create(String name) {
+    public static Page create(String name) {
         return switch (name) {
             case "Modules" -> new ModulesPage();
             case "Keybinds" -> new KeybindsPage();
