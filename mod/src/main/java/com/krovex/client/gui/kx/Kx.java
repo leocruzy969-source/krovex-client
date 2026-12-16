@@ -473,18 +473,19 @@ public final class Kx {
 
         return switch (theme) {
             case KxPrefs.PURPLE -> 0;
-            case KxPrefs.OCEAN -> 1;
-            case KxPrefs.EMERALD -> 2;
-            case KxPrefs.MINT -> 3;
-            case KxPrefs.SUNSET -> 4;
-            case KxPrefs.GOLD -> 5;
-            case KxPrefs.CRIMSON -> 6;
-            case KxPrefs.ROSE -> 7;
-            case KxPrefs.MIDNIGHT -> 8;
-            case KxPrefs.OBSIDIAN_RED -> 9;
-            case KxPrefs.BLACK -> 10;
-            case KxPrefs.MONO -> 11;
-            case KxPrefs.CUSTOM -> 12;
+            case KxPrefs.NIGHTFALL -> 1;
+            case KxPrefs.OCEAN -> 2;
+            case KxPrefs.EMERALD -> 3;
+            case KxPrefs.MINT -> 4;
+            case KxPrefs.SUNSET -> 5;
+            case KxPrefs.GOLD -> 6;
+            case KxPrefs.CRIMSON -> 7;
+            case KxPrefs.ROSE -> 8;
+            case KxPrefs.MIDNIGHT -> 9;
+            case KxPrefs.OBSIDIAN_RED -> 10;
+            case KxPrefs.BLACK -> 11;
+            case KxPrefs.MONO -> 12;
+            case KxPrefs.CUSTOM -> 13;
             default -> -1;
         };
     }
@@ -577,8 +578,59 @@ public final class Kx {
             int nb = Math.clamp(Math.round(m[6] * r + m[7] * g + m[8] * b), 0, 255);
             argb = argb & 0xFF000000 | nr << 16 | ng << 8 | nb;
         }
+        if (night()) return nightfall(argb, false);
         if (black()) argb = blacken(argb);
         return argb;      // no fade here: cached pictures must not change with the fade (applied as a draw tint instead)
+    }
+
+    /** Nightfall is showing (the RGB wave takes over the colours, so not while it runs). */
+    public static boolean night() {
+        return KxPrefs.NIGHTFALL.equals(KxPrefs.get().theme) && !KxTheme.rainbow();
+    }
+
+    /**
+     * Nightfall (the website's colours): the base design's purples become navy and slate, so no screen keeps the purple
+     * look. Violet stays only on light accents (outlines, dots, bars); pale lavender text becomes blue-grey.
+     * {@code inFill}: the colour is a stop of a purple fill, where the light stops have to turn slate as well.
+     */
+    private static int nightfall(int argb, boolean inFill) {
+        if (!purple(argb)) return blacken(argb);
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        float lum = (.2126f * r + .7152f * g + .0722f * b) / 255f;
+        boolean violet = java.awt.Color.RGBtoHSB(r, g, b, null)[0] * 360f < 280f;
+        if (violet && lum >= .58f) {
+            if (inFill) return argb & 0xFF000000 | 0x434968;
+            if ((mx - mn) / (float) mx >= .25f) return argb;
+            int y = Math.round(lum * 255);
+            return argb & 0xFF000000 | Math.max(0, y - 6) << 16 | Math.max(0, y - 2) << 8 | Math.min(255, y + 12);
+        }
+        float v = mx / 255f;
+        int nr = Math.round(0x0A + (0x2E - 0x0A) * v), ng = Math.round(0x0C + (0x32 - 0x0C) * v), nb = Math.round(0x15 + (0x48 - 0x15) * v);
+        return argb & 0xFF000000 | nr << 16 | ng << 8 | nb;
+    }
+
+    /** True for the design's violets, magentas and pinks. */
+    private static boolean purple(int argb) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        if (mx == 0 || (mx - mn) / (float) mx < .12f) return false;
+        float h = java.awt.Color.RGBtoHSB(r, g, b, null)[0] * 360f;
+        return h >= 235f && h <= 345f;
+    }
+
+    /** Gradient stops after the theme. Under Nightfall a purple fill turns slate as a whole (no lavender top edge). */
+    private static int[] stopsFor(int[] colors) {
+        int[] cs = new int[colors.length];
+        boolean fill = false;
+        if (night()) {
+            for (int c : colors) {
+                if ((c >>> 24) >= 0x60 && purple(c)
+                        && (.2126f * (c >> 16 & 255) + .7152f * (c >> 8 & 255) + .0722f * (c & 255)) / 255f < .58f) fill = true;
+            }
+        }
+        for (int i = 0; i < cs.length; i++) cs[i] = fill ? nightfall(colors[i], true) : col(colors[i]);
+        return cs;
     }
 
     /** The theme colour transform without the global alpha (for colours baked into cached rasters). */
@@ -589,7 +641,7 @@ public final class Kx {
     }
 
     /** A short key describing the current theme transform (cache keys of rasters with baked theme colours). */
-    public static String themeKey() { return mono() ? "m" : (black() ? "b" : "") + hue(); }
+    public static String themeKey() { return mono() ? "m" : (night() ? "n" : black() ? "b" : "") + hue(); }
 
     /** Raw colour (no theme), with only the global alpha applied: for pictures of the game. */
     public static int raw(int argb) { return a(argb); }
@@ -624,9 +676,7 @@ public final class Kx {
     }
 
     public static Gradient grad(double angle, int... colors) {
-        int[] cs = new int[colors.length];
-        for (int i = 0; i < cs.length; i++) cs[i] = col(colors[i]);
-        return Gradient.of(angle, cs);
+        return Gradient.of(angle, stopsFor(colors));
     }
 
     /** A gradient (e.g. a sky preset's colours) recoloured by the theme, for menu backdrops that follow Monochrome / Custom. */
@@ -635,9 +685,7 @@ public final class Kx {
     }
 
     public static Gradient gradStops(double angle, int[] colors, double[] stops) {
-        int[] cs = new int[colors.length];
-        for (int i = 0; i < cs.length; i++) cs[i] = col(colors[i]);
-        return Gradient.stops(angle, cs, stops);
+        return Gradient.stops(angle, stopsFor(colors), stops);
     }
 
     public static Gradient solid(int argb) { return Gradient.solid(col(argb)); }
@@ -652,6 +700,15 @@ public final class Kx {
     public static Gradient on() { return grad(145, L1, ACC); }
     /** "linear-gradient(145deg,#a78bfa,#7c3aed)": the selected sidebar entry. */
     public static Gradient navOn() { return grad(145, L2, ACC); }
+
+    /** A switch / checkbox that is on: Nightfall keeps these violet, like the new menu. */
+    public static Gradient switchOn() { return night() ? Gradient.of(180, 0xFFA78BFA, 0xFF8B5CF6) : on(); }
+
+    /** The sky-like backdrop of the title and joining screens; Nightfall is the website's near-black navy. */
+    public static Gradient backdrop() {
+        if (night()) return Gradient.stops(180, new int[] {0xFF07080E, 0xFF0C0E18, 0xFF171A2C}, new double[] {0, .55, 1});
+        return gradStops(180, new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1});
+    }
 
     // ------------------------------------------------------------------ shapes
 
@@ -938,7 +995,10 @@ public final class Kx {
         int weight = 700;
         switch (style) {
             case GLASS -> glass(x, y, w, h, radius);
-            case PRIMARY -> { box(x, y, w, h, radius, on(), 0, 0); gloss(x, y, w, h, radius); }
+            case PRIMARY -> {
+                if (night()) { rectRaw(x, y, w, h, radius, Gradient.of(180, 0xFFF4F6FB, 0xFFD8DDEC)); textColor = 0xFF0B0C15; }
+                else { box(x, y, w, h, radius, on(), 0, 0); gloss(x, y, w, h, radius); }
+            }
             case WHITE -> { rect(x, y, w, h, radius, 0xFFFFFFFF); textColor = INK; weight = 800; }
             case DARK -> { rect(x, y, w, h, radius, DEEP); gloss(x, y, w, h, radius); }
             case GHOST -> box(x, y, w, h, radius, solid(0x24FFFFFF), 1, 0x80FFFFFF);
@@ -946,7 +1006,9 @@ public final class Kx {
         }
         if (hv > 0) rect(x, y, w, h, radius, (Math.round(hv * 0x2E) << 24) | 0xFFFFFF);    // brightness(1.2) on hover
         float ts = sz(14);
-        textC(label, x + w / 2, y + (h - ts) / 2, ts, weight, textColor, Font.BODY);
+        // the dark ink on Nightfall's light button must not be themed again
+        if (textColor == 0xFF0B0C15) textRaw(label, x + w / 2 - textW(label, ts, weight) / 2, y + (h - ts) / 2, ts, weight, textColor);
+        else textC(label, x + w / 2, y + (h - ts) / 2, ts, weight, textColor, Font.BODY);
         if (!enabled) popAlpha();
         if (down) m.popMatrix();
         boolean hit = enabled && clicked(id, x, y, w, h);
@@ -971,8 +1033,10 @@ public final class Kx {
         if (clicked) { on = !on; blip(); }
         float k = approach(id + "#k", on ? 1 : 0, .18f);
         float tx = x, ty = y + 7;
-        if (on) shadow(tx, ty, 56, 30, 15, 0, 14, 0xF2C4B5FD);
-        Gradient fill = on ? on() : solid(OFF_TRACK);
+        boolean night = night();
+        if (on && night) KxPaint.shadow(c, px(tx), px(ty), px(56), px(30), px(15), px(14), 0x598B5CF6);
+        else if (on) shadow(tx, ty, 56, 30, 15, 0, 14, 0xF2C4B5FD);
+        Gradient fill = on ? switchOn() : solid(night ? 0xFF272B3D : OFF_TRACK);
         KxPaint.rrect(c, px(tx), px(ty), px(56), px(30), px(15), fill, null, px(1), col(0x59FFFFFF), col(0x66FFFFFF), 0);
         if (KxPrefs.get().colourBlind) {
             if (on) text("ON", tx + 8, ty + 10.5f, 9, 800, 0xFF2A0F66);
@@ -1076,7 +1140,10 @@ public final class Kx {
         float cy = y + h / 2;
         rect(x + 2, cy - 3, w - 4, 6, 3, 0x40FFFFFF);
         float fillW = 8 + (w - 16) * t;
-        if (fillW > 2) rect(x + 2, cy - 3, fillW, 6, 3, L1);
+        if (fillW > 2) {
+            if (night()) rectRaw(x + 2, cy - 3, fillW, 6, 3, 0xFFA78BFA);
+            else rect(x + 2, cy - 3, fillW, 6, 3, L1);
+        }
         float tx = x + 8 + (w - 16) * t - 8;
         float hv = fade(id + "#h", over || dragging(id), .12f);
         if (hv > 0) rect(tx - 3, cy - 11, 22, 22, 11, (Math.round(hv * 0x40) << 24) | 0xC4B5FD);

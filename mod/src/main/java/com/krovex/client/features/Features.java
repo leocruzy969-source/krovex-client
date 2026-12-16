@@ -45,6 +45,10 @@ public final class Features {
         if (p.theme.equals(com.krovex.client.gui.kx.KxPrefs.MONO)) return accent & 0xFF000000 | 0xBFBFBF;
         // Custom uses the user's hue; hue themes (Ocean, Midnight, ...) use their fixed hue.
         // Purple Glass and Black have hue 0 and leave the HUD accent unchanged.
+        if (com.krovex.client.gui.kx.Kx.night()) {
+            float[] hsb = java.awt.Color.RGBtoHSB(accent >> 16 & 255, accent >> 8 & 255, accent & 255, null);
+            return hsb[1] > .12f && hsb[0] * 360f >= 235f && hsb[0] * 360f <= 345f ? accent & 0xFF000000 | 0xA78BFA : accent;
+        }
         int h = com.krovex.client.gui.kx.Kx.themeHue(p.theme, p.hue);
         return h != 0 ? com.krovex.client.gui.kx.Kx.rotate(accent, h) : accent;
     }

@@ -410,7 +410,7 @@ public final class ModuleSpecs {
             case "toggle-sprint" -> "If the game's own Sprint: Toggle option is on, that one is used instead.";
             case "chat-plus" -> "Right-click copies the whole message to your clipboard.";
             case "own-nametag" -> "Only you see it. Shown in third person (F5).";
-            case "hit-colour" -> "Changes the flash on anything you hit, for you only.";
+            case "hit-colour" -> "You, other players and mobs, armor included. Only you see it.";
             case "screenshot-tools" -> "F7 turns it on or off. Open chat (T) to click Copy, Open, Delete or Folder after a screenshot.";
             case "discord-rpc" -> "Needs the Discord app open. While on, Essential's own Discord status is switched off (next game start). Medal: turn its Discord status off in Medal's settings.";
             default -> HUD.contains(id) ? "Position is set in the HUD Editor." : "";

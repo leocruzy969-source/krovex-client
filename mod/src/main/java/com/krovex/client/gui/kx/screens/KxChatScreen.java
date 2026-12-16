@@ -121,7 +121,7 @@ public final class KxChatScreen extends ChatScreen {
             if (Kx.clicked("chat-switch", cornerX, cornerY, cornerW, cornerH)) { Kx.blip(); setCustomChat(!on, this); }
             Kx.textRaw(SWITCH, lx, by + (bh - ts) / 2, ts, 700, hot ? 0xFFFFFFFF : 0xB3E6DEFB);
             float knob = Kx.approach("chat-switch#k", on ? 1 : 0, .15f);
-            Kx.rect(sx, sy, sw, sh, sh / 2, on ? Kx.on() : Kx.solid(0x4DFFFFFF));
+            Kx.rect(sx, sy, sw, sh, sh / 2, on ? Kx.switchOn() : Kx.solid(0x4DFFFFFF));
             float kd = sh - 2 * k;
             Kx.rect(sx + k + (sw - kd - 2 * k) * knob, sy + k, kd, kd, kd / 2, 0xFFFFFFFF);
             Kx.popAlpha();

@@ -171,8 +171,8 @@ public final class Deck {
         Glass.opaquePiece(g, "deck-backdrop", 0, 0, w, h, p -> {
             p.setColor(c(BG));
             p.fillRect(0, 0, w, h);
-            glow(p, w * .18f, h * -.08f, 900, 520, .62f, 0x4D7C3AED);
-            glow(p, w * 1.05f, h * 1.08f, 700, 520, .60f, 0x525B21B6);
+            glow(p, w * .18f, h * -.08f, 900, 520, .62f, Glass.night() ? 0x40232842 : 0x4D7C3AED);
+            glow(p, w * 1.05f, h * 1.08f, 700, 520, .60f, Glass.night() ? 0x40161A2E : 0x525B21B6);
             glow(p, w * .60f, h * .55f, 500, 360, .70f, 0x592A1460);
             float[][] stars = {{40, 300}, {-45, 120}, {-30, 560}, {9, 690}, {-18, 760}, {25, 140}};
             for (float[] s : stars) {
@@ -216,7 +216,7 @@ public final class Deck {
         double a = Math.toRadians(160 - 90), len = Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a));
         float cx = w / 2f, cy = h / 2f, dx = (float) (Math.cos(a) * len / 2), dy = (float) (Math.sin(a) * len / 2);
         p.setPaint(new LinearGradientPaint(cx - dx, cy - dy, cx + dx, cy + dy, new float[] {0f, .3f, .7f, 1f},
-                new Color[] {c(0x80FFFFFF), c(0x24FFFFFF), c(0x14FFFFFF), c(0x4D5B21B6)}));
+                new Color[] {c(0x80FFFFFF), c(0x24FFFFFF), c(0x14FFFFFF), c(Glass.night() ? 0x14FFFFFF : 0x4D5B21B6)}));
         p.fill(ring);
         java.awt.geom.Area top = new java.awt.geom.Area(round(1, 1, w - 2, h - 2, r - 1));
         top.subtract(new java.awt.geom.Area(round(1, 2, w - 2, h - 2, r - 1)));
@@ -272,12 +272,14 @@ public final class Deck {
      * colours for instance colours, or 0 for the theme gradient.
      */
     public static void tile(Graphics2D g, float x, float y, float s, float r, int top, int bottom) {
-        int t = top == 0 ? Glass.themed(L2) : top, b = bottom == 0 ? Glass.themed(0xFF6D28D9) : bottom;
-        if (Glass.roomAround(g, x, y, s, s)) Glass.shadow(g, x, y, s, s, r, 5, 14, (0x59 << 24) | (b & 0xFFFFFF));
+        boolean plain = Glass.night() && top == 0 && bottom == 0;       // Nightfall: a dark tile with a thin edge
+        int t = plain ? 0xFF1B1F2E : top == 0 ? Glass.themed(L2) : top, b = plain ? 0xFF141724 : bottom == 0 ? Glass.themed(0xFF6D28D9) : bottom;
+        if (!plain && Glass.roomAround(g, x, y, s, s)) Glass.shadow(g, x, y, s, s, r, 5, 14, (0x59 << 24) | (b & 0xFFFFFF));
         Glass.piece(g, "deck-tile|" + r + '|' + Integer.toHexString(t) + '|' + Integer.toHexString(b), x, y, s, s, 1, p -> {
             p.setPaint(new GradientPaint(s * .2f, 0, new Color(t, true), s * .8f, s, new Color(b, true)));
             p.fill(round(0, 0, s, s, r));
-            insetTop(p, s, s, r, new Color(255, 255, 255, 90));
+            insetTop(p, s, s, r, new Color(255, 255, 255, plain ? 20 : 90));
+            if (plain) hairline(p, s, s, r, new Color(214, 222, 245, 36));
         });
     }
 
@@ -292,14 +294,19 @@ public final class Deck {
         float rr = r < 0 ? h / 2f : r;
         switch (look) {
             case ACTIVE -> {
-                if (Glass.roomAround(g, x, y, w, h)) Glass.shadow(g, x, y, w, h, rr, 5, 18, 0x597C3AED);
+                if (!Glass.night() && Glass.roomAround(g, x, y, w, h)) Glass.shadow(g, x, y, w, h, rr, 5, 18, 0x597C3AED);
                 Glass.piece(g, "deck-active|" + rr, x, y, w, h, 1, p -> {
-                    p.setColor(c(ACTIVE));
+                    p.setColor(Glass.night() ? Glass.raw(0xFF242735) : c(ACTIVE));
                     p.fill(round(0, 0, w, h, rr));
-                    insetTop(p, w, h, rr, c(HL));
+                    insetTop(p, w, h, rr, Glass.night() ? new Color(255, 255, 255, 18) : c(HL));
                 });
             }
             case PRIMARY -> {
+                if (Glass.night()) {                        // the website's main button: light, with dark text
+                    g.setPaint(new GradientPaint(0, y, Glass.raw(0xFFF4F6FB), 0, y + h, Glass.raw(0xFFD8DDEC)));
+                    g.fill(round(x, y, w, h, rr));
+                    break;
+                }
                 if (enabled && Glass.roomAround(g, x, y, w, h)) Glass.shadow(g, x, y, w, h, rr, 7, 22, 0x737C3AED);
                 Glass.piece(g, "deck-primary|" + rr, x, y, w, h, 1, p -> {
                     p.setPaint(new LinearGradientPaint(0, 0, 0, h, new float[] {0f, .5f, 1f},
@@ -352,7 +359,8 @@ public final class Deck {
     public static Color ink(Look look) {
         return switch (look) {
             case WHITE -> c(0xFF2B1466);
-            case ACTIVE, PRIMARY, DANGER, GHOST -> Color.WHITE;
+            case PRIMARY -> Glass.night() ? Glass.raw(0xFF0B0C15) : Color.WHITE;
+            case ACTIVE, DANGER, GHOST -> Color.WHITE;
             default -> text2();
         };
     }

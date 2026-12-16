@@ -31,10 +31,15 @@ final class HomePage implements Page {
         // ---------------- top row (280 high)
         float topH = Math.min(280, h * .5f), skyW = 300, heroW = w - skyW - 18;
         Kx.enter(t, .5f, 12, .97f, x + heroW / 2, y + topH / 2);
-        Kx.shadow(x, y, heroW, topH, 28, 22, 50, 0x8C5B21B6);
-        Kx.box(x, y, heroW, topH, 28, Kx.gradStops(140, new int[] {Kx.L2, 0xFF8B5CF6, Kx.ACC2, Kx.ACC3}, new double[] {0, .35, .75, 1}), 1, 0x59FFFFFF);
-        Kx.rect(x + 20, y, heroW - 40, 1, 0, 0x99FFFFFF);
-        Kx.gloss(x, y, heroW, topH, 28);
+        // dark themes (Nightfall, Black, Midnight, Obsidian Red) keep the accent for edges and switches: a dark banner
+        boolean night = Kx.black();
+        Kx.shadow(x, y, heroW, topH, 28, 22, 50, night ? 0x66000000 : 0x8C5B21B6);
+        if (night) Kx.box(x, y, heroW, topH, 28, Kx.gradStops(140, new int[] {0xFF1B1E2E, 0xFF12141F}, new double[] {0, 1}), 1, 0x33A78BFA);
+        else Kx.box(x, y, heroW, topH, 28, Kx.gradStops(140, new int[] {Kx.L2, 0xFF8B5CF6, Kx.ACC2, Kx.ACC3}, new double[] {0, .35, .75, 1}), 1, 0x59FFFFFF);
+        if (!night) {
+            Kx.rect(x + 20, y, heroW - 40, 1, 0, 0x99FFFFFF);
+            Kx.gloss(x, y, heroW, topH, 28);
+        }
         float ring = Math.min(180, topH - 48);
         float textW = Math.min(430, heroW - 60 - ring - 24);
         float ty = y + topH / 2 - 92;
@@ -147,7 +152,8 @@ final class HomePage implements Page {
             int px = Math.round(Kx.px(x + 16)), py = Math.round(Kx.px(cy)), ps = Math.round(Kx.px(cs));
             Kx.c.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, cover, px, py, 0f, 0f, ps, ps, 64, 64, 64, 64, 0xFFFFFFFF);
         } else {
-            Kx.box(x + 16, cy, cs, cs, 14, Kx.gradStops(145, new int[] {Kx.L1, Kx.ACC, 0xFF3B0F8F}, new double[] {0, .55, 1}), 1, 0x4DFFFFFF);
+            Kx.box(x + 16, cy, cs, cs, 14, Kx.black() ? Kx.gradStops(145, new int[] {0xFF1B1E2E, 0xFF12141F}, new double[] {0, 1})
+                    : Kx.gradStops(145, new int[] {Kx.L1, Kx.ACC, 0xFF3B0F8F}, new double[] {0, .55, 1}), 1, 0x4DFFFFFF);
             Kx.icon(KxMenuScreen.ICONS.get("Music"), x + 16 + cs * .25f, cy + cs * .25f, cs * .5f, 1.5f, 0xD9FFFFFF);
         }
         Kx.outline(x + 16, cy, cs, cs, cover != null ? 2 : 14, 1, 0x40FFFFFF);

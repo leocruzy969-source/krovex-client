@@ -201,20 +201,21 @@ final class LauncherHome extends JPanel implements DeckPage {
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = Deck.aa(graphics);
             int w = getWidth(), h = getHeight();
-            if (Glass.roomAround(g, 0, 0, w, h)) Glass.shadow(g, 0, 0, w, h, 18, 12, 34, 0x597C3AED);
+            if (Glass.roomAround(g, 0, 0, w, h)) Glass.shadow(g, 0, 0, w, h, 18, 12, 34, Glass.night() ? 0x66000000 : 0x597C3AED);
             Glass.piece(g, "deck-hero", 0, 0, w, h, 1, p -> {
                 double a = Math.toRadians(120 - 90);
                 float cx = w / 2f, cy = h / 2f, len = (float) (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2;
                 float dx = (float) Math.cos(a) * len, dy = (float) Math.sin(a) * len;
                 p.setPaint(new LinearGradientPaint(cx - dx, cy - dy, cx + dx, cy + dy, new float[] {0f, .35f, .7f, 1f},
-                        new Color[] {Deck.c(0xFFB9A3FF), Deck.c(0xFF9A72F7), Deck.c(0xFF7C3AED), Deck.c(0xFF5B21B6)}));
+                        Glass.night() ? new Color[] {Glass.raw(0xFF1B1E2E), Glass.raw(0xFF191C2B), Glass.raw(0xFF151826), Glass.raw(0xFF12141F)}
+                                : new Color[] {Deck.c(0xFFB9A3FF), Deck.c(0xFF9A72F7), Deck.c(0xFF7C3AED), Deck.c(0xFF5B21B6)}));
                 p.fill(Deck.round(0, 0, w, h, 18));
                 p.setPaint(new RadialGradientPaint(new java.awt.geom.Point2D.Float(w * .15f, 0), w * .5f,
-                        new float[] {0f, 1f}, new Color[] {new Color(255, 255, 255, 56), new Color(255, 255, 255, 0)}));
+                        new float[] {0f, 1f}, new Color[] {new Color(255, 255, 255, Glass.night() ? 10 : 56), new Color(255, 255, 255, 0)}));
                 p.fill(Deck.round(0, 0, w, h, 18));
                 java.awt.geom.Area ring = new java.awt.geom.Area(Deck.round(0, 0, w, h, 18));
                 ring.subtract(new java.awt.geom.Area(Deck.round(1, 1, w - 2, h - 2, 17)));
-                p.setColor(new Color(255, 255, 255, 90));
+                p.setColor(Glass.night() ? new Color(167, 139, 250, 60) : new Color(255, 255, 255, 90));
                 p.fill(ring);
             });
             g.dispose();

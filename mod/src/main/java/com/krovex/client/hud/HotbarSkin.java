@@ -61,7 +61,7 @@ public final class HotbarSkin {
             return;
         }
         KxPaint.rrect(c, x * gs, y * gs, w * gs, h * gs, r,
-                Gradient.of(180, alpha(0xFF3A3548, .9f * k), alpha(0xFF1F1A2C, .9f * k)), null,
+                Gradient.of(180, com.krovex.client.gui.kx.Kx.themed(alpha(0xFF3A3548, .9f * k)), com.krovex.client.gui.kx.Kx.themed(alpha(0xFF1F1A2C, .9f * k))), null,
                 line, alpha(0xFFFFFFFF, .22f * Math.max(k, .5f)), alpha(0xFFFFFFFF, .18f * k), 0);
     }
 

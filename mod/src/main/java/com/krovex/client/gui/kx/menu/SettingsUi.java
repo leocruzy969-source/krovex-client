@@ -100,7 +100,7 @@ final class SettingsUi {
             }
         }
 
-        return Kx.themed(Kx.ACC);
+        return Kx.night() ? 0xFF8B5CF6 : Kx.themed(Kx.ACC);
     }
 
     static boolean mouseIn(float x, float y, float w, float h) {

@@ -80,7 +80,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
         Kx.pushAlpha(Math.clamp((t + .15f) / .8f, 0f, 1f));      // the sky fades up from the start of the hand-off
         // always the theme backdrop: a chosen sky (e.g. grey Overcast) behind purple cards read as a mix of two themes;
         // the sky itself shows in-game and in the chip
-        Gradient bg = Kx.gradStops(180, new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1});
+        Gradient bg = Kx.backdrop();
         Kx.rectRaw(0, 0, W, H, 0, bg);
         KxPaint.glow(Kx.c, Kx.px(-120), Kx.px(520 - 60), Kx.px(W + 260), Kx.px(420), Kx.col(0x73F0ABFC));
         Kx.popAlpha();

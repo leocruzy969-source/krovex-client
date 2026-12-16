@@ -106,7 +106,7 @@ final class Glass {
                 Math.max(1f, px(1)), alpha(accent, .14f * k), 0, 0);
         // linear-gradient(180deg, white .10 -> .03) over rgba(18,13,32,.58), a touch darker since there is no backdrop blur
         KxPaint.rrect(Kx.c, px(x), px(y), px(w), px(h), px(r),
-                Gradient.of(180, alpha(0xFF3A3548, .68f * k), alpha(0xFF1F1A2C, .66f * k)), null,
+                Gradient.of(180, Kx.themed(alpha(0xFF3A3548, .68f * k)), Kx.themed(alpha(0xFF1F1A2C, .66f * k))), null,
                 Math.max(1f, px(1)), alpha(0xFFFFFFFF, .16f * k), alpha(0xFFFFFFFF, .20f * k), 0);
     }
 

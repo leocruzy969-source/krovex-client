@@ -43,6 +43,12 @@ public final class Glass {
 
     public static String theme() { return theme; }
 
+    /**
+     * Nightfall = the website's look: navy surfaces, grey pills and icon tiles, light main buttons. Violet stays only on
+     * what is switched on, so the painters with a hard-coded violet fill ask this.
+     */
+    public static boolean night() { return night; }
+
     public static void setTheme(String name) {
         if (!THEMES.containsKey(name)) name = "Nightfall";
         theme = name;
@@ -609,7 +615,7 @@ public final class Glass {
 
     /** The .pri button face: 145deg #a78bfa -> #7c3aed, light border, glow, gloss. */
     public static void primary(Graphics2D g, float x, float y, float w, float h, float r, float hover, boolean enabled) {
-        if (enabled && roomAround(g, x, y, w, h)) shadow(g, x, y, w, h, r, 6, 22, 0x8C7C3AED);
+        if (!night && enabled && roomAround(g, x, y, w, h)) shadow(g, x, y, w, h, r, 6, 22, 0x8C7C3AED);
         if (!cached(g, "primary|" + enabled + '|' + Math.round(r * 4), x, y, w, h, 1, false,
                 (p, image) -> primaryFace(p, 0, 0, w, h, r, enabled))) {
             primaryFace(g, x, y, w, h, r, enabled);
@@ -621,9 +627,11 @@ public final class Glass {
     }
 
     private static void primaryFace(Graphics2D g, float x, float y, float w, float h, float r, boolean enabled) {
-        g.setPaint(new GradientPaint(x, y, c(0xFFA78BFA), x + w * .55f, y + h, c(0xFF7C3AED)));
+        // Nightfall: the labels on these are white, so the face is a raised grey-navy, not the violet
+        g.setPaint(night ? new GradientPaint(x, y, raw(0xFF2C3042), x, y + h, raw(0xFF222636))
+                : new GradientPaint(x, y, c(0xFFA78BFA), x + w * .55f, y + h, c(0xFF7C3AED)));
         g.fill(new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2));
-        glossFace(g, x, y, w, h, r);
+        if (!night) glossFace(g, x, y, w, h, r);
         g.setColor(c(0x66FFFFFF));
         g.setStroke(new BasicStroke(1f));
         g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, r * 2 - 1, r * 2 - 1));
@@ -641,7 +649,7 @@ public final class Glass {
     }
 
     private static void selectedFace(Graphics2D g, float x, float y, float w, float h, float r) {
-        g.setPaint(new GradientPaint(x, y, c(0x66A78BFA), x + w * .35f, y + h, c(0x407C3AED)));
+        g.setPaint(night ? raw(0xFF242735) : new GradientPaint(x, y, c(0x66A78BFA), x + w * .35f, y + h, c(0x407C3AED)));
         Shape shape = new RoundRectangle2D.Float(x, y, w, h, r * 2, r * 2);
         g.fill(shape);
         g.setColor(c(0x4DFFFFFF));

@@ -23,8 +23,8 @@ final class DeckFx {
         if (built == DeckTheme.version()) return;
         built = DeckTheme.version();
         boolean st = DeckTheme.strong();
-        NAV_ON = Grad.of(145, DeckTheme.l2(), DeckTheme.acc());
-        ACTIVE_GLOW = DeckTheme.tint(0x8C7C3AED);
+        NAV_ON = DeckTheme.nightfall() ? Grad.solid(DeckTheme.ACTIVE_BG) : Grad.of(145, DeckTheme.l2(), DeckTheme.acc());
+        ACTIVE_GLOW = DeckTheme.nightfall() ? 0x40000000 : DeckTheme.tint(0x8C7C3AED);
         panel = Grad.stops(DeckTheme.PANEL_ANGLE, new int[] {DeckTheme.PANEL_TOP, DeckTheme.PANEL_MID, DeckTheme.PANEL_BOTTOM},
                 new double[] {0, DeckTheme.PANEL_MID_AT, 1});
         card = st ? Grad.stops(160, new int[] {DeckTheme.CARD_TOP, DeckTheme.CARD_MID, DeckTheme.CARD_BOTTOM}, new double[] {0, .45, 1})

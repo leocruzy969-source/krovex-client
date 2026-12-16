@@ -253,32 +253,67 @@ public final class DeckTheme {
         GRID_FADE_A = strongLook ? .70 : 1;
     }
 
-    /** Nightfall (the website's colours): setBlack's surfaces turned deep navy, thin cool borders, soft violet accents. */
+    /**
+     * Nightfall = the website's look: neutral navy surfaces, grey pills and icon tiles, thin cool borders. Violet is only
+     * on what is switched on. Every purple token of the normal look is replaced here.
+     */
     static void setNightfall(boolean strongLook) {
-        BG = 0xFF05060A;
+        BG = 0xFF07080E;
         TEXT = 0xFFEEF1F8;
-        TEXT_2 = 0xFFB7BDD0;
+        TEXT_2 = 0xFFC3C8D8;
         MUTED = 0xFF858BA3;
-        LINE = rgba(214, 222, 245, .10);
-        LINE_2 = rgba(214, 222, 245, .18);
-        CHIP_BG = rgba(16, 18, 30, .62);
-        INPUT_BG = rgba(16, 18, 30, .72);
-        PANEL_TOP = strongLook ? 0xC01A1C30 : 0xF2141626;
-        PANEL_MID = strongLook ? 0xC40F111E : 0xF40D0E19;
-        PANEL_BOTTOM = strongLook ? 0xC8090A12 : 0xF6080911;
-        if (!strongLook) {
-            CARD_TOP = rgba(19, 21, 34, .94);
-            CARD_MID = rgba(16, 17, 29, .94);
-            CARD_BOTTOM = rgba(13, 14, 24, .94);
-        }
-        SWITCH_TRACK_OFF = 0xFF262A3D;
+        LINE = rgba(214, 222, 245, .09);
+        LINE_2 = rgba(214, 222, 245, .14);
+        CHIP_BG = rgba(17, 19, 29, .72);
+        INPUT_BG = rgba(17, 19, 29, .80);
+        ACTIVE_BG = 0xFF242735;
+        HIGHLIGHT = rgba(255, 255, 255, .07);
+        INK = 0x000000;
+        PANEL_TOP = strongLook ? 0xC0181B28 : 0xF6141722;
+        PANEL_MID = strongLook ? 0xC40F111A : 0xF70E1018;
+        PANEL_BOTTOM = strongLook ? 0xC80B0C14 : 0xF80B0C13;
+        CARD_TOP = rgba(14, 15, 23, .96);
+        CARD_MID = rgba(13, 14, 22, .96);
+        CARD_BOTTOM = rgba(12, 13, 20, .96);
+        CARD_INSET = rgba(255, 255, 255, .03);
+        TILE_FROM = 0xFF171A26;
+        TILE_MID = 0xFF141722;
+        TILE_TO = 0xFF12141E;
+        SWITCH_TRACK_OFF = 0xFF272B3D;
         KNOB_OFF = 0xFF9298AE;
+        KNOB_ON = 0xFFFFFFFF;
         SLIDER_TRACK = 0xFF222537;
+        SLIDER_BORDER = rgba(214, 222, 245, .14);
+        SETTINGS_FILL = rgba(9, 10, 16, .55);
         SWATCH_RING_INNER = 0xFF0B0C15;
-        PREVIEW_TOP = 0xFF111425;
-        PREVIEW_BOTTOM = 0xFF06070E;
-        GRID_FADE = 0x0B0C15;
+        SEARCH_BORDER_ACTIVE = rgba(167, 139, 250, .55);
+        SEARCH_PLACEHOLDER = 0xFF858BA3;
+        PREVIEW_TOP = 0xFF12141F;
+        PREVIEW_BOTTOM = 0xFF08090F;
+        GROUND_TOP = 0xFF262A3D;
+        GROUND = 0xFF161927;
+        LIVE_CHIP_FILL = rgba(8, 9, 14, .72);
+        LIVE_CHIP_TEXT = 0xFFC3C8D8;
+        SAVE_TOP = 0xFFF4F6FB;
+        SAVE_MID = 0xFFE7EAF4;
+        SAVE_BOTTOM = 0xFFD8DDEC;
+        SAVE_BORDER = 0x66FFFFFF;
+        SAVE_TEXT = 0xFF0B0C15;
+        GRID_FADE = 0x0C0D14;
+        GRID_FADE_A = 1;
+        SWITCH_GLOW_A = .35;
+        TAG_MONO_TEXT = 0xFFC3C8D8;
+        TAG_MONO_FILL = rgba(167, 139, 250, .10);
+        TAG_MONO_BORDER = rgba(167, 139, 250, .35);
+        TAG_MONO_GLOW = rgba(0, 0, 0, 0);
+        TAG_SERIF_TEXT = 0xFFC3C8D8;
+        TAG_SERIF_FILL = rgba(214, 222, 245, .05);
+        TAG_SERIF_BORDER = rgba(214, 222, 245, .18);
+        TAG_SERIF_GLOW = rgba(0, 0, 0, 0);
     }
+
+    /** True while the Nightfall menu theme is applied. */
+    public static boolean nightfall() { return theme.equals(KxPrefs.NIGHTFALL); }
 
     /** The normal look: purple for everything active, the design's near-black (slightly purple) as the second colour. */
     static void setNormal() {
@@ -416,6 +451,10 @@ public final class DeckTheme {
     public static final Palette VIOLET_STRONG = new Palette(0xA78BFA, 0x5B21B6, 0x4C1D95, 0xC4B5FD, 0x8B5CF6, 0xC4B5FD,
             0xEDE4FF, 0xE0D4FF, 0xA78BFA, 0xD4C4FF, 0x8B5CF6, 0xC4B5FD, 0x7C3AED, 0xC4B5FD, 0x7C3AED);
 
+    /** Nightfall: navy glows, violet only on switches and the accent. */
+    public static final Palette NIGHT = new Palette(0xA78BFA, 0x171A2C, 0x10121F, 0x3A3F58, 0x1C2036, 0xC4B5FD,
+            0xDFE4F5, 0xC4B5FD, 0xA78BFA, 0x8B7FD0, 0x2A2F4A, 0xA78BFA, 0xA78BFA, 0x8B5CF6, 0x2A2F4A);
+
     private static Palette palette;
 
     /**
@@ -426,7 +465,7 @@ public final class DeckTheme {
     public static Palette palette() {
         Palette p = palette;
         if (p != null) return p;
-        Palette base = blueAccent && theme.equals(KxPrefs.PURPLE) ? BLUE : strong ? VIOLET_STRONG : VIOLET;
+        Palette base = nightfall() ? NIGHT : blueAccent && theme.equals(KxPrefs.PURPLE) ? BLUE : strong ? VIOLET_STRONG : VIOLET;
         if (!identity()) {
             base = new Palette(tintRgb(base.accent()), tintRgb(base.bgGlowTop()), tintRgb(base.bgGlowBottom()), tintRgb(base.panelRingEnd()),
                     tintRgb(base.panelGlow()), tintRgb(base.logoGlow()), tintRgb(base.glare()), tintRgb(base.edgeInner()),

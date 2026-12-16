@@ -64,12 +64,13 @@ abstract class KrovexWavyCapeMixin {
         float motion = Math.clamp(Math.abs(state.field_53537) / 40f + Math.abs(state.field_53536) / 40f, 0f, 1f);
         float amp = strength * (0.9f + 1.3f * motion);   // pixels at the bottom edge
         float time = state.age;
-        queue.submitCustom(matrices, RenderLayers.entitySolid(texture), (entry, vc) -> draw(entry, vc, light, amp, time));
+        int ov = com.krovex.client.features.HitColour.overlay(OverlayTexture.DEFAULT_UV);
+        queue.submitCustom(matrices, RenderLayers.entitySolid(texture), (entry, vc) -> draw(entry, vc, light, amp, time, ov));
         matrices.pop();
     }
 
     /** The cape box (x -5..5, y 0..16, z -1..0 in pixels; vanilla UV layout of a 64 x 32 cape) bent along z. */
-    private static void draw(MatrixStack.Entry e, VertexConsumer vc, int light, float amp, float time) {
+    private static void draw(MatrixStack.Entry e, VertexConsumer vc, int light, float amp, float time, int ov) {
         final int rows = 16;
         float[] off = new float[rows + 1];
         for (int i = 0; i <= rows; i++) {
@@ -86,35 +87,35 @@ abstract class KrovexWavyCapeMixin {
             float len = (float) Math.sqrt(1 + dz * dz);
             float ny = dz / len, nz = 1 / len;
             // outside face (north, region 1..11): minX -> u 1
-            quad(vc, e, light, 5 * s, y0, -s + z0, 11 / 64f, v0, -5 * s, y0, -s + z0, 1 / 64f, v0,
+            quad(vc, e, light, ov, 5 * s, y0, -s + z0, 11 / 64f, v0, -5 * s, y0, -s + z0, 1 / 64f, v0,
                     -5 * s, y1, -s + z1, 1 / 64f, v1, 5 * s, y1, -s + z1, 11 / 64f, v1, 0, ny, -nz);
             // inside face (south, region 12..22): maxX -> u 12
-            quad(vc, e, light, -5 * s, y0, z0, 22 / 64f, v0, 5 * s, y0, z0, 12 / 64f, v0,
+            quad(vc, e, light, ov, -5 * s, y0, z0, 22 / 64f, v0, 5 * s, y0, z0, 12 / 64f, v0,
                     5 * s, y1, z1, 12 / 64f, v1, -5 * s, y1, z1, 22 / 64f, v1, 0, -ny, nz);
             // edges (west 0..1 / east 11..12)
-            quad(vc, e, light, -5 * s, y0, -s + z0, 1 / 64f, v0, -5 * s, y0, z0, 0, v0,
+            quad(vc, e, light, ov, -5 * s, y0, -s + z0, 1 / 64f, v0, -5 * s, y0, z0, 0, v0,
                     -5 * s, y1, z1, 0, v1, -5 * s, y1, -s + z1, 1 / 64f, v1, -1, 0, 0);
-            quad(vc, e, light, 5 * s, y0, z0, 12 / 64f, v0, 5 * s, y0, -s + z0, 11 / 64f, v0,
+            quad(vc, e, light, ov, 5 * s, y0, z0, 12 / 64f, v0, 5 * s, y0, -s + z0, 11 / 64f, v0,
                     5 * s, y1, -s + z1, 11 / 64f, v1, 5 * s, y1, z1, 12 / 64f, v1, 1, 0, 0);
         }
         // bottom edge (region 11..21, 0..1)
         float zb = off[rows] * s, yb = 16 * s;
-        quad(vc, e, light, 5 * s, yb, -s + zb, 21 / 64f, 1 / 32f, -5 * s, yb, -s + zb, 11 / 64f, 1 / 32f,
+        quad(vc, e, light, ov, 5 * s, yb, -s + zb, 21 / 64f, 1 / 32f, -5 * s, yb, -s + zb, 11 / 64f, 1 / 32f,
                 -5 * s, yb, zb, 11 / 64f, 0, 5 * s, yb, zb, 21 / 64f, 0, 0, 1, 0);
     }
 
-    private static void quad(VertexConsumer vc, MatrixStack.Entry e, int light,
+    private static void quad(VertexConsumer vc, MatrixStack.Entry e, int light, int ov,
                              float x1, float y1, float z1, float u1, float v1, float x2, float y2, float z2, float u2, float v2,
                              float x3, float y3, float z3, float u3, float v3, float x4, float y4, float z4, float u4, float v4,
                              float nx, float ny, float nz) {
-        vertex(vc, e, light, x1, y1, z1, u1, v1, nx, ny, nz);
-        vertex(vc, e, light, x2, y2, z2, u2, v2, nx, ny, nz);
-        vertex(vc, e, light, x3, y3, z3, u3, v3, nx, ny, nz);
-        vertex(vc, e, light, x4, y4, z4, u4, v4, nx, ny, nz);
+        vertex(vc, e, light, ov, x1, y1, z1, u1, v1, nx, ny, nz);
+        vertex(vc, e, light, ov, x2, y2, z2, u2, v2, nx, ny, nz);
+        vertex(vc, e, light, ov, x3, y3, z3, u3, v3, nx, ny, nz);
+        vertex(vc, e, light, ov, x4, y4, z4, u4, v4, nx, ny, nz);
     }
 
-    private static void vertex(VertexConsumer vc, MatrixStack.Entry e, int light, float x, float y, float z, float u, float v,
+    private static void vertex(VertexConsumer vc, MatrixStack.Entry e, int light, int ov, float x, float y, float z, float u, float v,
                                float nx, float ny, float nz) {
-        vc.vertex(e, x, y, z).color(0xFFFFFFFF).texture(u, v).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, nx, ny, nz);
+        vc.vertex(e, x, y, z).color(0xFFFFFFFF).texture(u, v).overlay(ov).light(light).normal(e, nx, ny, nz);
     }
 }

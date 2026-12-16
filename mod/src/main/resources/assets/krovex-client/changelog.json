@@ -1,5 +1,5 @@
 {
-  "version": "0.1.222",
+  "version": "0.1.228",
   "label": "Beta 1.1",
   "date": "Dec 15, 2026",
   "new": [
@@ -13,6 +13,7 @@
   ],
   "improved": [
     "Module categories now include Interface",
+    "Damage Tint (was Hit Colour) now colours the whole player: skin, armor and cape",
     "Share codes are about 14x shorter",
     "Search finds settings inside modules too",
     "Home shows the song cover and the line being sung",
@@ -21,6 +22,8 @@
     "Custom Crosshair starts white"
   ],
   "fixed": [
+    "Krovex capes now look right on an elytra",
+    "Nightfall and the other menu themes now colour every screen, the intro and the HUD",
     "The Music page now scrolls to its last setting"
   ]
 }

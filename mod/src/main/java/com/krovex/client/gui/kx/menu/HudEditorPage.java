@@ -60,7 +60,7 @@ final class HudEditorPage implements Page {
             if (Kx.fade(id + "#h", over, .15f) > 0) Kx.rect(x + 12, ly, lw - 24, rowH, 10, 0x14FFFFFF);
             float rowY = ly;
             ly += (rowH - 40) / 2;
-            Kx.box(x + 18, ly + 10, 20, 20, 5, l.visible() ? Kx.grad(145, Kx.L2, Kx.ACC) : Kx.solid(0x14FFFFFF), 1.5f, 0x80FFFFFF);
+            Kx.box(x + 18, ly + 10, 20, 20, 5, l.visible() ? Kx.switchOn() : Kx.solid(0x14FFFFFF), 1.5f, 0x80FFFFFF);
             if (l.visible()) Kx.icon("M5 12l4 4 10-10", x + 20, ly + 12, 16, 3, 0xFFFFFFFF);
             Kx.text(e[1], x + 18 + 20 + 10, ly + 12, 14, 700, 0xFFFFFFFF);
             if (Kx.area(id, x + 12, rowY, lw - 24, rowH)) { l.setVisible(!l.visible()); store.save(); }

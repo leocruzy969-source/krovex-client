@@ -102,7 +102,7 @@ public final class Capes {
         Identifier id = texture(style);
         if (id == null) return skin;
         AssetInfo.TextureAssetInfo asset = new AssetInfo.TextureAssetInfo(id, id);
-        return new SkinTextures(skin.body(), asset, skin.elytra(), skin.model(), skin.secure());
+        return new SkinTextures(skin.body(), asset, asset, skin.model(), skin.secure());   // elytra wears it too
     }
 
     /**
@@ -251,6 +251,42 @@ public final class Capes {
         }
         for (int y = 0; y < 16; y++) for (int x = 0; x < 10; x++)
             if (K[y].charAt(x) == '#') img.setColorArgb(1 + x, 1 + y + 1, 0xFF000000 | mark);
+        elytra(img);
         return img;
+    }
+
+    /**
+     * The elytra part of the cape sheet (10 x 20 x 2 box at 22,0), like a vanilla cape has it: the wing shape and feather
+     * shading come from the game's elytra picture (its see-through pixels stay see-through), the colours and the design
+     * from the cape's outside face. Without it the whole box was filled, so the wings showed as two solid slabs.
+     */
+    private static void elytra(NativeImage img) {
+        Identifier wings = Identifier.of("minecraft", "textures/entity/equipment/wings/elytra.png");
+        try (java.io.InputStream in = MinecraftClient.getInstance().getResourceManager().open(wings);
+             NativeImage shape = NativeImage.read(in)) {
+            int sx = shape.getWidth() / 64, sy = shape.getHeight() / 32;   // high-resolution resource packs
+            if (sx < 1 || sy < 1) return;
+            int brightest = 1;
+            for (int y = 0; y < 22; y++) for (int x = 22; x < 46; x++) {
+                int p = shape.getColorArgb(x * sx, y * sy);
+                if ((p >>> 24) > 0) brightest = Math.max(brightest, lum(p));
+            }
+            for (int y = 0; y < 22; y++) for (int x = 22; x < 46; x++) {
+                int p = shape.getColorArgb(x * sx, y * sy);
+                if ((p >>> 24) == 0) { img.setColorArgb(x, y, 0); continue; }
+                // the column of the cape face this pixel takes: the two 10-wide wing faces show the whole design
+                int cx = x >= 36 ? x - 36 : x >= 34 ? 9 : x >= 24 ? x - 24 : 0;
+                int cy = y < 2 ? 0 : (y - 2) * 16 / 20;
+                int colour = img.getColorArgb(1 + cx, 1 + cy) & 0xFFFFFF;
+                float shade = 0.65f + 0.35f * lum(p) / brightest;
+                img.setColorArgb(x, y, 0xFF000000 | mix(0x000000, colour, shade));
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            // no elytra picture: the plain cape colours stay
+        }
+    }
+
+    private static int lum(int argb) {
+        return (((argb >> 16) & 255) * 299 + ((argb >> 8) & 255) * 587 + (argb & 255) * 114) / 1000;
     }
 }

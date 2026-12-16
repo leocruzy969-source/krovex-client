@@ -99,6 +99,7 @@ public final class Outfits {
         Identifier tex;
         try { tex = white(); } catch (RuntimeException e) { return; }
         float age = state.age;
+        int ov = HitColour.overlay(OverlayTexture.DEFAULT_UV);
         model.setAngles(state);
         if (w[1] > 0) {
             List<float[]> boxes = new ArrayList<>();
@@ -107,7 +108,7 @@ public final class Outfits {
             model.getRootPart().applyTransform(matrices);
             model.head.applyTransform(matrices);
             int l = w[1] == 4 ? 0xF000F0 : light;                    // the halo glows
-            queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(tex), (entry, vc) -> emit(entry, vc, l, boxes));
+            queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(tex), (entry, vc) -> emit(entry, vc, l, boxes, ov));
             matrices.pop();
         }
         if (w[0] > 0 && !elytra && !state.isGliding) {
@@ -124,7 +125,7 @@ public final class Outfits {
                 matrices.scale(side, 1, 1);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-(28 + flap)));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-12));
-                queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(tex), (entry, vc) -> emit(entry, vc, light, boxes));
+                queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(tex), (entry, vc) -> emit(entry, vc, light, boxes, ov));
                 matrices.pop();
             }
         }
@@ -231,30 +232,34 @@ public final class Outfits {
     // ------------------------------------------------------------------ vertices
 
     static void emit(MatrixStack.Entry e, VertexConsumer vc, int light, List<float[]> boxes) {
+        emit(e, vc, light, boxes, OverlayTexture.DEFAULT_UV);
+    }
+
+    static void emit(MatrixStack.Entry e, VertexConsumer vc, int light, List<float[]> boxes, int ov) {
         float s = 1 / 16f;
         for (float[] bx : boxes) {
             float x0 = bx[0] * s, y0 = bx[1] * s, z0 = bx[2] * s, x1 = bx[3] * s, y1 = bx[4] * s, z1 = bx[5] * s;
             int c = Float.floatToRawIntBits(bx[6]);
-            quad(vc, e, light, c, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, 0, 0, -1);   // north (-z)
-            quad(vc, e, light, c, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, 0, 0, 1);    // south
-            quad(vc, e, light, c, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, -1, 0, 0);   // west
-            quad(vc, e, light, c, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 1, 0, 0);    // east
-            quad(vc, e, light, c, x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0, -1, 0);   // top (y down = -y is up)
-            quad(vc, e, light, c, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 0, 1, 0);    // bottom
+            quad(vc, e, light, ov, c, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, 0, 0, -1);   // north (-z)
+            quad(vc, e, light, ov, c, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, 0, 0, 1);    // south
+            quad(vc, e, light, ov, c, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, -1, 0, 0);   // west
+            quad(vc, e, light, ov, c, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 1, 0, 0);    // east
+            quad(vc, e, light, ov, c, x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0, -1, 0);   // top (y down = -y is up)
+            quad(vc, e, light, ov, c, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 0, 1, 0);    // bottom
         }
     }
 
-    private static void quad(VertexConsumer vc, MatrixStack.Entry e, int light, int colour,
+    private static void quad(VertexConsumer vc, MatrixStack.Entry e, int light, int ov, int colour,
                              float ax, float ay, float az, float bx, float by, float bz,
                              float cx, float cy, float cz, float dx, float dy, float dz, float nx, float ny, float nz) {
-        v(vc, e, light, colour, ax, ay, az, 0, 0, nx, ny, nz);
-        v(vc, e, light, colour, bx, by, bz, 1, 0, nx, ny, nz);
-        v(vc, e, light, colour, cx, cy, cz, 1, 1, nx, ny, nz);
-        v(vc, e, light, colour, dx, dy, dz, 0, 1, nx, ny, nz);
+        v(vc, e, light, ov, colour, ax, ay, az, 0, 0, nx, ny, nz);
+        v(vc, e, light, ov, colour, bx, by, bz, 1, 0, nx, ny, nz);
+        v(vc, e, light, ov, colour, cx, cy, cz, 1, 1, nx, ny, nz);
+        v(vc, e, light, ov, colour, dx, dy, dz, 0, 1, nx, ny, nz);
     }
 
-    private static void v(VertexConsumer vc, MatrixStack.Entry e, int light, int colour, float x, float y, float z, float u, float vv,
+    private static void v(VertexConsumer vc, MatrixStack.Entry e, int light, int ov, int colour, float x, float y, float z, float u, float vv,
                           float nx, float ny, float nz) {
-        vc.vertex(e, x, y, z).color(colour).texture(u, vv).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(e, nx, ny, nz);
+        vc.vertex(e, x, y, z).color(colour).texture(u, vv).overlay(ov).light(light).normal(e, nx, ny, nz);
     }
 }

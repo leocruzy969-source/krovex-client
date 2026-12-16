@@ -259,6 +259,7 @@ public final class DeckGrid {
             try {
                 // 3. box
                 DeckGfx.box(x, y, w, h, r, DeckFx.cardFill(), DeckTheme.LINE, DeckTheme.CARD_INSET);
+                if (DeckTheme.nightfall() && knob > 0) DeckGfx.ring(x, y, w, h, r, DeckTheme.a(p.accent(), .42f * knob));   // on = violet edge
                 // 4. hover ring
                 if (border > 0) DeckGfx.ring(x, y, w, h, r, DeckTheme.a(p.hoverBorder(), (open ? .32f : .28f) * border));
                 // 5. glare + edge light (PROMPT 9.4)
@@ -313,7 +314,7 @@ public final class DeckGrid {
         DeckGfx.box(x + 19, y + 17, 36, 36, DeckTheme.R_ICON_TILE, DeckFx.tileFill(), DeckTheme.LINE_2, 0);
         if (DeckFx.strong()) DeckFx.gloss(x + 19, y + 17, 36, 36, DeckTheme.R_ICON_TILE);
         DeckGfx.icon(m.icon() != null ? m.icon() : m.category() != null ? m.category().icon() : null,
-                x + 28.5f, y + 26.5f, 17, 1.8f, 0xFFFFFFFF);
+                x + 28.5f, y + 26.5f, 17, 1.8f, DeckTheme.nightfall() ? DeckTheme.TEXT_2 : 0xFFFFFFFF);
         // switch + cost
         if (!page) {
             float swX = open ? x + 191 : x + w - 59;

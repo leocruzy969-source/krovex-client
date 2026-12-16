@@ -175,7 +175,7 @@ public final class KxIntro {
         float ticks = seg(t, .4f, .5f) * dialOut * (1 - seg(t, 2.9f, .2f));
         if (ticks > 0) {
             Kx.pushAlpha(ticks);
-            KxPaint.raster(Kx.c, "intro-ticks", Kx.px(cx - 102), Kx.px(cy - 102), Kx.px(204), Kx.px(204), Kx.col(0xFFF0ABFC), (pw, ph) -> (px, py) -> {
+            KxPaint.raster(Kx.c, "intro-ticks" + Kx.themeKey(), Kx.px(cx - 102), Kx.px(cy - 102), Kx.px(204), Kx.px(204), Kx.col(neon()), (pw, ph) -> (px, py) -> {
                 double ux = px / pw * 204 - 102, uy = py / ph * 204 - 102, best = 9e9, k = pw / 204.0;
                 for (int i = 0; i < 60; i++) {
                     boolean major = i % 5 == 0;
@@ -202,7 +202,7 @@ public final class KxIntro {
                 return (int) Math.round(Math.clamp(.5 - d * k, 0, 1) * 255) << 24 | 0xFFFFFF;
             });
             m.popMatrix();
-            Kx.rect(cx - 5, cy - 5, 10, 10, 5, 0xFFF0ABFC);
+            Kx.rect(cx - 5, cy - 5, 10, 10, 5, neon());
             Kx.popAlpha();
         }
 
@@ -245,7 +245,7 @@ public final class KxIntro {
 
     /** The glowing arc (q = stroke x 2, fq = 48ths of the circle), drawn centred on the current matrix origin. */
     private static void arcRaster(int q, int fq) {
-        int core0 = Kx.themed(0xFFF0ABFC) & 0xFFFFFF, halo0 = Kx.themed(0xFFE879F9) & 0xFFFFFF;
+        int core0 = Kx.themed(neon()) & 0xFFFFFF, halo0 = Kx.themed(Kx.night() ? 0xFFA78BFA : 0xFFE879F9) & 0xFFFFFF;
         KxPaint.raster(Kx.c, "intro-arc" + q + ":" + fq + Kx.themeKey(), Kx.px(-110), Kx.px(-110), Kx.px(220), Kx.px(220), Kx.col(0xFFFFFFFF) | 0xFFFFFF, (pw, ph) -> (px, py) -> {
             double k = pw / 220.0, ux = px / k - 110, uy = py / k - 110;
             double ang = Math.atan2(uy, ux); if (ang < 0) ang += Math.PI * 2;
@@ -272,6 +272,9 @@ public final class KxIntro {
         m.popMatrix();
     }
 
+    /** The intro's bright accent: pink, or violet under Nightfall (a colour the Nightfall step leaves as it is). */
+    private static int neon() { return Kx.night() ? 0xFFC4B5FD : 0xFFF0ABFC; }
+
     private static int warmed;
 
     /**
@@ -285,7 +288,7 @@ public final class KxIntro {
         try {
             if (warmed == 0) kLogo(cx - 180, H * .5f - 150, 1);
             else if (warmed == 1) wordmark(cx, H * .5f + 96, 1);
-            else if (warmed == 2) KxBigText.drawCentered("CLIENT", cx, H * .5f + 96 + 72, 20, .7f, false, 0xFFF0ABFC);
+            else if (warmed == 2) KxBigText.drawCentered("CLIENT", cx, H * .5f + 96 + 72, 20, .7f, false, neon());
             else {
                 int fq = 48 - (warmed - 3);                    // the arcs of the opening, stroke 10 (q 20): frac 1 -> .5
                 if (fq >= 24) arc(cx, cy, 20, fq);
@@ -302,7 +305,8 @@ public final class KxIntro {
 
     /** The K (three polygons of the design SVG: translate(28 0) skewX(-10)), with its gradient and glow. */
     private static void kLogo(float x, float y, float alphaGlow) {
-        int ga = Kx.themed(0xFFF472FF), gb = Kx.themed(0xFFC026D3), glowC = Kx.themed(0xFFE879F9) & 0xFFFFFF, white = Kx.themed(0xFFFFFFFF);
+        boolean night = Kx.night();
+        int ga = Kx.themed(night ? 0xFFC4B5FD : 0xFFF472FF), gb = Kx.themed(night ? 0xFFA78BFA : 0xFFC026D3), glowC = Kx.themed(night ? 0xFFA78BFA : 0xFFE879F9) & 0xFFFFFF, white = Kx.themed(0xFFFFFFFF);
         KxPaint.raster(Kx.c, "intro-k" + Kx.themeKey(), Kx.px(x - 40), Kx.px(y - 40), Kx.px(440), Kx.px(320), Kx.col(0xFFFFFFFF) | 0xFFFFFF, (pw, ph) -> (px, py) -> {
             double k = pw / 440.0, ux = px / k - 40, uy = py / k - 40;
             // undo translate(28,0) skewX(-10): svg x = ux - 28 + tan(10deg) * uy (skewX(-10) maps x -> x - tan10*y)
@@ -365,7 +369,7 @@ public final class KxIntro {
         Kx.pushAlpha(a);
         KxPaint.glow(Kx.c, Kx.px(cx - 300), Kx.px(y - 40), Kx.px(600), Kx.px(150), Kx.col(0x8CC026D3));
         KxBigText.drawCentered("KROVEX", cx + 64 * .09f, y, 64, .18f, true, 0xFFFFFFFF);
-        KxBigText.drawCentered("CLIENT", cx + 20 * .35f, y + 64 + 8, 20, .7f, false, 0xFFF0ABFC);
+        KxBigText.drawCentered("CLIENT", cx + 20 * .35f, y + 64 + 8, 20, .7f, false, neon());
         Kx.popAlpha();
     }
 

@@ -6,14 +6,14 @@ import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 
 /**
- * Hit Colour module. The flash on a hurt mob or player comes from the game's 16 x 16 "entity colour overlay" texture: its
+ * Damage Tint module (id "hit-colour", its old name). The flash on a hurt mob or player comes from the game's 16 x 16 "entity colour overlay" texture: its
  * top 8 rows are the hurt colour (vanilla 0xB2FF0000, red at 70%). This rewrites those rows with the chosen colour and
  * strength whenever the setting changes, and puts vanilla's red back when the module is switched off. No mixin needed.
  */
 public final class HitColour {
     private HitColour() {}
 
-    /** "Custom" is appended last (ModuleColour): saved indices never move. Shared by Hit Colour, Hitboxes, Block Overlay, Enchant Glint. */
+    /** "Custom" is appended last (ModuleColour): saved indices never move. Shared by Damage Tint, Hitboxes, Block Overlay, Enchant Glint. */
     public static final String[] NAMES = ModuleColour.withCustom("Theme", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Pink", "White");
     private static final int[] RGB = {-1, 0xFF0000, 0xFF7A1A, 0xFFE03B, 0x3BFF6E, 0x3BE8FF, 0x3B6BFF, 0xFF4FC3, 0xFFFFFF};
     private static final int VANILLA = 0xB2FF0000;
@@ -56,23 +56,25 @@ public final class HitColour {
         }
     }
 
-    /** True while the armor of a hurt entity is being drawn (set by KrovexArmorHitMixin). */
-    public static boolean armorHurt;
+    /** True while a hurt player or mob is being drawn (set by KrovexDamageTintMixin). */
+    public static boolean tinting;
 
     /**
-     * Armor is drawn with a pipeline that ignores the hurt overlay (NO_OVERLAY), so the flash is applied by tinting the
-     * armor's colour toward the hit colour instead.
+     * The overlay coordinate for anything vanilla draws without the hurt flash (armor, capes, Krovex cosmetics):
+     * the skin's hurt overlay while a hurt entity is drawn, otherwise {@code normal}.
      */
-    public static int armorTint(int argb) {
-        if (!armorHurt || !Features.on("hit-colour")) return argb;
-        int rgb = colourFor("hit-colour", (int) Math.round(Features.value("hit-colour", "colour", 0)));
-        float s = (float) Math.clamp(Features.value("hit-colour", "strength", .7), .1, 1) * .8f;
-        int out = argb & 0xFF000000;
-        for (int sh = 0; sh <= 16; sh += 8) {
-            float t = (rgb >> sh & 0xFF) / 255f, ch = (argb >> sh & 0xFF) / 255f;
-            out |= Math.round(Math.clamp(ch * (1 - s * (1 - t)), 0f, 1f) * 255) << sh;
-        }
-        return out;
+    public static int overlay(int normal) {
+        return tinting ? hurtUv() : normal;
+    }
+
+    /** True when your own first person arm should be tinted. */
+    public static boolean armHurt() {
+        var p = MinecraftClient.getInstance().player;
+        return p != null && (p.hurtTime > 0 || p.deathTime > 0) && Features.on("hit-colour");
+    }
+
+    public static int hurtUv() {
+        return OverlayTexture.packUv(OverlayTexture.getU(0f), OverlayTexture.getV(true));
     }
 
     private static NativeImageBackedTexture texture(OverlayTexture overlay) throws ReflectiveOperationException {

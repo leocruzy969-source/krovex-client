@@ -31,7 +31,7 @@
   "key.krovex-client.module.toggle-sprint": "Toggle Sprint",
   "key.krovex-client.module.chat-plus": "Toggle Better Chat",
   "key.krovex-client.module.own-nametag": "Toggle Own Nametag",
-  "key.krovex-client.module.hit-colour": "Toggle Hit Colour",
+  "key.krovex-client.module.hit-colour": "Toggle Damage Tint",
   "key.krovex-client.module.screenshot-tools": "Toggle Screenshot Tools",
   "key.krovex-client.waypoint": "Waypoints menu",
   "key.krovex-client.module.borderless-fullscreen": "Toggle Borderless Fullscreen",

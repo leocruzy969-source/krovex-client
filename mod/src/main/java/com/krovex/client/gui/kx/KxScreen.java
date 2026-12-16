@@ -48,7 +48,7 @@ public abstract class KxScreen extends Screen {
     protected void drawBackdrop(DrawContext context, int mouseX, int mouseY, float delta) {
         if (client != null && client.world != null) {
             if (!KxPrefs.get().reduceBlur) context.applyBlur();
-            context.fill(0, 0, width, height, 0x3812072B);
+            context.fill(0, 0, width, height, Kx.themed(0x3812072B));
         } else {
             renderPanoramaBackground(context, delta);
             if (!KxPrefs.get().reduceBlur) context.applyBlur();

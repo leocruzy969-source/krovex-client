@@ -363,7 +363,7 @@ final class ModulePreviews {
                 r(186, 80, 30, 26, 0xFFF0B5C8);
                 r(196, 88, 4, 4, 0xFF2A2140);
                 r(116, 66, 100, 90, a(c, strength * flash * .85f));
-                tag(flash > 0 ? "Hit!" : "Hurt flash colour");
+                tag(flash > 0 ? "Hit!" : "Damage tint");
             }
             case "screenshot-tools" -> {
                 if (s.flag("card", true)) {
