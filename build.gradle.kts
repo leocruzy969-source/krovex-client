@@ -2,7 +2,7 @@
 // a consistent Java toolchain version across the whole project.
 allprojects {
     group = "com.krovex"
-    version = "0.1.218"
+    version = "0.1.219"
 
     repositories {
         mavenCentral()
