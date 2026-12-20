@@ -15,7 +15,7 @@ import java.util.List;
 
 /**
  * Krovex shoulder pets: small creatures built from coloured boxes (no Mojang textures), sitting on the player's
- * shoulder with a little idle motion. Drawn from Outfits.render (the cape feature hook), in the body's model space,
+ * shoulder with a little idle motion. Drawn from Outfits.render (the player layer OutfitFeature), in the body's model space,
  * so they follow the body exactly. Your own pet is the "capes" module value "pet" (index into Outfits.PET_KEYS);
  * other Krovex players' pets come from the cape server (CapeSync.petOf).
  */
@@ -24,9 +24,10 @@ public final class Pets {
 
     /** Display names, same order as {@link Outfits#PET_KEYS}. */
     public static final String[] NAMES = {"None", "Slime", "Cat", "Bird", "Ghost", "Robot", "Mini K",
-            "Dragon", "Bee", "Fox", "Penguin"};
+            "Dragon", "Bee", "Fox", "Penguin", "Duck"};
 
     private static int worn(PlayerEntityRenderState state) {
+        if (Outfits.isFigure(state)) return Outfits.myPet();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player != null && state.id == mc.player.getId()) return Outfits.myPet();
         if (mc.world == null) return 0;
@@ -59,6 +60,7 @@ public final class Pets {
             case 7 -> dragon(boxes, age);
             case 8 -> { bee(boxes, age); bob = 2.2f + (float) Math.sin(age * .13f) * .8f; }
             case 9 -> fox(boxes, age);
+            case 11 -> { duck(boxes, age); roll = (float) Math.sin(age * .12f) * 4; yaw *= .8f; }
             default -> { penguin(boxes, age); roll = (float) Math.sin(age * .14f) * 6; yaw *= .5f; }
         }
         boolean chest = state.equippedChestStack != null && !state.equippedChestStack.isEmpty();
@@ -235,6 +237,30 @@ public final class Pets {
         b(o, 2, -4.8f, -.7f, 2.6f + flip, -1.6f - flip, .9f, dark);
         b(o, -1.6f, -.4f, -2.2f, -.4f, 0, .4f, orange);                   // feet
         b(o, .4f, -.4f, -2.2f, 1.6f, 0, .4f, orange);
+    }
+
+    private static void duck(List<float[]> o, float age) {
+        int yellow = 0xFFD23A, light = 0xFFE88A, deep = 0xF0B322, orange = 0xF58A1F, dark = 0xD96E10, eye = 0x14100A;
+        b(o, -2.1f, -3.6f, -2, 2.1f, -.6f, 2.4f, yellow);                 // body
+        b(o, -1.7f, -3.2f, -2.4f, 1.7f, -.8f, -2, light);                 // chest
+        b(o, -1.3f, -4.2f, 2, 1.3f, -2.4f, 3.2f, yellow);                 // tail, turned up
+        b(o, -.8f, -4.8f, 2.7f, .8f, -3.6f, 3.6f, deep);
+        float nod = (float) Math.sin(age * .12f) * .2f;                   // the head nods as it waddles
+        float y = -3.6f + nod;
+        b(o, -1.7f, y - 3.4f, -2.7f, 1.7f, y, .6f, yellow);               // head
+        b(o, -1.3f, y - 3.7f, -2.3f, 1.3f, y - 3.4f, .2f, light);
+        b(o, -.3f, y - 4.5f, -1, .3f, y - 3.7f, -.4f, deep);              // a tuft
+        b(o, -1.85f, y - 2.6f, -2.1f, -1.7f, y - 1.7f, -1.2f, eye);       // eyes on the sides
+        b(o, 1.7f, y - 2.6f, -2.1f, 1.85f, y - 1.7f, -1.2f, eye);
+        float quack = Math.sin(age * .05f) > .9 ? Math.max(0, (float) Math.sin(age * 1.1f)) * .6f : 0;   // now and then
+        b(o, -1.1f, y - 1.7f, -4.4f, 1.1f, y - 1.1f, -2.7f, orange);      // a flat, wide bill
+        b(o, -.9f, y - 1.1f + quack, -4.1f, .9f, y - .75f + quack, -2.7f, dark);
+        float flap = Math.max(0, (float) Math.sin(age * .06f) - .8f) * 5; // the wings flutter now and then
+        float lift = flap * (.5f + .5f * (float) Math.sin(age * 1.4f)) * 1.3f;
+        b(o, -2.7f - lift * .5f, -3.2f - lift, -1.2f, -2.1f, -1.3f - lift, 1.8f, deep);
+        b(o, 2.1f, -3.2f - lift, -1.2f, 2.7f + lift * .5f, -1.3f - lift, 1.8f, deep);
+        b(o, -1.6f, -.6f, -1.8f, -.4f, 0, .2f, orange);                   // feet
+        b(o, .4f, -.6f, -1.8f, 1.6f, 0, .2f, orange);
     }
 
     /** The Krovex K as a little floating letter in the theme colour. */

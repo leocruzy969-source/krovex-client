@@ -59,6 +59,7 @@ public class DeckSwitch extends JToggleButton {
             g.setColor(new Color(10, 9, 20, 130));
             g.fill(Deck.round(x, y, w, h, h / 2));
         }
+        Focus.paint(this, g, x, y, w, h, h / 2);
         g.dispose();
     }
 }

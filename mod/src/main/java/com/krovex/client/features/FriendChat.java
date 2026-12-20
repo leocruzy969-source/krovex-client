@@ -144,12 +144,12 @@ public final class FriendChat {
         long now = System.currentTimeMillis();
         INVITES.values().removeIf(i -> i.until() < now);
         INVITES.put(address, new Invite(name, now + INVITE_MS));
-        if (Friends.notifyOnline()) toast(name + " invited you", "Join " + address + " from chat or the Friends page");
+        if (Friends.notifyOnline()) toast(name + " invited you", "Join " + StreamerMode.address(address) + " from chat or the Friends page");
         if (chatLines()) {
             MutableText join = Text.literal("[Join]").formatted(Formatting.GREEN).styled(s -> s
                     .withClickEvent(new ClickEvent.Custom(Identifier.of("krovex", JOIN), Optional.of(NbtString.of(address))))
-                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Join " + address + " (asks first)"))));
-            chat(prefix().append(Text.literal(name + " invited you to " + address + " ").formatted(Formatting.WHITE)).append(join));
+                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Join " + StreamerMode.address(address) + " (asks first)"))));
+            chat(prefix().append(Text.literal(name + " invited you to " + StreamerMode.address(address) + " ").formatted(Formatting.WHITE)).append(join));
         }
     }
 
@@ -223,7 +223,7 @@ public final class FriendChat {
         mc.setScreen(new ConfirmScreen(yes -> {
             if (!yes) { mc.setScreen(from); return; }
             connect(address);
-        }, Text.literal("Join " + address + "?"), Text.literal((why + leave).trim()),
+        }, Text.literal("Join " + StreamerMode.address(address) + "?"), Text.literal((why + leave).trim()),
                 Text.literal("Join"), Text.literal("Cancel")));
     }
 

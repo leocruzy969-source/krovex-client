@@ -33,7 +33,10 @@
   "key.krovex-client.module.own-nametag": "Toggle Own Nametag",
   "key.krovex-client.module.hit-colour": "Toggle Damage Tint",
   "key.krovex-client.module.screenshot-tools": "Toggle Screenshot Tools",
+  "key.krovex-client.palette": "Search everything (with Ctrl)",
+  "key.krovex-client.lock-slot": "Lock slot (in the inventory)",
   "key.krovex-client.waypoint": "Waypoints menu",
+  "key.krovex-client.chat-peek": "Peek at chat (hold)",
   "key.krovex-client.module.borderless-fullscreen": "Toggle Borderless Fullscreen",
   "key.krovex-client.freelook": "Freelook",
   "key.krovex-client.emote": "Emote wheel (hold)",
@@ -70,5 +73,13 @@
   "key.krovex-client.module.server-info": "Toggle Server Info",
   "key.krovex-client.module.hit-particles": "Toggle Hit Particles",
   "key.krovex-client.module.block-overlay": "Toggle Block Overlay",
-  "key.krovex-client.module.item-physics": "Toggle Item Physics"
+  "key.krovex-client.module.item-physics": "Toggle Item Physics",
+  "key.krovex-client.module.attack-indicator": "Toggle Attack Indicator",
+  "key.krovex-client.module.tier-tagger": "Toggle Tier Tagger",
+  "key.krovex-client.module.inventory-tools": "Toggle Inventory Tools",
+  "key.krovex-client.module.heart-hunger": "Toggle Heart and Hunger Colours",
+  "key.krovex-client.module.tnt-timer": "Toggle TNT Timer",
+  "key.krovex-client.module.cobweb-outline": "Toggle Cobweb Outline",
+  "key.krovex-client.module.clear-glass": "Toggle Clear Glass",
+  "key.krovex-client.module.streamer-mode": "Toggle Streamer Mode"
 }

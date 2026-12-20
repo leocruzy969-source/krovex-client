@@ -82,6 +82,9 @@ public final class KillEffects {
         if (STEPS.size() < 400) STEPS.add(new Step(now + ticks, w, r));
     }
 
+    /** The settings preview plays the chosen effect on the preview player. */
+    static void preview(MinecraftClient mc, double x, double y, double z, float height) { play(mc, x, y, z, height); }
+
     private static void play(MinecraftClient mc, double x, double y, double z, float height) {
         ClientWorld w = mc.world;
         int kind = (int) Math.clamp(Math.round(Features.value(ID, "effect", 0)), 0, NAMES.length - 1);

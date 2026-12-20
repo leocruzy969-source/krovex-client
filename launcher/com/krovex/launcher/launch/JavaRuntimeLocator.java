@@ -114,6 +114,10 @@ public final class JavaRuntimeLocator {
         if (path == null) return Optional.empty();
         Path binary = executableIn(path);
         if (binary == null) return Optional.empty();
+        // Every Java install has a "release" file that names its version: reading it takes a millisecond, where running
+        // "java -version" took 100-300 ms per install, for every install on the PC, before every launch.
+        Optional<JavaRuntime> described = fromReleaseFile(binary);
+        if (described.isPresent()) return described;
         try {
             Process process = new ProcessBuilder(binary.toString(), "-version").redirectErrorStream(true).start();
             String output;
@@ -138,6 +142,30 @@ public final class JavaRuntimeLocator {
         if (Files.isExecutable(mac)) return mac;
         // a folder that holds one extracted runtime (e.g. the zip's top folder)
         return null;
+    }
+
+    private static final Pattern RELEASE_VERSION = Pattern.compile("(?m)^JAVA_VERSION=\"?(\\d+)(?:\\.(\\d+))?([^\"\\r\\n]*)\"?");
+    private static final Pattern RELEASE_ARCH = Pattern.compile("(?m)^OS_ARCH=\"?([^\"\\r\\n]*)\"?");
+
+    /** The version and bitness from {@code <java home>/release} (bin/java -> home), or empty when it has none. */
+    private static Optional<JavaRuntime> fromReleaseFile(Path binary) {
+        try {
+            Path bin = binary.toAbsolutePath().getParent();
+            Path home = bin == null ? null : bin.getParent();
+            if (home == null) return Optional.empty();
+            Path release = home.resolve("release");
+            if (!Files.isRegularFile(release) || Files.size(release) > 65_536) return Optional.empty();
+            String text = Files.readString(release, StandardCharsets.ISO_8859_1);
+            Matcher version = RELEASE_VERSION.matcher(text), arch = RELEASE_ARCH.matcher(text);
+            if (!version.find() || !arch.find()) return Optional.empty();
+            int major = Integer.parseInt(version.group(1));
+            if (major == 1 && version.group(2) != null) major = Integer.parseInt(version.group(2));        // 1.8.0_392 -> 8
+            String full = version.group(1) + (version.group(2) != null ? "." + version.group(2) : "") + version.group(3);
+            String a = arch.group(1).toLowerCase(java.util.Locale.ROOT);
+            return Optional.of(new JavaRuntime(binary, major, full, a.contains("64")));
+        } catch (IOException | RuntimeException error) {
+            return Optional.empty();
+        }
     }
 
     private Optional<JavaRuntime> parseVersionOutput(Path binary, String output) {

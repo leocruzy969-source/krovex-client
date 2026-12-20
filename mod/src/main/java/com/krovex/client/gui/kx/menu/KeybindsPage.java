@@ -40,7 +40,7 @@ final class KeybindsPage implements Page {
         List<String> clash = new ArrayList<>();
         for (var e : used.entrySet()) if (e.getValue().size() > 1) clash.add(e.getKey());
         StringBuilder banner = new StringBuilder();
-        if (clash.isEmpty()) banner.append("No shared keys · ").append(bound).append(" of ").append(mods.size()).append(" modules have a key");
+        if (clash.isEmpty()) banner.append("No shared keys · ").append(bound).append(bound == 1 ? " module has a key" : " modules have a key");
         else {
             banner.append("Shared key: ");
             for (int i = 0; i < clash.size(); i++) {
@@ -77,15 +77,15 @@ final class KeybindsPage implements Page {
                 others.remove(d.displayName());
                 note = (cb ? "⚠ " : "") + "Shared with " + String.join(", ", others);
             } else note = ModuleSpecs.category(d);
-            Kx.text(Kx.fit(d.displayName(), cw - 200, 15, 800), rx + 16, ry + rh / 2 - 17, 15, 800, 0xFFFFFFFF);
-            Kx.text(Kx.fit(note, cw - 200, Kx.sz(12), 500), rx + 16, ry + rh / 2 + 3, Kx.sz(12), 500, 0xFFE6DEFB);
+            Kx.textBox(Kx.fit(d.displayName(), cw - 200, 15, 800), rx + 16, ry + rh / 2 - 17, 15, 800, 0xFFFFFFFF);
+            Kx.textBox(Kx.fit(note, cw - 200, Kx.sz(12), 500), rx + 16, ry + rh / 2 + 3, Kx.sz(12), 500, 0xFFE6DEFB);
             String key = KxBind.name(b);
             float sw = Kx.textW("Set", 13, 700) + 28;
             float kw = Kx.chipW(key, 11);
-            Kx.chip(key, rx + cw - 16 - sw - 8 - kw, ry + (rh - 25) / 2, bad ? 0xFFB45309 : Kx.CHIP, 11);
+            Kx.chip(key, rx + cw - 16 - sw - 8 - kw, ry + (rh - (Kx.sz(11) + 10)) / 2, bad ? 0xFFB45309 : Kx.CHIP, 11);   // chip is sz + 10 high
             if (Kx.pill("kb-set-" + d.id(), "", rx + cw - 16 - sw, ry + (rh - 36) / 2, sw, 36, Pill.GLASS, 12, true))
                 menu.jump("Modules", () -> Pages.openModule(menu, d.id()));
-            Kx.textC("Set", rx + cw - 16 - sw / 2, ry + (rh - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+            Kx.textBoxC("Set", rx + cw - 16 - sw / 2, ry + (rh - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
             Kx.endEnter();
         }
         Kx.endScroll();

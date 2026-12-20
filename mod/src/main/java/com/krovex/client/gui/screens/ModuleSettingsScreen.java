@@ -45,7 +45,6 @@ final class ModuleSettingsScreen extends Screen {
     /** Height of the extra area under the controls (previews, conflict list). */
     private int extraHeight() {
         return switch (module.id()) {
-            case "motion-controls" -> 62;
             case "keybind-conflicts" -> 92;
             default -> 0;
         };
@@ -219,7 +218,6 @@ final class ModuleSettingsScreen extends Screen {
         if (!blurb.isEmpty()) MenuStyle.text(context, blurb.getFirst().getString() + (blurb.size() > 1 ? "…" : ""), panelX + 14, panelY + 31, MenuStyle.MUTED, .85f);
         super.render(context, mouseX, mouseY, delta);
         int x = width / 2 - 95;
-        if (module.id().equals("motion-controls")) drawMotionPreview(context, x);
         if (module.id().equals("keybind-conflicts")) drawConflicts(context, x);
         list.renderOverlay(context, mouseX, mouseY);
     }

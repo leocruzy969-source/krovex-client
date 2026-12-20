@@ -126,20 +126,24 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
         // many mods with video pages (Sodium, Iris, ...): use most of the screen so the lists have room
         int tabCount = 0;
         for (Group g : backend.groups()) tabCount += g.tabs.size();
-        boolean wide = backend.groups().size() > 1 || tabCount > 6;
-        float pw = wide ? Math.min(Kx.W - 48, 1480) : 1120, ph = wide ? Kx.H - 100 : 744;   // bottom stays clear of the Custom menu corner switch (H - 70)
-        float px = (Kx.W - pw) / 2, py = wide ? 20 : 56, pad = 24;
+        // the wide layout also when the normal 1120 x 744 panel does not fit (big Menu size or a narrow window): it
+        // takes the screen's size, so the Done row is never cut off
+        boolean wide = backend.groups().size() > 1 || tabCount > 6 || Kx.W - 48 < 1120 || Kx.H - 100 < 744;
+        float pw = wide ? Math.clamp(Kx.W - 48, 480f, 1480f) : 1120, ph = wide ? Math.max(320, Kx.H - 100) : 744;   // bottom stays clear of the Custom menu corner switch (H - 70)
+        float px = (Kx.W - pw) / 2, py = wide ? 20 : Math.max(20, (Kx.H - ph) / 2 - 22), pad = 24;   // normal: centred at every Menu size (56 at 100%)
         Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
         boolean dirty = backend.dirty();
         KxHost.title("Video Settings", dirty ? "You have unapplied changes" : "All changes applied", x, y);
-        query = Kx.field("video-search", query, "Search settings", x + w - 320, y + 4, 320, 44, 22, null, 64);
+        float sw = Math.clamp(w - 290, 120f, 320f);                  // a narrow panel: the search box gives way to the title
+        query = Kx.field("video-search", query, "Search settings", x + w - sw, y + 4, sw, 44, 22, null, 64);
         y += 54 + 14;
         float bodyH = ph - 2 * pad - 54 - 14 - 48 - 14;
 
         // ---- left: tab groups (scrolls when there are more than fit)
-        float lw = wide ? 250 : 200;
+        boolean tight = wide && w < 1100;            // wide layout on a small screen (big Menu size): narrower side columns
+        float lw = wide && !tight ? 250 : 200;
         Kx.glass(x, y, lw, bodyH, 24);
         float tabH = wide ? 38 : 44, tabStep = tabH + (wide ? 4 : 6), headH = wide ? 26 : 30;
         float navH = 12;
@@ -164,8 +168,8 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
                 else if (hv > 0) Kx.rect(x + 12, ty, lw - 24, tabH, 14, (Math.round(hv * 0x1E) << 24) | 0xFFFFFF);
                 String count = tb.external != null ? "↗" : String.valueOf(tb.opts.size());
                 float cw = Kx.chipW(count, 11);
-                Kx.text(Kx.fit(tb.name, lw - 58 - cw, 14, 700), x + 26, ty + (tabH - 18) / 2 + (wide ? 2 : 0), 14, 700, 0xFFFFFFFF);
-                Kx.chip(count, x + lw - 26 - cw, ty + (tabH - 22) / 2);
+                Kx.textBox(Kx.fit(tb.name, lw - 58 - cw, 14, 700), x + 26, ty + (tabH - 14) / 2, 14, 700, 0xFFFFFFFF);
+                Kx.chip(count, x + lw - 26 - cw, ty + (tabH - (Kx.sz(11) + 10)) / 2);
                 if (over && Kx.area(id, x + 12, ty, lw - 24, tabH)) {
                     if (tb.external != null) { Screen self = this; KxHost.later(() -> tb.external.accept(self)); }
                     else { tab = key; query = ""; hover = tb.opts.isEmpty() ? null : tb.opts.get(0).id(); Kx.scrollTo("video-list", 0); }
@@ -180,7 +184,9 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
         }
 
         // ---- middle: option rows
-        float hw = 270, mx = x + lw + 14, mw = w - lw - hw - 28;
+        float hw = tight ? 220 : 270, mx = x + lw + 14, mw = w - lw - hw - 28;
+        boolean help = mw >= 380;                    // narrower: the rows get the help column's room, the help is a tooltip
+        if (!help) mw = w - lw - 14;
         List<Opt> rows = new ArrayList<>();
         if (searching) {
             String q = query.trim().toLowerCase(Locale.ROOT);
@@ -196,7 +202,10 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
             Opt o = rows.get(i);
             float ry = ly + i * 47 - off;
             if (ry + 42 < ly || ry > ly + lh) continue;
-            if (row(o, mx, ry, mw - 6, i, t)) hover = o.id();
+            if (row(o, mx, ry, (rows.size() * 47f > lh ? mw - 6 : mw), i, t)) {
+                hover = o.id();
+                if (!help) Kx.tip(o.tooltip(), mx + 14, ry, false);
+            }
             if (o.id().equals(hover)) hovered = o;
         }
         Kx.endScroll();
@@ -204,23 +213,37 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
 
         // ---- right: help
         float hx = x + w - hw;
-        Kx.glass(hx, y, hw, bodyH, 24);
-        Kx.gloss(hx, y, hw, bodyH, 24);
-        if (hovered != null) {
+        if (help) {
+            Kx.glass(hx, y, hw, bodyH, 24);
+            Kx.gloss(hx, y, hw, bodyH, 24);
+        }
+        if (help && hovered != null) {
             List<String> title = Kx.wrap(hovered.name(), hw - 36, 17, 500);
             float hy = y + 18;
             for (String l : title) { Kx.head(l, hx + 18, hy, 17, 500, 0xFFFFFFFF); hy += 24; }
             hy += 12;
             String desc = hovered.tooltip() == null || hovered.tooltip().isBlank() ? "No description from the game for this option." : hovered.tooltip();
-            Kx.para(desc.replace('\n', ' '), hx + 18, hy, hw - 36, 14, 500, 0xFFF3EEFF, 1.55f);
+            desc = desc.replace('\n', ' ');
             float by = y + bodyH - 18 - 26;
+            // long help in a short panel: smaller text, then cut, so it never runs into Default / Performance impact
+            int chips = (hovered.def() != null ? 1 : 0) + (hovered.impact() != null ? 1 : 0);
+            float room = (chips == 0 ? by + 26 : by - 38 * (chips - 1) - 10) - hy, ds = 14;
+            List<String> dl = Kx.wrap(desc, hw - 36, ds, 500);
+            if (dl.size() * ds * 1.55f > room) { ds = 12; dl = Kx.wrap(desc, hw - 36, ds, 500); }
+            int fits = Math.max(1, (int) (room / (ds * 1.55f)));
+            for (int i = 0; i < Math.min(fits, dl.size()); i++) {
+                String l = i == fits - 1 && dl.size() > fits ? Kx.fit(dl.get(i) + " " + dl.get(i + 1), hw - 36, ds, 500) : dl.get(i);
+                Kx.text(l, hx + 18, hy + i * ds * 1.55f, ds, 500, 0xFFF3EEFF);
+            }
             if (hovered.def() != null) {
-                Kx.text("Default", hx + 18, by + 5, 13, 500, 0xFFD6CCF7);
+                Kx.textBox("Default", hx + 18, by + (Kx.sz(12) + 10 - 13) / 2, 13, 500, 0xFFD6CCF7);
                 Kx.chip(hovered.def(), hx + hw - 18 - Kx.chipW(hovered.def(), 12), by, Kx.CHIP, 12);
                 by -= 38;
             }
             if (hovered.impact() != null) {
-                Kx.text("Performance impact", hx + 18, by + 5, 13, 500, 0xFFD6CCF7);
+                String il = "Performance impact";         // the narrow column has no room for it beside "Medium"
+                if (Kx.textW(il, 13, 500) + Kx.chipW(hovered.impact(), 12) + 8 > hw - 36) il = "Impact";
+                Kx.textBox(il, hx + 18, by + (Kx.sz(12) + 10 - 13) / 2, 13, 500, 0xFFD6CCF7);
                 int bg = switch (hovered.impact()) { case "Low" -> 0xFF166534; case "Medium" -> 0xFF92400E; case "High" -> 0xFF991B1B; default -> 0xFF3730A3; };
                 Kx.chip(hovered.impact(), hx + hw - 18 - Kx.chipW(hovered.impact(), 12), by, bg, 12);
             }
@@ -232,7 +255,6 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
         if (KxHost.btn("video-apply", "Apply", x + 140, fy, 130, 48, dirty, dirty)) { backend.apply(); Kx.toast("Video settings applied"); }
         if (KxHost.btn("video-done", "Done", x + w - 150, fy, 150, 48, true, true)) KxHost.later(this::close);
         Kx.endEnter();
-        KxCorner.draw(this);
     }
 
     /** One option row (42 high). Returns true when hovered. */
@@ -242,16 +264,20 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
         Kx.pushAlpha(Math.clamp((t - Math.min(i * .03f, .4f)) / .5f, 0f, 1f) * (o.enabled() ? 1f : .5f));
         Kx.glass(x, y, w, 42, 13);
         Kx.outline(x, y, w, 42, 13, 1, sel ? 0xFFFFFFFF : 0x33FFFFFF);
-        Kx.text(Kx.fit(o.name(), 210, 14, 700), x + 14, y + 12, 14, 700, 0xFFFFFFFF);
-        if (o.changed()) Kx.text("Changed", x + 14 + 220, y + 14, 11, 700, 0xFFF0ABFC);
         float right = x + w - 8;
         boolean on = o.enabled();
-        switch (o.kind()) {
+        int kind = o.kind();
+        // where the control starts: a narrow row gets a shorter slider, then a cut name, never text under the control
+        float cw = kind == 0 ? Math.max(78, Kx.chipW(o.text(), 11)) : 0, slW = Math.clamp(w - 8 - cw - 10 - 282, 90f, 190f);
+        float ctl = kind == 0 ? right - cw - 10 - slW : kind == 1 ? right - Math.max(130, Kx.textW(o.text(), 13, 700) + 28)
+                : kind == 2 ? right - 56 - 12 - Kx.textW("Off", 13, 500) : right - 130;
+        float nameW = Math.clamp(ctl - x - 14 - 8 - (o.changed() ? Kx.textW("Changed", 11, 700) + 10 : 0), 20f, 210f);
+        Kx.textBox(Kx.fit(o.name(), nameW, 14, 700), x + 14, y + 14, 14, 700, 0xFFFFFFFF);
+        if (o.changed()) Kx.textBox("Changed", x + 14 + nameW + 10, y + 15.5f, 11, 700, 0xFFF0ABFC);
+        switch (kind) {
             case 0 -> {
-                float cw = Math.max(78, Kx.chipW(o.text(), 11));
-                Kx.chip(o.text(), right - cw, y + 10);
-                float sx = right - cw - 10 - 190;
-                float nv = Kx.slider(id + "-s", sx, y + 5, 190, 32, o.min(), o.max(), o.step(), o.value());
+                Kx.chip(o.text(), right - Kx.chipW(o.text(), 11), y + (42 - (Kx.sz(11) + 10)) / 2);   // right edge in line with the buttons and switches
+                float nv = Kx.slider(id + "-s", ctl, y + 5, slW, 32, o.min(), o.max(), o.step(), o.value());
                 if (on && nv != o.value()) o.set(nv);
             }
             case 1 -> {
@@ -261,7 +287,7 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
             }
             case 2 -> {
                 boolean cur = o.value() > .5f;
-                Kx.text(cur ? "On" : "Off", right - 56 - 12 - Kx.textW(cur ? "On" : "Off", 13, 500), y + 13, 13, 500, 0xFFD6CCF7);
+                Kx.textBox(cur ? "On" : "Off", right - 56 - 12 - Kx.textW(cur ? "On" : "Off", 13, 500), y + 14.5f, 13, 500, 0xFFD6CCF7);
                 boolean nv = Kx.toggle(id + "-t", right - 56, y - 1, cur);
                 if (on && nv != cur) o.set(nv ? 1 : 0);
             }

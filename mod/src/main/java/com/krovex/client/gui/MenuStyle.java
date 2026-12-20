@@ -34,11 +34,14 @@ public final class MenuStyle {
         if (themeSyncedAt != 0 && now - themeSyncedAt < 300_000_000L) return;
         themeSyncedAt = now;
         try {
-            baseAccent = com.krovex.client.KrovexClientMod.themeStore().getActiveTheme().accentColor();
+            int hudAccent = com.krovex.client.KrovexClientMod.themeStore().getActiveTheme().accentColor();
             var style = com.krovex.client.KrovexClientMod.stylePreference();
             bubbly = style != null && style.bubbly();
             rainbow = style != null && style.rainbow();
             rainbowSpeed = style == null ? 1f : style.rainbowSpeed();
+            // the old screens (HUD editor on the live game, module settings) follow the menu theme's accent too, like
+            // the HUD (Features.themeAccent), instead of only the HUD colour preset
+            baseAccent = rainbow ? hudAccent : com.krovex.client.features.Features.themeAccent(hudAccent);
             if (!rainbow) shiftTo(baseAccent);
         } catch (RuntimeException ignored) { tintActive = false; }
     }

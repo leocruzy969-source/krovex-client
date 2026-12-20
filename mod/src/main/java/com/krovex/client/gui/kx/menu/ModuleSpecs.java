@@ -65,7 +65,7 @@ public final class ModuleSpecs {
             "player-outline", "block-outline", "own-nametag", "custom-hotbar", "kill-effects", "waypoints");
 
     /** The picker for a list made with ModuleColour.withCustom: shown while the "Custom" entry (last) is picked. */
-    private static CustomColour pickerFor(String key, String[] options) {
+    public static CustomColour pickerFor(String key, String[] options) {
         return new CustomColour(com.krovex.client.features.ModuleColour.KEY, key, options.length - 1);
     }
 
@@ -74,8 +74,8 @@ public final class ModuleSpecs {
         int m = (int) Math.round(v * 60) % 1440;
         return String.format(Locale.ROOT, "%02d:%02d", m / 60, m % 60);
     }
-    private static String pct(double v) { return Math.round(v * 100) + "%"; }
-    private static String secs(double v) { return (v == Math.rint(v) ? String.valueOf((int) v) : String.format(Locale.ROOT, "%.1f", v)) + " s"; }
+    public static String pct(double v) { return Math.round(v * 100) + "%"; }
+    public static String secs(double v) { return (v == Math.rint(v) ? String.valueOf((int) v) : String.format(Locale.ROOT, "%.1f", v)) + " s"; }
 
     public static List<Control> controls(String id) {
         List<Control> l = new ArrayList<>();
@@ -215,7 +215,6 @@ public final class ModuleSpecs {
                 l.add(new Flag("Soft glow outline", "softglow", false));
             }
             case "block-outline" -> l.add(new Slider("Outline thickness", "thickness", 1, 10, 4, .1, v -> String.format(Locale.ROOT, "%.1f px", v)));
-            case "keybind-conflicts" -> l.add(new Conflicts());
             case "zoom" -> {
                 l.add(new Slider("Zoom level", "level", 1.5, 10, 4, .5, v -> String.format(Locale.ROOT, "%.1fx", v)));
                 l.add(new Flag("Smooth zoom", "smooth", true));
@@ -223,6 +222,10 @@ public final class ModuleSpecs {
                 l.add(new Flag("Cinematic camera while zoomed", "cinematic", false));
             }
             case "crosshair-indicator" -> {
+                l.add(new Buttons(new String[] {"Draw your own indicator"}, new Runnable[] {() -> {
+                    var mc = net.minecraft.client.MinecraftClient.getInstance();
+                    mc.setScreen(new com.krovex.client.gui.kx.screens.KxCrosshairEditor(mc.currentScreen, com.krovex.client.features.Crosshair.INDICATOR));
+                }}));
                 l.add(new Pick("Shape", "shape", com.krovex.client.features.Crosshair.IND_SHAPES));
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.IND_COLOURS));
                 l.add(pickerFor("colour", com.krovex.client.features.Crosshair.IND_COLOURS));
@@ -236,7 +239,7 @@ public final class ModuleSpecs {
             case "custom-crosshair" -> {
                 l.add(new Buttons(new String[] {"Draw your own crosshair"}, new Runnable[] {() -> {
                     var mc = net.minecraft.client.MinecraftClient.getInstance();
-                    mc.setScreen(new com.krovex.client.gui.kx.screens.KxCrosshairEditor(mc.currentScreen));
+                    mc.setScreen(new com.krovex.client.gui.kx.screens.KxCrosshairEditor(mc.currentScreen, com.krovex.client.features.Crosshair.ID));
                 }}));
                 l.add(new Pick("Shape", "style", com.krovex.client.features.Crosshair.STYLES));
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.Crosshair.COLOURS, com.krovex.client.features.Crosshair.DEFAULT_COLOUR));
@@ -351,6 +354,16 @@ public final class ModuleSpecs {
                 l.add(new Flag("New messages fade in", "fade", true));
                 l.add(new Flag("Tinted glass background", "tint", true));
                 l.add(new Flag("Right-click a message to copy it", "copy", true));
+                l.add(new Flag("Search with Ctrl + F (Krovex chat)", "search", true));
+                l.add(new Flag("Tabs above the chat (Krovex chat)", "tabs", true));
+                l.add(new Flag("Hide join and leave messages", "joinleave", false));
+                l.add(new Flag("Hide messages with your words", "filter", true));
+                l.add(new Flag("Highlight your name and words", "mention", true));
+                l.add(new Flag("Soft sound when you are named", "mentionsound", false));
+                l.add(new Buttons(new String[] {"Edit the words"}, new Runnable[] {com.krovex.client.gui.deck.DeckChatWordsScreen::open}));
+                l.add(new Flag("Symbol button in the chat bar (Krovex chat)", "emoji", true));
+                l.add(new Flag("Turn :heart: into the symbol", "names", true));
+                l.add(new Flag("Peek at chat while you hold a key (J)", "peek", true));
             }
             case "hit-colour" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
@@ -365,6 +378,14 @@ public final class ModuleSpecs {
                 l.add(new Flag("Show time played", "time", true));
                 l.add(new Flag("Show the server address", "server", false));
             }
+            case "attack-indicator" -> com.krovex.client.features.AttackIndicator.controls(l);
+            case "tier-tagger" -> com.krovex.client.features.TierTagger.controls(l);
+            case "inventory-tools" -> com.krovex.client.features.InventoryTools.controls(l);
+            case "heart-hunger" -> com.krovex.client.features.HeartColours.controls(l);
+            case "tnt-timer" -> com.krovex.client.features.TntTimer.controls(l);
+            case "cobweb-outline" -> com.krovex.client.features.CobwebOutline.controls(l);
+            case "clear-glass" -> com.krovex.client.features.ClearGlass.controls(l);
+            case "streamer-mode" -> com.krovex.client.features.StreamerMode.controls(l);
             default -> { }
         }
         if (OWN_COLOUR.contains(id)) {
@@ -377,6 +398,14 @@ public final class ModuleSpecs {
     /** The design's notes under the preview. */
     public static String note(String id) {
         return switch (id) {
+            case "attack-indicator" -> com.krovex.client.features.AttackIndicator.NOTE;
+            case "tier-tagger" -> com.krovex.client.features.TierTagger.NOTE;
+            case "inventory-tools" -> com.krovex.client.features.InventoryTools.NOTE;
+            case "heart-hunger" -> com.krovex.client.features.HeartColours.NOTE;
+            case "tnt-timer" -> com.krovex.client.features.TntTimer.NOTE;
+            case "cobweb-outline" -> com.krovex.client.features.CobwebOutline.NOTE;
+            case "clear-glass" -> com.krovex.client.features.ClearGlass.NOTE;
+            case "streamer-mode" -> com.krovex.client.features.StreamerMode.NOTE;
             case "player-outline" -> "Colour follows your theme accent. Only your own model is outlined.";
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
             case "puddles" -> "Reflections mirror whichever sky preset is active.";
@@ -405,7 +434,7 @@ public final class ModuleSpecs {
             case "hitboxes" -> "Like F3+B, always on while this module is on. Also recolours F3+B.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
             case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
-            case "crosshair-indicator" -> "Works with or without Custom Crosshair. Replaces the Crosshair Indicator mod's corners while it is on. Drawn uses your drawn crosshair.";
+            case "crosshair-indicator" -> "Works with or without Custom Crosshair. Replaces the Crosshair Indicator mod's corners while it is on. Drawn is your own drawing (your crosshair's until you draw one for the indicator).";
             case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it. Step aside: when another mod draws its own crosshair picture while you aim at something, yours hides so only that one shows.";
             case "toggle-sprint" -> "If the game's own Sprint: Toggle option is on, that one is used instead.";
             case "chat-plus" -> "Right-click copies the whole message to your clipboard.";

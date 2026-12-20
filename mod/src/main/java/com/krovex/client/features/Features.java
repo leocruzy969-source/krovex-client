@@ -35,22 +35,21 @@ public final class Features {
     }
 
     /**
-     * A HUD accent colour made to follow the menu theme, so the menu, HUD modules and outlines always match:
-     * RGB wave = the travelling colour; Monochrome = the grey of the Monochrome preset; Custom = rotated to your colour
-     * (the same rotation the menu uses); Purple Glass and Black (purple accents kept) = the HUD colour as picked.
+     * A HUD accent colour made to follow the menu theme's accent, so the menu, HUD modules and outlines always match:
+     * RGB wave = the travelling colour; a Silver accent (Monochrome, Stealth) = the grey of the Monochrome preset;
+     * Nightfall bases = their light accent for purple HUD colours; any other accent = the same hue rotation, saturation
+     * and brightness the menu uses (Purple Glass and Black, accent Violet, leave the HUD colour as picked).
      */
     public static int themeAccent(int accent) {
         if (com.krovex.client.gui.MenuStyle.rainbow()) return com.krovex.client.gui.MenuStyle.liveAccent(accent);
-        var p = com.krovex.client.gui.kx.KxPrefs.get();
-        if (p.theme.equals(com.krovex.client.gui.kx.KxPrefs.MONO)) return accent & 0xFF000000 | 0xBFBFBF;
-        // Custom uses the user's hue; hue themes (Ocean, Midnight, ...) use their fixed hue.
-        // Purple Glass and Black have hue 0 and leave the HUD accent unchanged.
+        var look = com.krovex.client.gui.kx.Kx.look();
+        if (look.sat() == 0) return accent & 0xFF000000 | 0xBFBFBF;
         if (com.krovex.client.gui.kx.Kx.night()) {
             float[] hsb = java.awt.Color.RGBtoHSB(accent >> 16 & 255, accent >> 8 & 255, accent & 255, null);
-            return hsb[1] > .12f && hsb[0] * 360f >= 235f && hsb[0] * 360f <= 345f ? accent & 0xFF000000 | 0xA78BFA : accent;
+            return hsb[1] > .12f && hsb[0] * 360f >= 235f && hsb[0] * 360f <= 345f ? com.krovex.client.gui.kx.Kx.accentOnly(accent & 0xFF000000 | 0xA78BFA) : accent;
         }
-        int h = com.krovex.client.gui.kx.Kx.themeHue(p.theme, p.hue);
-        return h != 0 ? com.krovex.client.gui.kx.Kx.rotate(accent, h) : accent;
+        if (look.hue() == 0 && look.sat() == 100 && look.bright() == 100) return accent;
+        return com.krovex.client.gui.kx.Kx.accentMap(accent, look.hue(), look.sat(), look.bright());
     }
 
     // ---- Player Outline / Block Outline

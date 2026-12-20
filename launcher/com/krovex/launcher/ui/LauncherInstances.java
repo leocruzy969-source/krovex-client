@@ -158,7 +158,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
     private boolean toolbarTight;
 
     private void sortMenu() {
-        JPopupMenu menu = new JPopupMenu();
+        JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
         for (int i = 0; i < SORTS.length; i++) {
             int index = i;
             JMenuItem item = new JMenuItem((i == sort ? "✓  " : "     ") + SORTS[i]);
@@ -253,7 +253,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
     // ------------------------------------------------------------------ the menu
 
     private void menu(Installation i, boolean primary, Component anchor, int x, int y) {
-        JPopupMenu menu = new JPopupMenu();
+        JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
         item(menu, "Open", () -> actions.open(i));
         JMenuItem play = item(menu, "Play", () -> actions.play(i));
         play.setEnabled(!com.krovex.launcher.ui.screens.InstancePage.launchActive(i.id()));

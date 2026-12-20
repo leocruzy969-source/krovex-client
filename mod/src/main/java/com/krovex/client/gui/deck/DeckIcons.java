@@ -147,7 +147,15 @@ public final class DeckIcons {
             Map.entry("server-info", PING),
             Map.entry("hit-particles", HITP),
             Map.entry("block-overlay", BREAKF),
-            Map.entry("item-physics", PHYSICS));
+            Map.entry("item-physics", PHYSICS),
+            Map.entry("attack-indicator", CROSSHAIR_DOT),
+            Map.entry("tier-tagger", PLATES),
+            Map.entry("inventory-tools", BAG),
+            Map.entry("heart-hunger", HUNGER),
+            Map.entry("tnt-timer", TIME),
+            Map.entry("cobweb-outline", GRID),
+            Map.entry("clear-glass", HITBOX),
+            Map.entry("streamer-mode", HIDEACC));
 
     /** The module's own icon, or null when it has none (use the category's). */
     public static String module(String id) { return MODULES.get(id); }

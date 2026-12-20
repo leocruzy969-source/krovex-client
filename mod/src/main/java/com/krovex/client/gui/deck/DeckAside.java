@@ -55,6 +55,7 @@ public final class DeckAside {
         float overflow = Math.max(0, BOX_H + FLEX_GAP + textH + FLEX_GAP + FLEX_GAP + statsH + FLEX_GAP + BTN_H - COLUMN_H);
         float boxH = Math.max(0, BOX_H - overflow * BOX_H / (BOX_H + BTN_H));
         float btnH = Math.max(BTN_MIN_H, BTN_H - overflow * BTN_H / (BOX_H + BTN_H));
+        if (m == null || m.page() != null || !safeHasReal(m.id())) boxH = 0;      // no preview: name and description only
         float btnY = BOTTOM - btnH;
         float statsTop = btnY - FLEX_GAP - statsH;
 
@@ -98,7 +99,7 @@ public final class DeckAside {
         String sentence;
         if (m.page() != null) sentence = S_PAGE;
         else if (!open) sentence = S_CLOSED;
-        else sentence = hasSlider(m) ? S_SLIDERS : S_NO_SLIDERS;
+        else sentence = hasSlider(m) ? (safeHasReal(m.id()) ? S_SLIDERS : "") : S_NO_SLIDERS;
         String d = m.description() == null ? "" : m.description().trim();
         if (d.isEmpty()) return sentence.trim();
         char last = d.charAt(d.length() - 1);
@@ -114,7 +115,7 @@ public final class DeckAside {
     private static String[][] stats() {
         String on = DeckModules.enabledCount() + " / " + DeckModules.all().size();
         String fps = Integer.toString(MinecraftClient.getInstance().getCurrentFps());
-        return new String[][] {{"Modules on", on}, {"FPS", fps}, {"Profile", DeckModules.profileName()}};
+        return new String[][] {{"Modules on", on}, {"FPS", fps}, {"Config", DeckModules.profileName()}};
     }
 
     // ------------------------------------------------------------------ preview box
@@ -241,7 +242,7 @@ public final class DeckAside {
         DeckGfx.shadow(X, y, W, h, r, 0, strong ? 8 : 0, 28, DeckTheme.a(pal.buttonGlow(), strong ? (over ? .62 : .45) : (over ? .38 : .25)));
         DeckGfx.box(X, y, W, h, r, DeckFx.saveFill(), DeckTheme.SAVE_BORDER, DeckTheme.SAVE_BORDER);
         if (strong) DeckFx.gloss(X, y, W, h, r);
-        String label = DeckGfx.nowMs() < DeckState.savedUntilMs ? "Saved" : "Save profile";
+        String label = DeckGfx.nowMs() < DeckState.savedUntilMs ? "Saved" : "Save config";
         DeckType.drawCentre(Style.BUTTON, label, X + W / 2, y + h / 2, DeckTheme.SAVE_TEXT);
         DeckHits.add("aside:save", X, y, W, h, Cursor.HAND, () -> {
             DeckModules.saveAll();

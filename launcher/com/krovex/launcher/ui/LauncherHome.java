@@ -125,7 +125,7 @@ final class LauncherHome extends JPanel implements DeckPage {
     // ------------------------------------------------------------------ hero
 
     /** The violet hero card: eyebrow, "Minecraft on Krovex", chips, Launch game / Instance details, status, picture. */
-    private static final class Hero extends JPanel {
+    private static final class Hero extends com.krovex.launcher.ui.deck.TiltPanel {
         private final Installation featured;
         private final JComponent eyebrow, title, chips, status, art;
         private final DeckButton launch, details;
@@ -357,29 +357,55 @@ final class LauncherHome extends JPanel implements DeckPage {
         return card;
     }
 
-    /** Shown instead of What's new: three ways to go on (Explore, Instances, Appearance). */
+    /**
+     * Shown instead of What's new: what this build brings in one line, then three ways to go on (Explore, Instances,
+     * Appearance). The label and version come from the bundled build (changelog.json / the mod jar), never typed here.
+     */
     private static JComponent getGoing(Consumer<String> go, Runnable create, boolean hasInstance) {
         DeckCard card = new DeckCard(new BorderLayout(0, 16)).pad(22, 24, 22, 24);
-        card.add(new TitleLine("Get going", "  with Krovex " + label(), 18, Deck.muted()), BorderLayout.NORTH);
+        JPanel head = new JPanel(new BorderLayout(12, 0));
+        head.setOpaque(false);
+        head.add(new TitleLine("Get going", "  with Krovex " + label(), 18, Deck.muted()), BorderLayout.CENTER);
+        String version = com.krovex.launcher.launch.ManagedClientMod.bundledModVersion();
+        if (version != null && !version.isBlank()) {
+            JPanel chip = new JPanel(new GridBagLayout());
+            chip.setOpaque(false);
+            chip.add(new DeckChip("v" + version).accent());
+            head.add(chip, BorderLayout.EAST);
+        }
+        head.setPreferredSize(new Dimension(300, 26));
+        JPanel top = new JPanel(new BorderLayout(0, 8));
+        top.setOpaque(false);
+        top.add(head, BorderLayout.NORTH);
+        top.add(DeckText.wrap("New in this build: " + Glass.LOOKS.size() + " launcher themes with a top bar that follows them. "
+                + "In game: a title screen you build, smoother skies, and themes with a base and an accent colour.",
+                Deck.sans(400, 13), Deck.text2(), 2), BorderLayout.CENTER);
+        card.add(top, BorderLayout.NORTH);
         JPanel row = new JPanel(new GridLayout(1, 3, 14, 0));
         row.setOpaque(false);
-        row.add(goTile("compass", "Explore mods", "Find mods, packs and shaders on Modrinth.",
+        row.add(goTile("compass", "Explore mods", "Mods, packs and shaders from Modrinth, added in one click.",
                 hasInstance ? () -> go.accept("explore") : create));
-        row.add(goTile("grid", "All instances", "Search, sort, import a modpack or make a new one.", () -> go.accept("instances")));
-        row.add(goTile("palette", "Make it yours", "Pick a theme and font in Settings.", () -> go.accept("settings")));
+        row.add(goTile("grid", "All instances", "Search, sort, import a modpack or start a new one.", () -> go.accept("instances")));
+        row.add(goTile("palette", "Make it yours", "Pick from " + Glass.LOOKS.size() + " themes and a font in Settings.",
+                () -> go.accept("settings")));
         card.add(row, BorderLayout.CENTER);
         return card;
     }
 
+    /** A Get going tile: accent icon tile on the left, title and one or two lines of text beside it, hover lift. */
     private static JComponent goTile(String icon, String title, String text, Runnable action) {
-        DeckCard tile = new DeckCard(new BorderLayout(0, 10)).well().radius(14).pad(16, 16, 16, 16).hoverable();
+        DeckCard tile = new DeckCard(new BorderLayout(14, 0)).well().radius(14).pad(16, 16, 16, 16).hoverable();
         tile.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        top.setOpaque(false);
-        top.add(new DeckTile(32, 9, icon));
-        top.add(new DeckText(title, Deck.sans(600, 14), Color.WHITE));
-        tile.add(top, BorderLayout.NORTH);
-        tile.add(DeckText.wrap(text, Deck.sans(400, 12.5f), Deck.text2(), 3), BorderLayout.CENTER);
+        DeckTile badge = new DeckTile(38, 11, icon).colours(Glass.themed(0xFFA78BFA), Glass.themed(0xFF6D28D9));
+        JPanel left = new JPanel(new BorderLayout());
+        left.setOpaque(false);
+        left.add(badge, BorderLayout.NORTH);
+        tile.add(left, BorderLayout.WEST);
+        JPanel words = new JPanel(new BorderLayout(0, 5));
+        words.setOpaque(false);
+        words.add(new DeckText(title, Deck.sans(600, 14.5f), Color.WHITE), BorderLayout.NORTH);
+        words.add(DeckText.wrap(text, Deck.sans(400, 13), Deck.text2(), 3), BorderLayout.CENTER);
+        tile.add(words, BorderLayout.CENTER);
         tile.getAccessibleContext().setAccessibleName(title);
         java.awt.event.MouseAdapter click = new java.awt.event.MouseAdapter() {
             @Override public void mouseClicked(java.awt.event.MouseEvent e) { if (SwingUtilities.isLeftMouseButton(e)) action.run(); }
@@ -403,7 +429,9 @@ final class LauncherHome extends JPanel implements DeckPage {
         head.setOpaque(false);
         head.setAlignmentX(LEFT_ALIGNMENT);
         head.add(new DeckText("Recently played", Deck.sans(600, 15), Color.WHITE), BorderLayout.CENTER);
-        DeckButton all = new DeckButton("All instances →", Deck.Look.NORMAL, () -> go.accept("instances")).height(26).fontSize(12).padX(11);
+        // short label: "All instances →" left the title no room ("Recently pla...") in the 272 px column
+        DeckButton all = new DeckButton("See all →", Deck.Look.NORMAL, () -> go.accept("instances")).height(26).fontSize(12).padX(11);
+        all.setToolTipText("All instances");
         JPanel allHolder = new JPanel(new GridBagLayout());
         allHolder.setOpaque(false);
         allHolder.add(all);
@@ -454,9 +482,10 @@ final class LauncherHome extends JPanel implements DeckPage {
     }
 
     /** A Recently played row: instance tile, name (+ star for the primary), loader / version chips, round play. */
-    private static final class RecentRow extends JPanel {
+    private static final class RecentRow extends com.krovex.launcher.ui.deck.TiltPanel {
         RecentRow(Installation i, boolean primary, Consumer<Installation> open, Consumer<Installation> play) {
             super(new BorderLayout(10, 0));
+            steady();
             setOpaque(false);
             setAlignmentX(LEFT_ALIGNMENT);
             setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));

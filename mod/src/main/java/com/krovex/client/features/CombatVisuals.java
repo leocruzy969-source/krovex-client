@@ -62,9 +62,20 @@ public final class CombatVisuals {
     private static final net.minecraft.item.ItemStack PREVIEW_SHIELD = new net.minecraft.item.ItemStack(net.minecraft.item.Items.SHIELD),
             PREVIEW_TOTEM = new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING);
 
+    private static final net.minecraft.item.ItemStack PREVIEW_SWORD = new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_SWORD),
+            PREVIEW_GLINT = glinting();
+
+    private static net.minecraft.item.ItemStack glinting() {
+        var sword = new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_SWORD);
+        sword.set(net.minecraft.component.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);
+        return sword;
+    }
+
     /** The item drawn in {@code hand} in first person: your real one, or the preview's (picture only, never your inventory). */
     public static net.minecraft.item.ItemStack previewStack(net.minecraft.util.Hand hand, net.minecraft.item.ItemStack real) {
         String p = preview;
+        if (hand == net.minecraft.util.Hand.MAIN_HAND && "glint".equals(p)) return PREVIEW_GLINT;
+        if (hand == net.minecraft.util.Hand.MAIN_HAND && "held".equals(p) && real.isEmpty()) return PREVIEW_SWORD;
         if (SHIELD.equals(p)) return hand == net.minecraft.util.Hand.OFF_HAND ? PREVIEW_SHIELD : real;
         if (TOTEM.equals(p)) return PREVIEW_TOTEM;
         return real;
@@ -74,12 +85,14 @@ public final class CombatVisuals {
     public static boolean fakeBlocking() { return previewBlocking && SHIELD.equals(preview); }
 
     /** "Test pop": the totem animation (at the Pop size), its sound and particles, on your screen only. */
-    public static void testPop() {
+    public static void testPop() { testPop(true); }
+
+    public static void testPop(boolean sound) {
         var mc = net.minecraft.client.MinecraftClient.getInstance();
         if (mc.player == null) return;
         mc.gameRenderer.showFloatingItem(PREVIEW_TOTEM.copy());
         mc.particleManager.addEmitter(mc.player, ParticleTypes.TOTEM_OF_UNDYING, 30);
-        mc.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.ui(net.minecraft.sound.SoundEvents.ITEM_TOTEM_USE, 1f));
+        if (sound) mc.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.ui(net.minecraft.sound.SoundEvents.ITEM_TOTEM_USE, 1f));
     }
 
     // ------------------------------------------------------------------ hitboxes

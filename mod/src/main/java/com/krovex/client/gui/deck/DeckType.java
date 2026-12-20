@@ -123,7 +123,24 @@ public final class DeckType {
         P_SMALL(Face.POPPINS_500, 9f, 0f, Float.NaN, false),
         /** Name card above the model. */
         P_NC_NAME(Face.POPPINS_700, 12f, 0f, Float.NaN, false),
-        P_NC_SUB(Face.POPPINS_500, 10.5f, 0f, Float.NaN, false);
+        P_NC_SUB(Face.POPPINS_500, 10.5f, 0f, Float.NaN, false),
+
+        // ---- Dock pause screen only (design/pause-4/mock.html at 1920 x 1080 / 1.35 design px; _L = small windows)
+        /** World / server name; the longest one that fits is used. */
+        D_TITLE(Face.INTER_600, 60.5f, -.035f, Float.NaN, false),
+        D_TITLE_M(Face.INTER_600, 46f, -.035f, Float.NaN, false),
+        D_TITLE_S(Face.INTER_600, 34f, -.03f, Float.NaN, false),
+        /** "Creative, day 12." */
+        D_SERIF(Face.SERIF_ITALIC, 31f, 0f, Float.NaN, false),
+        D_EYEBROW(Face.MONO_500, 11f, .16f, Float.NaN, true),
+        D_EYEBROW_L(Face.MONO_500, 14f, .12f, Float.NaN, true),
+        D_BACK(Face.INTER_600, 18f, -.01f, Float.NaN, false),
+        D_LABEL_L(Face.INTER_500, 16f, -.01f, Float.NaN, false),
+        D_LABEL(Face.INTER_500, 13.5f, -.005f, Float.NaN, false),
+        D_LABEL_S(Face.INTER_500, 12f, -.01f, Float.NaN, false),
+        /** FPS number and its unit. */
+        D_FPS(Face.INTER_600, 31f, -.02f, Float.NaN, false),
+        D_FPS_UNIT(Face.INTER_500, 15f, 0f, Float.NaN, false);
 
         final Face face;
         /** Font size in design px. */

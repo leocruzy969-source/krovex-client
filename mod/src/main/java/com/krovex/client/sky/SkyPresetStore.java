@@ -1,10 +1,9 @@
 package com.krovex.client.sky;
 
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -18,7 +17,6 @@ import java.util.UUID;
 /** Persists sky presets (built-ins + imported images) and which one is active. */
 public final class SkyPresetStore {
 
-    private final Path configDir;
     private final Path indexFile;
     private final Path importedImagesDir;
     private final List<SkyPreset> presets = new ArrayList<>();
@@ -26,25 +24,34 @@ public final class SkyPresetStore {
     private String activePresetId = "vanilla";
 
     public SkyPresetStore(Path modConfigDir) {
-        this.configDir = modConfigDir;
         this.indexFile = modConfigDir.resolve("sky-presets.json");
         this.importedImagesDir = modConfigDir.resolve("sky-images");
+    }
+
+    /** Fresh copies of every sky that ships with Krovex, with their shipped settings. */
+    public static List<SkyPreset> builtins() {
+        return List.of(SkyPreset.vanilla(), SkyPreset.topographicLines(), SkyPreset.thunderclouds(),
+                SkyPreset.auroraRibbons(), SkyPreset.starfield(), SkyPreset.nebula(), SkyPreset.synthwave(),
+                SkyPreset.galaxy(), SkyPreset.dusk(), SkyPreset.snowfall(), SkyPreset.sakura(), SkyPreset.ocean(),
+                SkyPreset.inferno(), SkyPreset.matrix(), SkyPreset.goldenHour(), SkyPreset.vortex(),
+                SkyPreset.prism(), SkyPreset.rainfall(), SkyPreset.cosmicRift(), SkyPreset.meteors(),
+                SkyPreset.blackHole(), SkyPreset.lanterns(), SkyPreset.tempest(), SkyPreset.ribbonSky(),
+                SkyPreset.overcast(), SkyPreset.squall(), SkyPreset.majestic(), SkyPreset.brooding(),
+                SkyPreset.moonlitNight(), SkyPreset.bloodMoon(), SkyPreset.pastelDawn(), SkyPreset.clearDay(),
+                SkyPreset.cottonCandy(), SkyPreset.emberStorm(), SkyPreset.comet(), SkyPreset.polarNight());
     }
 
     public void initializeIfNeeded() {
         load();
         boolean changed = presets.isEmpty();
         if (presets.isEmpty()) activePresetId = "vanilla";
+        // Firefly Night was taken out: whoever had it picked gets the closest night sky instead
+        if (presets.removeIf(p -> "fireflies".equals(p.id()))) {
+            if ("fireflies".equals(activePresetId)) activePresetId = "moonlit-night";
+            changed = true;
+        }
         // add any built-in preset a saved config does not have yet (e.g. ones added in a newer version)
-        for (SkyPreset builtin : List.of(SkyPreset.vanilla(), SkyPreset.topographicLines(), SkyPreset.thunderclouds(),
-                SkyPreset.auroraRibbons(), SkyPreset.starfield(), SkyPreset.nebula(), SkyPreset.synthwave(),
-                SkyPreset.galaxy(), SkyPreset.dusk(), SkyPreset.snowfall(), SkyPreset.sakura(), SkyPreset.ocean(),
-                SkyPreset.inferno(), SkyPreset.matrix(), SkyPreset.goldenHour(), SkyPreset.vortex(), SkyPreset.fireflies(),
-                SkyPreset.prism(), SkyPreset.rainfall(), SkyPreset.cosmicRift(), SkyPreset.meteors(),
-                SkyPreset.blackHole(), SkyPreset.lanterns(), SkyPreset.tempest(), SkyPreset.ribbonSky(),
-                SkyPreset.overcast(), SkyPreset.squall(), SkyPreset.majestic(), SkyPreset.brooding(),
-                SkyPreset.moonlitNight(), SkyPreset.bloodMoon(), SkyPreset.pastelDawn(), SkyPreset.clearDay(),
-                SkyPreset.cottonCandy(), SkyPreset.emberStorm(), SkyPreset.comet(), SkyPreset.polarNight())) {
+        for (SkyPreset builtin : builtins()) {
             if (findById(builtin.id()).isEmpty()) { presets.add(builtin); changed = true; }
         }
         // the storm used to ship dull grey colours; move those saved copies to the new palette
@@ -67,33 +74,33 @@ public final class SkyPresetStore {
         presets.clear();
         if (!Files.exists(indexFile)) return;
         try {
-            Map<String, Object> root = Json.parseObject(Files.readString(indexFile, StandardCharsets.UTF_8));
+            Map<String, Object> root = Json.parseObject(ConfigFiles.readText(indexFile));
             enabled = !Boolean.FALSE.equals(root.get("enabled"));
-            activePresetId = (String) root.getOrDefault("activePresetId", "vanilla");
+            activePresetId = root.get("activePresetId") instanceof String a ? a : "vanilla";
             Object list = root.get("presets");
             if (list instanceof List<?> l) {
                 for (Object o : l) {
-                    if (o instanceof Map<?, ?> m) presets.add(SkyPreset.fromMap((Map<String, Object>) m));
+                    // one entry that is not a sky does not cost the others
+                    if (o instanceof Map<?, ?> m && m.get("id") instanceof String && m.get("name") instanceof String
+                            && (m.get("imagePath") == null || m.get("imagePath") instanceof String)) presets.add(SkyPreset.fromMap((Map<String, Object>) m));
                 }
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | RuntimeException e) {   // unreadable file: defaults, never a crash at start-up
+            presets.clear();
+            enabled = false;
+            activePresetId = "vanilla";
+            ConfigFiles.keepBroken(indexFile, e);
         }
     }
 
     public void save() {
-        try {
-            Files.createDirectories(configDir);
-            Map<String, Object> root = new LinkedHashMap<>();
-            root.put("enabled", enabled);
-            root.put("activePresetId", activePresetId);
-            List<Object> list = new ArrayList<>();
-            for (SkyPreset p : presets) list.add(p.toMap());
-            root.put("presets", list);
-            Files.writeString(indexFile, Json.write(root, true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("enabled", enabled);
+        root.put("activePresetId", activePresetId);
+        List<Object> list = new ArrayList<>();
+        for (SkyPreset p : presets) list.add(p.toMap());
+        root.put("presets", list);
+        ConfigFiles.save(indexFile, Json.write(root, true));
     }
 
     public List<SkyPreset> all() { return List.copyOf(presets); }
@@ -122,10 +129,41 @@ public final class SkyPresetStore {
         setActive("vanilla");
     }
 
+    /**
+     * Picks a sky on the mod's store by id ("vanilla" switches custom skies off). Static with a string argument so test
+     * scripts can call it; returns what is active afterwards.
+     */
+    public static String pick(String id) {
+        SkyPresetStore store = com.krovex.client.KrovexClientMod.skyPresetStore();
+        if (store == null) return "no store";
+        if ("vanilla".equals(id)) {
+            store.setEnabled(false);
+            return "vanilla";
+        }
+        if (store.findById(id).isEmpty()) return "unknown sky " + id;
+        store.activePresetId = id;
+        store.setEnabled(true);
+        return store.active().name();
+    }
+
+    /** Imports a picture as a sky and picks it (for test scripts; the Sky page uses {@link #importImage}). */
+    public static String importAndPick(String path) {
+        SkyPresetStore store = com.krovex.client.KrovexClientMod.skyPresetStore();
+        if (store == null) return "no store";
+        try {
+            SkyPreset p = store.importImage(Path.of(path), Path.of(path).getFileName().toString().replaceFirst("\\.[^.]+$", ""));
+            return pick(p.id());
+        } catch (IOException e) {
+            return "import failed: " + e;
+        }
+    }
+
     /** Imports a PNG/JPG as a new static sky preset, copying it into the mod's own config dir. */
     public SkyPreset importImage(Path sourceImage, String displayName) throws IOException {
-        String extension = sourceImage.getFileName().toString().toLowerCase().endsWith(".jpg")
-                || sourceImage.getFileName().toString().toLowerCase().endsWith(".jpeg") ? "jpg" : "png";
+        String lower = sourceImage.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        String extension = lower.endsWith(".jpg") || lower.endsWith(".jpeg") ? "jpg" : "png";
+        // refuse anything that is not a picture here, instead of saving a sky that can never be drawn
+        if (javax.imageio.ImageIO.read(sourceImage.toFile()) == null) throw new IOException("Not a picture: " + sourceImage);
         String id = "image-" + UUID.randomUUID();
         Files.createDirectories(importedImagesDir);
         Path dest = importedImagesDir.resolve(id + "." + extension);

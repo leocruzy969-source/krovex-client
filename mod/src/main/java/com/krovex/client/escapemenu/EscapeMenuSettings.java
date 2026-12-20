@@ -1,10 +1,9 @@
 package com.krovex.client.escapemenu;
 
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -38,19 +37,15 @@ public final class EscapeMenuSettings {
     }
 
     public void save(Path file) {
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, Json.write(toMap(), true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        ConfigFiles.save(file, Json.write(toMap(), true));
     }
 
     public static EscapeMenuSettings load(Path file) {
         if (!Files.exists(file)) return new EscapeMenuSettings();
         try {
-            return fromMap(Json.parseObject(Files.readString(file, StandardCharsets.UTF_8)));
-        } catch (IOException e) {
+            return fromMap(Json.parseObject(ConfigFiles.readText(file)));
+        } catch (IOException | RuntimeException e) {   // unreadable file: defaults, never a crash at start-up
+            ConfigFiles.keepBroken(file, e);
             return new EscapeMenuSettings();
         }
     }

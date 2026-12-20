@@ -250,7 +250,7 @@ final class ProfilePage implements Page {
         Kx.textR(mpLabel, hx + hw - 16, gy + 58, Kx.sz(13), 500, Kx.SUB);
         Kx.text("Multiplayer", hx + hw - 16 - Kx.textW(mpLabel, Kx.sz(13), 500) - 6 - Kx.textW("Multiplayer", 13, 800), gy + 58, 13, 800, 0xFFFFFFFF);
         String topServer = top(map(d, "servers")), topWorld = top(map(d, "worlds")), usual = top(map(d, "timeOfDay"));
-        String[][] grid = {{"Top server", topServer == null ? "None yet" : topServer}, {"Top world", topWorld == null ? "None yet" : topWorld},
+        String[][] grid = {{"Top server", topServer == null ? "None yet" : com.krovex.client.features.StreamerMode.place(topServer)}, {"Top world", topWorld == null ? "None yet" : topWorld},
                 {"Usual time", usual == null ? "-" : usual}, {"Packs made", Integer.toString((int) num(d, "packsMade"))}};
         for (int i = 0; i < 4; i++) {
             float cx = hx + 16 + (i % 2) * ((hw - 32) / 2 + 7), cy = gy + 84 + (i / 2) * 40;

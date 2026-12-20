@@ -72,7 +72,9 @@ final class SettingsUi {
     }
 
     static int sectionText() {
-        return hc() ? 0xFFCFCBDD : 0xFF8C889E;
+        // light enough (luminance over .58) that Nightfall keeps it a readable grey instead of turning it into dark slate
+        // ("DANGER ZONE" was nearly invisible)
+        return hc() ? 0xFFCFCBDD : 0xFF9E9AB0;
     }
 
     static int trackOff() {
@@ -100,7 +102,7 @@ final class SettingsUi {
             }
         }
 
-        return Kx.night() ? 0xFF8B5CF6 : Kx.themed(Kx.ACC);
+        return Kx.night() ? Kx.accentOnly(0xFF8B5CF6) : Kx.themed(Kx.ACC);
     }
 
     static boolean mouseIn(float x, float y, float w, float h) {
@@ -118,11 +120,12 @@ final class SettingsUi {
     }
 
     /**
-     * Top y for text of size ts so its letters sit visually centred in a box of height h.
-     * The Krovex fonts draw their letters well below the y passed to Kx.text, so plain (h - ts) / 2 looks low.
+     * Top of the line box for text of size ts centred in a box of height h. Draw it with Kx.textBox / textBoxC, which
+     * place the letters by the font's real baseline at every GUI scale (the old fixed "- ts * 0.36" fudge with plain
+     * Kx.text was only right at one GUI scale and window size).
      */
     static float mid(float y, float h, float ts) {
-        return y + (h - ts) / 2.0F - ts * 0.36F;
+        return y + (h - ts) / 2.0F;
     }
 
     static void row(float x, float y, float w, float h, float hover) {
@@ -160,9 +163,9 @@ final class SettingsUi {
             float ts = 8.0F;
             float ty = mid(y, h, ts);
             if (on) {
-                Kx.text("ON", x + 6.0F, ty, ts, 800, -1);
+                Kx.textBox("ON", x + 6.0F, ty, ts, 800, -1);
             } else {
-                Kx.text("OFF", x + w - 5.0F - Kx.textW("OFF", ts, 800), ty, ts, 800, 0xFFD8D5E3);
+                Kx.textBox("OFF", x + w - 5.0F - Kx.textW("OFF", ts, 800), ty, ts, 800, 0xFFD8D5E3);
             }
         }
 
@@ -206,7 +209,7 @@ final class SettingsUi {
 
         float ts = Kx.sz(13.0F);
         String shown = Kx.fit(label, w - 16.0F, ts, 700);
-        Kx.textC(shown, x + w / 2.0F, mid(y, h, ts), ts, 700, text, Kx.Font.BODY);
+        Kx.textBoxC(shown, x + w / 2.0F, mid(y, h, ts), ts, 700, text);
         return enabled && Kx.area(id, x, y, w, h);
     }
 
@@ -224,7 +227,7 @@ final class SettingsUi {
         }
 
         float ts = Kx.sz(13.0F);
-        Kx.text(Kx.fit(value, w - 12.0F - 26.0F, ts, 500), x + 12.0F, mid(y, h, ts), ts, 500, -1);
+        Kx.textBox(Kx.fit(value, w - 12.0F - 26.0F, ts, 500), x + 12.0F, mid(y, h, ts), ts, 500, -1);
         Kx.icon(open ? IC_UP : IC_DOWN, x + w - 10.0F - 14.0F, y + (h - 14.0F) / 2.0F, 14.0F, 2.2F, descText());
         return enabled && Kx.area(id, x, y, w, h);
     }
@@ -244,7 +247,7 @@ final class SettingsUi {
                 Kx.rect(x + pad, iy, w - 2.0F * pad, itemH, 6.0F, white(0.035F));
             }
 
-            Kx.text(Kx.fit(options[i], w - 2.0F * pad - 40.0F, ts, sel ? 700 : 500), x + pad + 10.0F, mid(iy, itemH, ts), ts, sel ? 700 : 500, sel ? -1 : navText());
+            Kx.textBox(Kx.fit(options[i], w - 2.0F * pad - 40.0F, ts, sel ? 700 : 500), x + pad + 10.0F, mid(iy, itemH, ts), ts, sel ? 700 : 500, sel ? -1 : navText());
             if (sel) {
                 Kx.icon(IC_CHECK, x + w - pad - 10.0F - 14.0F, iy + (itemH - 14.0F) / 2.0F, 14.0F, 2.4F, -1);
             }

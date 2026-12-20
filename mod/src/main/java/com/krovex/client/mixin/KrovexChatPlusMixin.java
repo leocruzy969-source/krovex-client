@@ -48,6 +48,7 @@ abstract class KrovexChatPlusMixin {
             }
             ChatPlus.lastPlain = plain;
             ChatPlus.lastCount = count;
+            if (!com.krovex.client.gui.kx.menu.HudScenes.isPreviewChat(this)) com.krovex.client.features.ChatView.incoming(message);
             return ChatPlus.decorate(message, count);
         } catch (RuntimeException e) {
             return message;

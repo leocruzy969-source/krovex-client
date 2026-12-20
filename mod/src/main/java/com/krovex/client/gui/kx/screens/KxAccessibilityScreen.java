@@ -45,7 +45,8 @@ public final class KxAccessibilityScreen extends AccessibilityOptionsScreen impl
         float t = (System.nanoTime() - openedAt) / 1e9f;
         if (client.world != null) { Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xCC12072B); Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9); }
         else KxHost.background(.45f);
-        float px = 340 + KxHost.ox(), py = 64, pw = 760, ph = 732, pad = 26;
+        float[] pr = KxHost.fitPanel(760, 732);
+        float px = pr[0], py = pr[1], pw = pr[2], ph = pr[3], pad = 26;   // recentred / shrunk at every Menu size
         Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
@@ -61,6 +62,7 @@ public final class KxAccessibilityScreen extends AccessibilityOptionsScreen impl
         }
         float listH = py + ph - pad - y, rowH = 58, gap = 8;
         float off = Kx.beginScroll("acc-list", x, y, w, listH, rows.size() * (rowH + gap));
+        float rowW = rows.size() * (rowH + gap) > listH ? w - 8 : w;   // room for the scrollbar only when the list scrolls
         for (int i = 0; i < rows.size(); i++) {
             ClickableWidget c = rows.get(i);
             float ry = y + i * (rowH + gap) - off;
@@ -68,19 +70,19 @@ public final class KxAccessibilityScreen extends AccessibilityOptionsScreen impl
             KxVideoScreen.WidgetOpt o = new KxVideoScreen.WidgetOpt(c, "acc" + i, KxHost.keys(c.getMessage()));
             String id = "acc-" + i;
             Kx.pushAlpha(c.active ? 1f : .5f);
-            Kx.glass(x, ry, w - 8, rowH, 16);
-            float right = x + w - 8 - 12;
+            Kx.glass(x, ry, rowW, rowH, 16);
+            float right = x + rowW - 12;
             int kind = o.kind();
             float ctlW = kind == 0 ? 200 + 12 + 64 : kind == 2 ? 56 : Math.max(110, Kx.textW(o.text(), 12, 700) + 30);
             if (kind == 3) ctlW = 0;
-            float textW = w - 8 - 32 - ctlW - 12;
+            float textW = rowW - 32 - ctlW - 12;
             String sub = KxVideoScreen.tooltipText(c);
             if (kind == 3) {
-                if (KxHost.btn(id + "-b", c.getMessage().getString(), x + 8, ry + 8, w - 24, rowH - 16, false, c.active)) KxHost.press(c);
+                if (KxHost.btn(id + "-b", c.getMessage().getString(), x + 8, ry + 8, rowW - 16, rowH - 16, false, c.active)) KxHost.press(c);
             } else {
                 Kx.textFit(o.name(), x + 16, ry + (sub == null ? 20 : 10), textW, 14, 800, 0xFFFFFFFF, false);
                 if (sub != null) Kx.textFit(sub.replace('\n', ' '), x + 16, ry + 32, textW, 12, 500, 0xFFD6CCF7, false);
-                if (Kx.hover(id + "#tip", x, ry, w - 8, rowH) && sub != null && Kx.textW(sub, 12, 500) > textW) Kx.tip(sub, x + 16, ry, false);
+                if (Kx.hover(id + "#tip", x, ry, rowW, rowH) && sub != null && Kx.textW(sub, 12, 500) > textW) Kx.tip(sub, x + 16, ry, false);
                 switch (kind) {
                     case 0 -> {
                         Kx.chip(o.text(), right - 64, ry + 18, Kx.CHIP, 11);
@@ -101,7 +103,6 @@ public final class KxAccessibilityScreen extends AccessibilityOptionsScreen impl
         }
         Kx.endScroll();
         Kx.endEnter();
-        KxCorner.draw(this);
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) { return KxHost.click(click); }

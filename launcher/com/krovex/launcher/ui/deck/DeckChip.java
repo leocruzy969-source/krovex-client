@@ -16,6 +16,7 @@ public class DeckChip extends DeckComponent {
     private String icon;
     private int height = 20;
     private float size = 10;
+    private final Tilt tilt = new Tilt(this).install();
 
     public DeckChip(String text) {
         this.text = text == null ? "" : text;
@@ -46,6 +47,8 @@ public class DeckChip extends DeckComponent {
     }
     @Override public Dimension getMinimumSize() { return getPreferredSize(); }
     @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+
+    @Override public void paint(Graphics graphics) { tilt.render(graphics, Math.min(getHeight(), height) / 2, super::paint); }
 
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Deck.aa(graphics);

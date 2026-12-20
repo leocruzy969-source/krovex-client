@@ -3,8 +3,6 @@ package com.krovex.client.config;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -23,22 +21,17 @@ public final class PopupPreference {
     public void setShowQuickPopup(boolean v) { this.showQuickPopup = v; }
 
     public void save(Path file) {
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, Json.write(Map.of("showQuickPopup", showQuickPopup), true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        ConfigFiles.save(file, Json.write(Map.of("showQuickPopup", showQuickPopup), true));
     }
 
     public static PopupPreference load(Path file) {
         PopupPreference pref = new PopupPreference();
         if (!Files.exists(file)) return pref; // default: ON, per spec
         try {
-            Map<String, Object> m = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Map<String, Object> m = Json.parseObject(ConfigFiles.readText(file));
             pref.showQuickPopup = !(m.get("showQuickPopup") instanceof Boolean b) || b;
-        } catch (IOException ignored) {
-            // fall back to the default
+        } catch (IOException | RuntimeException e) {   // unreadable file: the default, never a crash at start-up
+            ConfigFiles.keepBroken(file, e);
         }
         return pref;
     }

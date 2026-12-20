@@ -31,8 +31,6 @@ public final class DeckState {
 
     /** Set by the shell: opens a Krovex page by name ("Sky", "Settings", ...) inside the new menu. */
     public static java.util.function.Consumer<String> openPage = n -> {};
-    /** Set by the shell: opens the classic full settings page of a module (nothing is lost for modules with special controls). */
-    public static java.util.function.Consumer<String> openClassicModule = id -> {};
 
     public static boolean searching() { return !query.trim().isEmpty(); }
 

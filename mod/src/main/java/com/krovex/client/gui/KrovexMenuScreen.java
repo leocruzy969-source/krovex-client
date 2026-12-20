@@ -482,9 +482,9 @@ public final class KrovexMenuScreen extends Screen {
                 return true;
             }
             var key = net.minecraft.client.util.InputUtil.Type.KEYSYM.createFromCode(input.key());
-            // Keybind Conflicts module: if another binding already uses this key, the button turns red, says what it
-            // clashes with, and a Yes / No question decides whether to bind it anyway
-            if (com.krovex.client.features.Features.on("keybind-conflicts")) {
+            // Always on: if another binding already uses this key, the button turns red, says what it clashes with,
+            // and a Yes / No question decides whether to bind it anyway
+            {
                 var others = com.krovex.client.features.KeybindConflicts.allUsing(key, capturingKeyBinding);
                 if (!others.isEmpty()) {
                     pendingKey = key;

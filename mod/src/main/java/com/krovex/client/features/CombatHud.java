@@ -53,7 +53,7 @@ public final class CombatHud {
     public static void totemPop(net.minecraft.entity.Entity entity) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || !(entity instanceof PlayerEntity p) || !Features.on(POPS)
-                || mc.currentScreen instanceof com.krovex.client.gui.kx.screens.KxSizePreviewScreen) return;
+                || Stage.active() || mc.currentScreen instanceof com.krovex.client.gui.kx.screens.KxSizePreviewScreen) return;
         long now = System.currentTimeMillis();
         Long last = lastPop.put(p.getId(), now);
         if (last != null && now - last < 400) return;                 // the two emitter calls of one pop

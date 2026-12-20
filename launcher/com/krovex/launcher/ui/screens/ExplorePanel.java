@@ -206,7 +206,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
     }
 
     private void sortMenu() {
-        JPopupMenu menu = new JPopupMenu();
+        JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
         for (int i = 0; i < SORT_NAMES.length; i++) {
             int index = i;
             JMenuItem item = new JMenuItem((i == sort ? "\u2713  " : "     ") + SORT_NAMES[i]);
@@ -1092,8 +1092,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
             install.setBounds(tx + vd.width + 8, by, tw - vd.width - 8, 40);
         }
 
-        @Override protected void paintComponent(Graphics graphics) {
-            super.paintComponent(graphics);
+        @Override protected void paintOver(Graphics2D graphics) {
             if (!stats.isVisible()) return;
             Graphics2D g = Deck.aa(graphics);
             Deck.divider(g, 20, stats.getY() - 8, getWidth() - 40);
@@ -1230,8 +1229,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
             Graphics2D g = Deck.aa(graphics);
             int w = getWidth(), h = getHeight();
             if (getModel().isPressed()) {
-                g.translate(w * .015, h * .015);
-                g.scale(.97, .97);
+                com.krovex.launcher.ui.deck.Press.squeeze(g, w, h, .97f);
             }
             Color text = Color.WHITE;
             if (kind == INSTALL && isEnabled()) Deck.pill(g, 0, 0, w, h, -1, Deck.Look.PRIMARY, hover, true);
@@ -1241,7 +1239,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
                 text = kind == INSTALL ? (getText().startsWith("\u2713") ? Deck.text2() : Deck.muted())
                         : isEnabled() ? Deck.text2() : Deck.muted();
             }
-            if (isFocusOwner()) {
+            if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                 g.setColor(Deck.c(0xB3C4B5FD));
                 g.draw(Deck.round(1.5f, 1.5f, w - 3, h - 3, h / 2f - 1.5f));
             }

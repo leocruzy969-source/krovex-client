@@ -1,10 +1,10 @@
 package com.krovex.client.gui.screens;
 
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,18 +38,14 @@ public final class PackGroupStore {
     }
 
     private void save() {
-        try {
-            var file = KrovexConfigPaths.configDir().resolve("pack-groups.json");
-            Files.createDirectories(file.getParent());
-            List<Object> list = new ArrayList<>();
-            for (Group g : groups) {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("name", g.name());
-                m.put("packs", new ArrayList<Object>(g.packs()));
-                list.add(m);
-            }
-            Files.writeString(file, Json.write(Map.of("groups", list), true), StandardCharsets.UTF_8);
-        } catch (IOException ignored) { /* a lost group is not worth a crash */ }
+        List<Object> list = new ArrayList<>();
+        for (Group g : groups) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", g.name());
+            m.put("packs", new ArrayList<Object>(g.packs()));
+            list.add(m);
+        }
+        ConfigFiles.save(KrovexConfigPaths.configDir().resolve("pack-groups.json"), Json.write(Map.of("groups", list), true));
     }
 
     private static PackGroupStore load() {
@@ -57,7 +53,7 @@ public final class PackGroupStore {
         var file = KrovexConfigPaths.configDir().resolve("pack-groups.json");
         if (!Files.exists(file)) return store;
         try {
-            Map<String, Object> root = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Map<String, Object> root = Json.parseObject(ConfigFiles.readText(file));
             if (root.get("groups") instanceof List<?> list) {
                 for (Object o : list) {
                     if (o instanceof Map<?, ?> m && m.get("name") instanceof String name && m.get("packs") instanceof List<?> packs) {
@@ -67,7 +63,10 @@ public final class PackGroupStore {
                     }
                 }
             }
-        } catch (IOException | RuntimeException ignored) { /* start empty */ }
+        } catch (IOException | RuntimeException e) {   // unreadable file: start empty, the file itself is kept
+            ConfigFiles.keepBroken(file, e);
+            return new PackGroupStore();
+        }
         return store;
     }
 }

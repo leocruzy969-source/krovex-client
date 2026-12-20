@@ -102,7 +102,7 @@ final class PackMakerPage implements Page {
             boolean over = Kx.hover(id, sx, cy, bw, 32);
             Kx.box(sx, cy, bw, 32, 16, act ? Kx.on() : Kx.solid(OFF_BG), 1, 0x33FFFFFF);
             if (Kx.fade(id + "#h", over, .15f) > 0 && !act) Kx.rect(sx, cy, bw, 32, 16, 0x1EFFFFFF);
-            Kx.textC(label, sx + bw / 2, cy + (32 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF, Kx.Font.BODY);
+            Kx.textBoxC(label, sx + bw / 2, cy + (32 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
             if (Kx.area(id, sx, cy, bw, 32)) PackMaker.step = i;
             sx += bw + 6;
         }
@@ -272,7 +272,7 @@ final class PackMakerPage implements Page {
             if (Kx.fade(id + "#h", over, .15f) > 0 && !act) Kx.rect(ox, y, bw, 40, 14, 0x1EFFFFFF);
             float tx = ox + 12;
             if (th != null) { drawThumb(th, ox + 6, y + 6); tx = ox + 6 + 40 + 8; }
-            Kx.text(o[1], tx, y + (40 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
+            Kx.textBox(o[1], tx, y + (40 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
             if (Kx.area(id, ox, y, bw, 40)) pick.accept(o[0]);
             ox += bw + 6;
         }
@@ -425,7 +425,7 @@ final class PackMakerPage implements Page {
             if (bx + bw > x + w && bx > x) { bx = x; y += 44 + 8; }
             boolean hit = Kx.pill("pm-b-" + labels[i], "", bx, y, bw, 44, primary[i] ? Pill.PRIMARY : Pill.SOFT, 22, true);
             if (!primary[i]) Kx.outline(bx, y, bw, 44, 22, 1, 0x4DFFFFFF);
-            Kx.textC(labels[i], bx + bw / 2, y + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+            Kx.textBoxC(labels[i], bx + bw / 2, y + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
             if (hit) click.accept(i);
             bx += bw + 8;
         }
@@ -446,7 +446,7 @@ final class PackMakerPage implements Page {
         float bx = x + w - 8 - bw, by = y + (hh - 40) / 2;
         boolean hit = Kx.pill(id, "", bx, by, bw, 40, picked ? Pill.PRIMARY : Pill.SOFT, 20, true);
         if (!picked) Kx.outline(bx, by, bw, 40, 20, 1, 0x4DFFFFFF);
-        Kx.textC(action, bx + bw / 2, by + (40 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC(action, bx + bw / 2, by + (40 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
         if (hit) PackMaker.pick = path;
         return y + hh;
     }

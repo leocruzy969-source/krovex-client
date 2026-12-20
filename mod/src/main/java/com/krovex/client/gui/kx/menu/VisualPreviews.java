@@ -44,9 +44,11 @@ final class VisualPreviews {
             return true;
         }
         double t = System.nanoTime() / 1e9;
-        // the "screen": dark sky over grass, crosshair, hotbar
-        Kx.rectRaw(sx, sy, sw, sh, 14, Kx.grad(180, 0xFF2A3F66, 0xFF4F6E9C));
-        Kx.rectRaw(sx, sy + sh * .62f, sw, sh * .38f, 0, Kx.grad(180, 0xFF3E7A35, 0xFF2C5A26));
+        // the "screen": your game view in a world, else a drawn sky over grass
+        if (!com.krovex.client.visuals.GameView.fill(sx, sy, sw, sh, 1f)) {
+            Kx.rectRaw(sx, sy, sw, sh, 14, Kx.grad(180, 0xFF2A3F66, 0xFF4F6E9C));
+            Kx.rectRaw(sx, sy + sh * .62f, sw, sh * .38f, 0, Kx.grad(180, 0xFF3E7A35, 0xFF2C5A26));
+        }
         int x1 = (int) Kx.px(sx), y1 = (int) Kx.px(sy), x2 = (int) Math.ceil(Kx.px(sx + sw)), y2 = (int) Math.ceil(Kx.px(sy + sh));
         Kx.c.enableScissor(x1, y1, x2, y2);
         try {
@@ -59,11 +61,8 @@ final class VisualPreviews {
         } finally {
             Kx.c.disableScissor();
         }
-        float hw = sw * .42f, hh = sh * .07f;
-        Kx.rectRaw(cx - hw / 2, sy + sh - hh - 6, hw, hh, 4, 0x99101018);
-        Kx.rectRaw(cx - 1, cy - 6, 2, 12, 0, 0xCCFFFFFF);
-        Kx.rectRaw(cx - 6, cy - 1, 12, 2, 0, 0xCCFFFFFF);
         Kx.outline(sx, sy, sw, sh, 14, 1, 0x40FFFFFF);
+        LivePreview.button(id, sx, sy, sw, sh);
         return true;
     }
 
@@ -138,7 +137,7 @@ final class VisualPreviews {
         PlayerEntityRenderState ps = playerState();
         if (ps != null) {
             modelHitbox(ps, s.flag("look", false), colour, sx + sw * .2f, sy + sh * .06f, sw * .6f, sh * .9f);
-            label(CombatVisuals.HITBOX_COLOURS[Math.clamp((int) Math.round(s.value("colour", 0)), 0, CombatVisuals.HITBOX_COLOURS.length - 1)] + " hitbox", sx, sy);
+            LivePreview.note(CombatVisuals.HITBOX_COLOURS[Math.clamp((int) Math.round(s.value("colour", 0)), 0, CombatVisuals.HITBOX_COLOURS.length - 1)] + " hitbox", sx, sy);
             return;
         }
         float bw = sh * .22f, bh = sh * .56f, bx = sx + sw / 2 - bw / 2 + sw * .14f, by = sy + sh * .26f;

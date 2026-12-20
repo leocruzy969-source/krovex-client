@@ -42,6 +42,7 @@ public class KxMenuScreen extends KxScreen {
             Map.entry("Screenshots", "M4 7h4l2-3h4l2 3h4v12H4zM12 16a3 3 0 1 0 0-6a3 3 0 0 0 0 6z"),
             Map.entry("Settings", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M16 4v4M10 10v4M18 16v4"),
             Map.entry("Contact", "M4 5h16v11H9l-5 4z"),
+            Map.entry("What's new", "M12 3l2.5 5.5 6 .7-4.5 4.1 1.2 5.9L12 16.3l-5.2 2.9 1.2-5.9-4.5-4.1 6-.7z"),
             Map.entry("Menus", "M3 4h18v16H3zM3 9h18M9 9v11"),
             Map.entry("About", "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5M12 8h.01"));
 
@@ -55,7 +56,7 @@ public class KxMenuScreen extends KxScreen {
             Map.entry("Friends", "See where your Krovex friends are playing"),
             Map.entry("Shaders", "Pick an Iris shader pack"),
             Map.entry("Theme", "Change how the client looks"),
-            Map.entry("Profiles", "Each profile keeps its own settings and HUD layout"),
+            Map.entry("Profiles", "Your saved setups: switch, share and import"),
             Map.entry("Keybinds", "Every bound key in one place"),
             Map.entry("Color Grading", "Saturation, brightness, contrast and tint for the world"),
             Map.entry("Textures", "Order your resource packs"),
@@ -64,6 +65,7 @@ public class KxMenuScreen extends KxScreen {
             Map.entry("Screenshots", "Your in-game captures"),
             Map.entry("Settings", "Client-wide options"),
             Map.entry("Contact", "Get help or send feedback"),
+            Map.entry("What's new", "Everything added in the latest version"),
             Map.entry("Menus", "Pause menu, menu style, quick popup and screens"),
             Map.entry("About", "What Krovex is"),
             Map.entry("Profile", "Your account, your skin and your time in Krovex"));
@@ -131,6 +133,12 @@ public class KxMenuScreen extends KxScreen {
     }
 
     public Page pageFor0(String name) { return pageFor(name); }
+
+    /** "Back to modules" on a module's settings page. True = the menu goes back itself (the new menu: to its own cards). */
+    public boolean leaveModule() { return false; }
+
+    /** True = the menu shows this module as its own card, instead of the settings page (the new menu, crosshair modules). */
+    public boolean showModuleCard(String id) { return false; }
 
     /** go(p): the current page fades out (.2 s) and {@code p} comes in with its stagger. */
     public void go(String p) { jump(p, null); }
@@ -301,7 +309,7 @@ public class KxMenuScreen extends KxScreen {
         } else if (hv > 0) Kx.rect(x, y, w, h, 14, (Math.round(hv * 0x24) << 24) | 0xFFFFFF);
         float ix = compact ? x + (w - 18) / 2 : x + 14;
         Kx.icon(ICONS.get(n), ix, y + (h - 18) / 2, 18, 0xFFFFFFFF);
-        if (!compact) Kx.text(n, x + 14 + 18 + 12, y + (h - 14) / 2, 14, 600, 0xFFFFFFFF);
+        if (!compact) Kx.textBox(n, x + 14 + 18 + 12, y + (h - 14) / 2, 14, 600, 0xFFFFFFFF);
         if (n.equals("Friends")) FriendsPage.navBadge(x, y, w, h, compact);
         if (compact && over) Kx.tip(n, x + w + 12, y + h / 2, true);
         if (over && Kx.area(id, x, y, w, h)) go(n);
@@ -396,13 +404,13 @@ public class KxMenuScreen extends KxScreen {
         for (String n : List.of("Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Friends", "Theme", "Profiles", "Shaders",
                 "Pack Maker", "Mods", "Screenshots", "Settings", "Contact", "About", "Profile")) {
             if (n.equals("Pack Maker") && !PACK_MAKER_VISIBLE) continue;
-            pool.add(new Result(n, "Page", () -> go(n)));
+            pool.add(new Result(n.equals("Profiles") ? "Configs" : n, "Page", () -> go(n)));
         }
         for (String[] t : new String[][] {{"Playtime and stats", "Profile"}, {"Skin", "Profile"}, {"Account", "Profile"}})
             pool.add(new Result(t[0], t[1], () -> go(t[1])));
         String[][] settings = {{"Quick popup", "Settings"}, {"Custom Pause Appearance", "Settings"}, {"Menu key", "Settings"},
                 {"Click sounds", "Settings"}, {"Play launch intro", "Settings"}, {"Custom menu", "Settings"}, {"Custom chat", "Settings"},
-                {"Reduce animations", "Settings"}, {"Reduce blur", "Settings"}, {"Share code", "Settings", "Share"},
+                {"Reduce animations", "Settings"}, {"Reduce blur", "Settings"}, {"Share code", "Profiles"},
                 {"Menu size", "Settings", "Accessibility"}, {"Larger text", "Settings", "Accessibility"},
                 {"High contrast", "Settings", "Accessibility"}, {"Colour-blind friendly", "Settings", "Accessibility"},
                 {"Reset everything", "Settings"}, {"Menu style", "Settings"}, {"New menu colour", "Settings"}, {"Strong glass", "Settings"}, {"Sidebar", "Settings"}, {"Font", "Theme"}, {"RGB wave", "Theme"}, {"Bubbly", "Theme"},
@@ -420,6 +428,7 @@ public class KxMenuScreen extends KxScreen {
     /** Frees what pages loaded (screenshot thumbnails) when the menu goes away. */
     @Override
     public void removed() {
+        com.krovex.client.sky.SkyPreviews.dropPixels();          // the pictures themselves stay cached, only the raw copies go
         super.removed();
         for (Page p : pages.values()) {
             if (p instanceof ScreenshotsPage s) s.free();
@@ -429,5 +438,8 @@ public class KxMenuScreen extends KxScreen {
 
     /** True while a menu page is shown on top of the world. */
     @Override
-    public boolean shouldPause() { return parent == null ? false : parent.shouldPause(); }
+    public boolean shouldPause() {
+        if (com.krovex.client.features.Stage.active()) return false;       // a preview is acting out in the world
+        return parent == null ? false : parent.shouldPause();
+    }
 }

@@ -42,6 +42,21 @@ final class DeckFx {
                 : Grad.stops(180, new int[] {DeckTheme.SAVE_TOP, DeckTheme.SAVE_MID, DeckTheme.SAVE_BOTTOM}, new double[] {0, .5, 1});
     }
 
+    private static int kxBuilt = -1;
+    private static com.krovex.client.gui.kx.Kx.DeckLook kx;
+
+    /** The card and main button of this menu for the classic pages it shows. */
+    static com.krovex.client.gui.kx.Kx.DeckLook kxLook() {
+        if (kx == null || kxBuilt != DeckTheme.version()) {
+            kxBuilt = DeckTheme.version();
+            kx = new com.krovex.client.gui.kx.Kx.DeckLook(
+                    com.krovex.client.gui.kx.KxPaint.Gradient.of(180, DeckTheme.CARD_TOP, DeckTheme.CARD_BOTTOM), DeckTheme.LINE, DeckTheme.CARD_INSET,
+                    com.krovex.client.gui.kx.KxPaint.Gradient.stops(180, new int[] {DeckTheme.SAVE_TOP, DeckTheme.SAVE_MID, DeckTheme.SAVE_BOTTOM}, new double[] {0, .5, 1}),
+                    DeckTheme.SAVE_BORDER, DeckTheme.SAVE_TEXT);
+        }
+        return kx;
+    }
+
     static boolean strong() { return DeckTheme.strong(); }
 
     static Grad panelFill() { ensure(); return panel; }

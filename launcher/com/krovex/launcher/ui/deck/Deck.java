@@ -226,16 +226,20 @@ public final class Deck {
 
     /**
      * A deck card: dark gradient (#161426 -> #0D0C18 at .92), hairline border, inset top light, soft shadow.
-     * {@code ring} adds the selected / primary ring (violet border + 3px glow ring).
+     * {@code ring} adds the selected / primary ring (violet border + a soft 3px halo).
      */
     public static void card(Graphics2D g, float x, float y, float w, float h, float r, boolean ring) {
         if (Glass.roomAround(g, x, y, w, h)) Glass.shadow(g, x, y, w, h, r, 8, 26, 0x40000000);
         Glass.piece(g, "deck-card|" + r + '|' + ring, x, y, w, h, 4, p -> {
             RoundRectangle2D shape = round(0, 0, w, h, r);
-            if (ring) {
-                p.setColor(c(0x477C3AED));
-                p.setStroke(new BasicStroke(3f));
-                p.draw(round(-1.5f, -1.5f, w + 3, h + 3, r + 1.5f));
+            if (ring) {                                     // a soft halo: three thin rings that fade outward
+                int[] alpha = {0x3A, 0x22, 0x0E};
+                p.setStroke(new BasicStroke(1f));
+                for (int i = 0; i < alpha.length; i++) {
+                    float o = i + .5f;
+                    p.setColor(c(alpha[i] << 24 | 0x7C3AED));
+                    p.draw(round(-o, -o, w + 2 * o, h + 2 * o, r + o));
+                }
             }
             p.setPaint(new GradientPaint(0, 0, c(0xEB161426), 0, h, c(0xEB0D0C18)));
             p.fill(shape);

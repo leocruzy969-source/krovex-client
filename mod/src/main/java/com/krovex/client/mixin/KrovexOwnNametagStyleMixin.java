@@ -21,7 +21,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class KrovexOwnNametagStyleMixin {
     @Inject(method = "method_62604", at = @At("RETURN"), remap = false, require = 0)
     private void krovexOwnNametagStyle(PlayerLikeEntity entity, PlayerEntityRenderState state, float tickDelta, CallbackInfo ci) {
+        com.krovex.client.features.Outfits.hideCape(state);
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (entity instanceof com.krovex.client.features.PreviewActor) { state.displayName = null; state.playerName = null; return; }
         if (entity != mc.player || state.displayName == null || !Features.on("own-nametag")) return;
         try {
             Text name = entity.getName();

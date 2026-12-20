@@ -25,4 +25,5 @@ public final class KrovexConfigPaths {
     public static Path escapeMenuSettingsFile() { return configDir().resolve("escape-menu.json"); }
     public static Path stylePreferenceFile() { return configDir().resolve("style-preference.json"); }
     public static Path popupPreferenceFile() { return configDir().resolve("popup-preference.json"); }
+    public static Path proxiesFile() { return configDir().resolve("proxies.json"); }
 }

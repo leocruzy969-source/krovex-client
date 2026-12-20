@@ -161,6 +161,31 @@ public final class DeckIcons {
         g.dispose();
     }
 
+    /**
+     * The app icon (window, taskbar): the K on a Nightfall tile, {@code size} px square, the same in every theme.
+     * Keep it equal to tools/make-logo.py, which draws the .ico files.
+     */
+    public static void appIcon(Graphics2D g0, int size) {
+        Graphics2D g = (Graphics2D) g0.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        float arc = size * .44f;
+        g.setPaint(new LinearGradientPaint(0, 0, size, size, new float[]{0, .5f, 1},
+                new Color[]{new Color(0x1E2234), new Color(0x141724), new Color(0x0E1019)}));
+        g.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, size, size, arc, arc));
+        // the K's top and bottom sit on whole pixels, so its edges stay sharp
+        int h = (int) Math.round(size * (size <= 24 ? .66 : size <= 48 ? .62 : .55));
+        if ((size - h) % 2 != 0) h++;
+        double k = h / 26.0;
+        g.translate((size - 27.5 * k) / 2, (size - h) / 2);
+        g.scale(k, k);
+        g.translate(-1.5, -1);
+        g.setPaint(new LinearGradientPaint(2, 1, 28, 27, new float[]{0, .4f, 1},
+                new Color[]{Color.WHITE, new Color(0xF8F6FF), new Color(0xCDC2F5)}));
+        g.fill(kShape());
+        g.dispose();
+    }
+
     /** The K logo as an icon (width = size * 30 / 28). */
     public static Icon logo(int size, boolean brand) {
         return new Icon() {

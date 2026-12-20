@@ -262,6 +262,7 @@ public final class CapeSync {
         lastEmotePoll = now;
         List<UUID> ask = new ArrayList<>();
         for (var p : mc.world.getPlayers()) {
+            if (p instanceof PreviewActor) continue;
             if (p == mc.player || p.squaredDistanceTo(mc.player) > EMOTE_RANGE_SQ) continue;
             Object[] e = CACHE.get(p.getUuid());
             if (e == null) continue;
@@ -315,6 +316,16 @@ public final class CapeSync {
 
     static void dropToken() { token = null; }
 
+    /** The game switched to another account: forget everything that belonged to the old one; the next use signs in again. */
+    public static void accountChanged() {
+        token = null;
+        account = Account.UNKNOWN;
+        sent = "";
+        signFailedAt = 0;
+        failedAt = 0;
+        Friends.accountChanged();
+    }
+
     /** The UUID Java gives an offline player of this name (MD5 name-based, version 3). */
     static UUID offlineUuid(String name) {
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
@@ -330,10 +341,10 @@ public final class CapeSync {
             var session = mc.getSession();
             UUID me = session.getUuidOrNull();
             String name = session.getUsername();
-            String accessToken = session.getAccessToken();
-            boolean offline = me == null || me.version() != 4 || accessToken == null || accessToken.length() < 20
+            boolean offline = me == null || me.version() != 4 || !com.krovex.client.gui.kx.KxAccount.hasSessionToken()
                     || (name != null && me.equals(offlineUuid(name)));
-            String t = offline ? signInOffline(name) : signInMojang(mc.getApiServices().sessionService(), me, name, accessToken);
+            String t = offline ? signInOffline(name) : signInMojang(mc.getApiServices().sessionService(), me, name);
+            if (mc.getSession() != session) return null;      // switched account meanwhile: this sign-in is the old one's
             if (t != null) {
                 account = offline ? Account.OFFLINE : Account.MOJANG;
                 signFailedAt = 0;
@@ -366,7 +377,7 @@ public final class CapeSync {
     private record Cert(java.security.PrivateKey privateKey, byte[] publicKey, byte[] signature, long expiresAt) {}
 
     /** The game's own player key pair (already fetched for chat), or one asked from Mojang when the game has none. */
-    private static Cert playerCert(MinecraftClient mc, String accessToken) {
+    private static Cert playerCert(MinecraftClient mc) {
         try {
             var pair = mc.getProfileKeys().fetchKeyPair().get(12, java.util.concurrent.TimeUnit.SECONDS);
             if (pair.isPresent()) {
@@ -378,25 +389,22 @@ public final class CapeSync {
             // no key from the game (a mod switched chat signing off): ask Mojang below
         }
         try {
-            HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create("https://api.minecraftservices.com/player/certificates"))
-                    .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
-            if (r.statusCode() != 200) {
-                because(r.statusCode() == 401 ? "your Microsoft sign-in has expired (restart the game from the launcher)"
-                        : "Mojang did not give a sign-in key (HTTP " + r.statusCode() + ")");
-                signWarn("Mojang gave no player key (HTTP " + r.statusCode() + ")");
+            // the game's own Mojang API (authlib) asks for the key with its sign-in; Krovex never handles the access token
+            var api = ((com.krovex.client.mixin.MinecraftClientUserApiAccess) mc).krovex$userApi();
+            var r = api == null ? null : api.getKeyPair();
+            if (r == null || r.keyPair() == null || r.keyPair().privateKey() == null || r.keyPair().publicKey() == null
+                    || r.publicKeySignature() == null || r.expiresAt() == null) {
+                because("Mojang did not give a sign-in key (if this keeps happening, restart the game from the launcher)");
+                signWarn("Mojang gave no player key");
                 return null;
             }
-            Map<String, Object> o = Json.parseObject(r.body());
-            if (!(o.get("keyPair") instanceof Map<?, ?> kp) || !(kp.get("privateKey") instanceof String priv) || !(kp.get("publicKey") instanceof String pub)
-                    || !(o.get("publicKeySignatureV2") instanceof String sig) || !(o.get("expiresAt") instanceof String exp)) {
-                signWarn("Mojang's player key answer was not understood");
-                return null;
-            }
+            var sigBuf = r.publicKeySignature().duplicate();
+            byte[] sig = new byte[sigBuf.remaining()];
+            sigBuf.get(sig);
             var factory = java.security.KeyFactory.getInstance("RSA");
-            var privateKey = factory.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(pem(priv)));
-            return new Cert(privateKey, pem(pub), java.util.Base64.getMimeDecoder().decode(sig), java.time.Instant.parse(exp).toEpochMilli());
-        } catch (Exception e) {
+            var privateKey = factory.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(pem(r.keyPair().privateKey())));
+            return new Cert(privateKey, pem(r.keyPair().publicKey()), sig, java.time.Instant.parse(r.expiresAt()).toEpochMilli());
+        } catch (Exception | LinkageError e) {
             because("Mojang could not be reached for a sign-in key");
             signWarn("could not get a player key (" + e.getClass().getSimpleName() + ")");
             return null;
@@ -411,10 +419,10 @@ public final class CapeSync {
      * Sign-in that needs no call from the Krovex server to Mojang (Mojang blocks Cloudflare, where that server runs):
      * the server gets the player key Mojang signed for this account, a proof made with that key over the server's
      * one-time id, and the profile Mojang signed (id + name). It checks all three with Mojang's public keys.
-     * The access token and the private key never leave this PC.
+     * The access token is never read by Krovex, and the private key never leaves this PC.
      */
-    private static String signInCert(MinecraftClient mc, com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String accessToken) throws Exception {
-        Cert cert = playerCert(mc, accessToken);
+    private static String signInCert(MinecraftClient mc, com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me) throws Exception {
+        Cert cert = playerCert(mc);
         if (cert == null) return null;
         var result = sessions.fetchProfile(me, true);
         com.mojang.authlib.properties.Property textures = null;
@@ -443,9 +451,9 @@ public final class CapeSync {
     }
 
     /** Microsoft account sign-in; returns the cape server token or null (reason in {@link #reason}). */
-    private static String signInMojang(com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String name, String accessToken) throws Exception {
+    private static String signInMojang(com.mojang.authlib.minecraft.MinecraftSessionService sessions, UUID me, String name) throws Exception {
         try {
-            String viaCert = signInCert(MinecraftClient.getInstance(), sessions, me, accessToken);
+            String viaCert = signInCert(MinecraftClient.getInstance(), sessions, me);
             if (viaCert != null) return viaCert;
         } catch (java.io.IOException e) {
             because("the Krovex server could not be reached (check your internet)");
@@ -564,6 +572,7 @@ public final class CapeSync {
         lastLookup = now;
         List<UUID> ask = new ArrayList<>();
         for (var p : mc.world.getPlayers()) {
+            if (p instanceof PreviewActor) continue;
             if (p == mc.player) continue;
             Object[] e = CACHE.get(p.getUuid());
             if (e == null || now - (Long) e[1] > KEEP_NS) ask.add(p.getUuid());

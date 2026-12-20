@@ -22,6 +22,8 @@ public final class SmallHeldItems {
     public static final String ID = "small-held-items";
     private static final Identifier PACK = Identifier.of("krovex-client", "small_held_items");
     private static long lastChange;
+    private static boolean lastWant;
+    private static int tries;                                          // reloads tried for the current switch position
 
     private SmallHeldItems() {}
 
@@ -40,9 +42,19 @@ public final class SmallHeldItems {
         return null;
     }
 
+    /** True when the pack is really in the game, so held items are already small. */
+    public static boolean loaded() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        ResourcePackProfile profile = profile(client);
+        return profile != null && client.getResourcePackManager().getEnabledIds().contains(profile.getId());
+    }
+
     /** Called every client tick: brings the pack list in line with the module switch. */
     public static void tick(MinecraftClient client) {
         if (client.getOverlay() != null) return;                       // a resource reload / the loading screen is running
+        // never while joining a world: a reload pauses singleplayer, and a paused game never finishes the join
+        if (client.currentScreen instanceof net.minecraft.client.gui.screen.world.LevelLoadingScreen
+                || (client.getNetworkHandler() != null && !client.getNetworkHandler().isLoaded())) return;
         long now = System.currentTimeMillis();
         if (now - lastChange < 2000) return;                           // never chain reloads
         ResourcePackProfile profile = profile(client);
@@ -51,7 +63,13 @@ public final class SmallHeldItems {
         var enabled = new ArrayList<>(manager.getEnabledIds());
         boolean has = enabled.contains(profile.getId());
         boolean want = Features.on(ID);
-        if (want == has) return;
+        if (want != lastWant) { lastWant = want; tries = 0; }
+        if (want == has) {
+            if (now - lastChange > 60_000) tries = 0;                  // it took and stayed: later changes get their own tries
+            return;
+        }
+        if (tries >= 3) return;                                        // the pack never took: stop, no endless reload loop
+        tries++;
         lastChange = now;
         if (want) enabled.add(profile.getId());                        // last = highest priority
         else enabled.remove(profile.getId());

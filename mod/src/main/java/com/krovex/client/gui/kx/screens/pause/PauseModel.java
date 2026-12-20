@@ -1,11 +1,16 @@
 package com.krovex.client.gui.kx.screens.pause;
 
+import com.krovex.client.features.Capes;
+import com.krovex.client.features.Outfits;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxAccount;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.entity.EntityPose;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.player.PlayerModelPart;
 import net.minecraft.item.ItemStack;
 import org.joml.Quaternionf;
 import org.joml.Vector2f;
@@ -17,6 +22,9 @@ import org.joml.Vector3f;
  * and the cape: held items, armor, head items, parrots, arrows and the Krovex wings / hat / pet are left out so the
  * skin is fully visible. It turns slowly by itself (one turn per {@link #TURN_SECONDS} s of real time); click-drag
  * turns it by hand, after release it eases back into the spin. Outside a world it falls back to the account skin.
+ *
+ * <p>{@link #drawFigure} is the same model WITH what you wear: your Minecraft or Krovex cape, Krovex wings, hat and pet. It
+ * also works with no world loaded (title screen): the render state is then built by hand from the account skin.
  */
 public final class PauseModel {
     private PauseModel() {}
@@ -39,6 +47,37 @@ public final class PauseModel {
      */
     public static void drawModel(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
                                  float dx, float dy, float dw, float dh, boolean interactive) {
+        drawModel(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, FADE_FROM);
+    }
+
+    /** Same, with the share of the visible height that stays solid ({@code solid}, 0..1). */
+    static void drawModel(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
+                          float dx, float dy, float dw, float dh, boolean interactive, float solid) {
+        draw(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid, false);
+    }
+
+    /**
+     * Your own player with the cape, wings, hat and pet you wear (no held items, no armor); works without a world too.
+     * Same parameters as {@link #drawModel}. Wings need about one block (perBlock) on each side of cx inside the box and a
+     * hat about half a block above {@code top}, or the box cuts them.
+     */
+    public static void drawFigure(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
+                                  float dx, float dy, float dw, float dh, boolean interactive, float solid) {
+        draw(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid, true);
+    }
+
+    /** Set when drawing the figure threw (another mod that needs a real player): plain skin model from then on. */
+    private static boolean figureBroken;
+
+    /** Called by KrovexGuiEntityFadeMixin, which swallowed {@code e}. */
+    public static void figureFailed(RuntimeException e) {
+        if (figureBroken) return;
+        figureBroken = true;
+        org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Menu player figure replaced by the plain skin model", e);
+    }
+
+    private static void draw(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
+                             float dx, float dy, float dw, float dh, boolean interactive, float solid, boolean cosmetics) {
         if (bw < 20 || bh < 40 || perBlock < 10) return;
         MinecraftClient mc = MinecraftClient.getInstance();
 
@@ -65,11 +104,12 @@ public final class PauseModel {
         lastMx = Kx.mx;
         yaw = ((yaw % 360f) + 360f) % 360f;
 
-        PlayerEntityRenderState ps = playerState(mc);
+        PlayerEntityRenderState ps = cosmetics && !figureBroken ? figureState(mc) : null;
+        if (ps == null) ps = playerState(mc);
         boolean drawn = false;
         if (ps != null) {
             try {
-                drawEntity(ps, cx, top, perBlock, bx, by, bw, bh, yaw);
+                drawEntity(ps, cx, top, perBlock, bx, by, bw, bh, yaw, solid);
                 drawn = true;
             } catch (RuntimeException ignored) {
                 // only a picture: fall back below
@@ -79,11 +119,73 @@ public final class PauseModel {
             try {
                 var skin = mc.player != null ? mc.player.getSkin() : KxAccount.skin();
                 float h = perBlock * 2f, w = h * .5f;
-                KxAccount.drawModel(skin, cx - w / 2, top - perBlock * .1f, w, h, yaw, mc.options);
+                if (cosmetics) Kx.c.enableScissor((int) Math.floor(Kx.px(bx)), (int) Math.floor(Kx.px(by)),
+                        (int) Math.ceil(Kx.px(bx + bw)), (int) Math.ceil(Kx.px(by + bh)));
+                try {
+                    KxAccount.drawModel(skin, cx - w / 2, top - perBlock * .1f, w, h, yaw, mc.options);
+                } finally {
+                    if (cosmetics) Kx.c.disableScissor();
+                }
             } catch (RuntimeException ignored) {
                 // nothing to show
             }
         }
+    }
+
+    /** The state for {@link #drawFigure}: your player in the world, or one built from the account when there is none. */
+    private static PlayerEntityRenderState figureState(MinecraftClient mc) {
+        try {
+            PlayerEntityRenderState ps;
+            if (mc.player != null && mc.world != null) {
+                ps = playerState(mc);
+                if (ps == null) return null;
+                parts(ps, mc.options);
+            } else {
+                // every field not set here keeps the value of a standing player with empty hands (checked against what
+                // PlayerEntityRenderer, its features and its models read)
+                ps = new PlayerEntityRenderState();
+                ps.entityType = EntityType.PLAYER;
+                ps.skinTextures = Capes.apply(KxAccount.skin());
+                ps.light = 15728880;
+                ps.width = .6f;
+                ps.height = 1.8f;
+                ps.standingEyeHeight = 1.62f;
+                ps.bodyYaw = 180f;
+                ps.pose = EntityPose.STANDING;
+                ps.id = Integer.MIN_VALUE;                  // no entity has it (emotes are looked up by id)
+                parts(ps, mc.options);
+                if (mc.getEntityRenderDispatcher().getRenderer(ps) == null) return null;   // models not loaded yet
+            }
+            if (ps.skinTextures == null) return null;
+            ps.invisible = false;
+            ps.spectator = false;
+            // real time in ticks, so cape, wings and pet also move on the title screen and in a paused world
+            ps.age = (System.nanoTime() - FIRST) / 50_000_000f;
+            // cape at rest (degrees), breathing a little
+            ps.field_53536 = 0f;
+            ps.field_53537 = 3f + 2.5f * (float) Math.sin(ps.age * .07f);
+            ps.field_53538 = 0f;
+            // Krovex wings take the place of a normal cape, as in the world
+            var cape = ps.skinTextures.cape();
+            if (cape == null || Outfits.myWings() > 0 && !"krovex-client".equals(cape.texturePath().getNamespace())) ps.capeVisible = false;
+            Outfits.markFigure(ps);
+            return ps;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static final long FIRST = System.nanoTime();
+
+    /** Skin layers and cape as switched on in Skin Customization. */
+    private static void parts(PlayerEntityRenderState ps, GameOptions o) {
+        ps.hatVisible = o.isPlayerModelPartEnabled(PlayerModelPart.HAT);
+        ps.jacketVisible = o.isPlayerModelPartEnabled(PlayerModelPart.JACKET);
+        ps.leftPantsLegVisible = o.isPlayerModelPartEnabled(PlayerModelPart.LEFT_PANTS_LEG);
+        ps.rightPantsLegVisible = o.isPlayerModelPartEnabled(PlayerModelPart.RIGHT_PANTS_LEG);
+        ps.leftSleeveVisible = o.isPlayerModelPartEnabled(PlayerModelPart.LEFT_SLEEVE);
+        ps.rightSleeveVisible = o.isPlayerModelPartEnabled(PlayerModelPart.RIGHT_SLEEVE);
+        ps.capeVisible = o.isPlayerModelPartEnabled(PlayerModelPart.CAPE);
     }
 
     /** A fresh render state of your own player: upright, facing the viewer, skin only (see the class comment). */
@@ -159,7 +261,7 @@ public final class PauseModel {
      * they belong with the translation.
      */
     private static void drawEntity(PlayerEntityRenderState ps, float cx, float top, float perBlock,
-                                   float bx, float by, float bw, float bh, float yawDeg) {
+                                   float bx, float by, float bw, float bh, float yawDeg, float solid) {
         var m = Kx.c.getMatrices();
         Vector2f a = m.transformPosition(Kx.px(bx), Kx.px(by), new Vector2f());
         Vector2f b = m.transformPosition(Kx.px(bx + bw), Kx.px(by + bh), new Vector2f());
@@ -176,7 +278,7 @@ public final class PauseModel {
         // real fade of the lower body (PauseFade): solid down to FADE_FROM of the visible height, 0 at the feet or
         // the bottom of the box, whichever comes first
         float visibleBottom = Math.min(feetY, y2);
-        PauseFade.mark(ps, head.y + FADE_FROM * (visibleBottom - head.y), visibleBottom);
+        PauseFade.mark(ps, head.y + solid * (visibleBottom - head.y), visibleBottom);
         Kx.c.addEntity(ps, scale, tr, q, null, x1, y1, x2, y2);
     }
 }

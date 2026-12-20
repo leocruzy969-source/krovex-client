@@ -1,18 +1,23 @@
 package com.krovex.theme;
 
 import com.krovex.theme.json.Json;
+import com.krovex.theme.json.SafeFiles;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Reads/writes `.krovextheme` files under a themes directory, plus a small
@@ -32,6 +37,10 @@ public final class ThemeStore {
     /** Which built-in theme a fresh store starts on. The launcher keeps Monochrome; the mod sets its own (see KrovexClientMod). */
     private java.util.function.Supplier<KrovexTheme> defaultTheme = ThemePresets::defaultTheme;
 
+    /** The last good version of each theme read or saved here, for when its file cannot be read for a moment. */
+    private final Map<String, KrovexTheme> known = new ConcurrentHashMap<>();
+    private volatile String lastActiveId;
+
     public ThemeStore(Path krovexHomeDir) {
         this.themesDir = krovexHomeDir.resolve("themes");
     }
@@ -41,19 +50,26 @@ public final class ThemeStore {
 
     /** Creates the themes directory and writes the four built-in presets if they're missing. */
     public void initializeIfNeeded() {
-        try {
-            Files.createDirectories(themesDir);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not create themes directory: " + themesDir, e);
-        }
         for (KrovexTheme preset : ThemePresets.all()) {
             Path file = fileFor(preset.id());
-            if (!Files.exists(file)) {
+            if (!Files.exists(file) || damaged(file)) {
                 save(preset);
             }
         }
         if (!Files.exists(themesDir.resolve(ACTIVE_POINTER_FILE))) {
             setActiveThemeId(defaultTheme.get().id());
+        }
+    }
+
+    /** True when the file can be read but holds no theme (a locked file is not damaged). */
+    private static boolean damaged(Path file) {
+        try {
+            ThemeJsonCodec.fromJson(SafeFiles.read(file, false));
+            return false;
+        } catch (CharacterCodingException | RuntimeException e) {
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 
@@ -68,13 +84,13 @@ public final class ThemeStore {
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(themesDir, "*" + THEME_EXTENSION)) {
             for (Path p : stream) {
                 try {
-                    result.add(ThemeJsonCodec.fromJson(Files.readString(p, StandardCharsets.UTF_8)));
+                    result.add(ThemeJsonCodec.fromJson(SafeFiles.read(p, false)));
                 } catch (Exception e) {
                     // Skip a corrupt/foreign file rather than failing the whole listing.
                 }
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | DirectoryIteratorException e) {
+            // the folder cannot be listed right now: show what was found, this runs while a menu is being drawn
         }
         result.sort((a, b) -> {
             if (a.builtin() != b.builtin()) return a.builtin() ? -1 : 1;
@@ -84,23 +100,24 @@ public final class ThemeStore {
     }
 
     public Optional<KrovexTheme> findById(String id) {
-        Path file = fileFor(id);
-        if (!Files.exists(file)) return Optional.empty();
         try {
-            return Optional.of(ThemeJsonCodec.fromJson(Files.readString(file, StandardCharsets.UTF_8)));
-        } catch (IOException e) {
+            KrovexTheme theme = ThemeJsonCodec.fromJson(SafeFiles.read(fileFor(id), false));
+            known.put(id, theme);
+            return Optional.of(theme);
+        } catch (NoSuchFileException e) {
+            known.remove(id);
             return Optional.empty();
+        } catch (IOException | RuntimeException e) {     // locked or damaged: the last good version, else the shipped preset
+            KrovexTheme last = known.get(id);
+            if (last != null) return Optional.of(last);
+            return ThemePresets.all().stream().filter(t -> t.id().equals(id)).findFirst();
         }
     }
 
     public void save(KrovexTheme theme) {
         cachedActive = null;
-        try {
-            Files.createDirectories(themesDir);
-            Files.writeString(fileFor(theme.id()), ThemeJsonCodec.toJson(theme, true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not save theme " + theme.name(), e);
-        }
+        known.put(theme.id(), theme);
+        SafeFiles.write(fileFor(theme.id()), ThemeJsonCodec.toJson(theme, true));
     }
 
     /** Deletes a theme file. Refuses to delete a builtin preset (use {@link #resetBuiltin}). */
@@ -109,6 +126,8 @@ public final class ThemeStore {
         if (theme.builtin()) {
             throw new IllegalArgumentException("Built-in presets cannot be deleted, only reset.");
         }
+        known.remove(theme.id());
+        SafeFiles.forget(fileFor(theme.id()));
         try {
             Files.deleteIfExists(fileFor(theme.id()));
         } catch (IOException e) {
@@ -167,14 +186,16 @@ public final class ThemeStore {
 
     public String getActiveThemeId() {
         Path pointer = themesDir.resolve(ACTIVE_POINTER_FILE);
-        if (!Files.exists(pointer)) return defaultTheme.get().id();
         try {
-            Map<String, Object> m = Json.parseObject(Files.readString(pointer, StandardCharsets.UTF_8));
-            Object id = m.get("activeThemeId");
-            return id instanceof String s ? s : defaultTheme.get().id();
-        } catch (IOException e) {
-            return defaultTheme.get().id();
+            Map<String, Object> m = Json.parseObject(SafeFiles.read(pointer, false));
+            if (m.get("activeThemeId") instanceof String s) return lastActiveId = s;
+        } catch (NoSuchFileException e) {
+            lastActiveId = null;
+        } catch (IOException | RuntimeException e) {     // unreadable pointer file: the theme used so far, never a crash
+            String last = lastActiveId;
+            if (last != null) return last;
         }
+        return defaultTheme.get().id();
     }
 
     // The active theme is read by the HUD and menus every frame; reading two files each time is wasteful, so it is cached for a moment.
@@ -193,13 +214,9 @@ public final class ThemeStore {
 
     public void setActiveThemeId(String themeId) {
         cachedActive = null;
-        try {
-            Files.createDirectories(themesDir);
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("activeThemeId", themeId);
-            Files.writeString(themesDir.resolve(ACTIVE_POINTER_FILE), Json.write(m, true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        lastActiveId = themeId;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("activeThemeId", themeId);
+        SafeFiles.write(themesDir.resolve(ACTIVE_POINTER_FILE), Json.write(m, true));
     }
 }

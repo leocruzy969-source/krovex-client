@@ -48,6 +48,9 @@ public final class KxHost {
 
     /** The designs' page background: dark violet with three soft glows, the pink blob and a dark veil. */
     public static void background(float veil) {
+        // Title: Scene: every menu shows the title's landscape (the crash screen and the plain loading screen pass 0 and
+        // keep this page). Krovex classic: exactly this page, as always
+        if (veil > 0 && KxSceneLook.landscape()) { KxSceneLook.backdrop(veil); return; }
         float W = Kx.W, H = Kx.H;
         Kx.rect(0, 0, W, H, 0, Kx.BG);
         KxPaint.glow(Kx.c, Kx.px(W * .18f - 900), Kx.px(H * .12f - 600), Kx.px(1800), Kx.px(1200), Kx.col(0x997C3AED));
@@ -59,6 +62,18 @@ public final class KxHost {
 
     /** Horizontal offset that centres the 1440-wide designs on the current window (design units). */
     public static float ox() { return (Kx.W - 1440) / 2; }
+
+    /**
+     * Panel {x, y, w, h} of the Options sub-screens (900-high layout): the design size {@code pw} x {@code ph}, centred,
+     * a little above the middle (exactly the old py 64 for ph 732 at Menu size 100%). When Menu size or a narrow window
+     * makes the screen smaller, it shrinks to fit, its bottom kept clear of the Custom menu corner switch (H - 70); the
+     * lists inside size themselves from this rectangle. Never smaller than 320 x 360, so nothing inside turns negative
+     * in a tiny window.
+     */
+    public static float[] fitPanel(float pw, float ph) {
+        float w = Math.max(320, Math.min(pw, Kx.W - 48)), h = Math.max(360, Math.min(ph, Kx.H - 100));
+        return new float[] {(Kx.W - w) / 2, Math.max(20, (Kx.H - h) / 2 - 20), w, h};
+    }
 
     /** The glass panel of these screens: radius 34, the darker violet glass. */
     public static void panel(float x, float y, float w, float h) {
@@ -90,10 +105,10 @@ public final class KxHost {
         Kx.pushAlpha(enabled ? 1f : .5f);
         Kx.glass(x, y, w, 46, 14);
         if (hv > 0) Kx.rect(x, y, w, 46, 14, (Math.round(hv * 0x1E) << 24) | 0xFFFFFF);
-        Kx.text(label, x + 14, y + 14, 14, 700, 0xFFFFFFFF);
+        Kx.textBox(label, x + 14, y + 16, 14, 700, 0xFFFFFFFF);
         if (chip != null && !chip.isEmpty()) {
             String c = Kx.fit(chip, w - Kx.textW(label, 14, 700) - 60, 11, 700);
-            Kx.chip(c, x + w - 14 - Kx.chipW(c, 11), y + 12);
+            Kx.chip(c, x + w - 14 - Kx.chipW(c, 11), y + (46 - (Kx.sz(11) + 10)) / 2);
         }
         Kx.popAlpha();
         return enabled && Kx.area(id, x, y, w, 46);

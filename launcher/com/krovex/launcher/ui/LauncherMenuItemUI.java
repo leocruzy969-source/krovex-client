@@ -12,8 +12,8 @@ public final class LauncherMenuItemUI extends BasicMenuItemUI {
     @Override protected void installDefaults() {
         super.installDefaults();
         menuItem.setOpaque(false);
-        menuItem.setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 30));
-        menuItem.setFont(Glass.body(false, 14));
+        menuItem.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 32));
+        menuItem.setFont(com.krovex.launcher.ui.deck.Deck.sans(500, 14));
         menuItem.setIconTextGap(12);
     }
 
@@ -23,11 +23,15 @@ public final class LauncherMenuItemUI extends BasicMenuItemUI {
 
     @Override protected void paintBackground(Graphics graphics, JMenuItem item, Color background) {
         Graphics2D g = Glass.aa(graphics);
-        if (item.getModel().isArmed() || item.isSelected()) {
-            if (destructive(item)) {
-                g.setColor(Glass.c(0x40FF5A78));
-                g.fillRoundRect(4, 1, item.getWidth() - 8, item.getHeight() - 2, 12, 12);
-            } else Glass.selected(g, 4, 1, item.getWidth() - 8, item.getHeight() - 2, 12);
+        if ((item.getModel().isArmed() || item.isSelected()) && item.isEnabled()) {
+            // a full pill (bubbly): violet glass, or red for the delete row
+            float x = 1, y = 1, w = item.getWidth() - 2, h = item.getHeight() - 2;
+            var shape = com.krovex.launcher.ui.deck.Deck.round(x, y, w, h, h / 2f);
+            boolean red = destructive(item);
+            g.setColor(red ? new Color(255, 90, 120, 56) : com.krovex.launcher.ui.deck.Deck.c(0x59A78BFA));
+            g.fill(shape);
+            g.setColor(red ? new Color(242, 154, 134, 140) : com.krovex.launcher.ui.deck.Deck.c(0x8CC4B5FD));
+            g.draw(com.krovex.launcher.ui.deck.Deck.round(x + .5f, y + .5f, w - 1, h - 1, h / 2f - .5f));
         }
         g.dispose();
     }

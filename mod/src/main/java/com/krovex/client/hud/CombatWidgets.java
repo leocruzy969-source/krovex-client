@@ -75,7 +75,7 @@ final class CombatWidgets {
         float tps = CombatHud.tps();
         if (showAddr) {
             var entry = client.getCurrentServerEntry();
-            addr = client.isInSingleplayer() ? "Singleplayer" : entry != null ? entry.address : client.world == null ? "play.example.net" : "Multiplayer";
+            addr = client.isInSingleplayer() ? "Singleplayer" : entry != null ? com.krovex.client.features.StreamerMode.address(entry.address) : client.world == null ? "play.example.net" : "Multiplayer";
         }
         if (showPlayers) {
             var net = client.getNetworkHandler();

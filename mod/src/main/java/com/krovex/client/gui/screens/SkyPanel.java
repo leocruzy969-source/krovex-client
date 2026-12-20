@@ -192,14 +192,6 @@ public final class SkyPanel implements KrovexSubPanel {
             case VORTEX -> {
                 for (int ring = 0; ring < 4; ring++) outline(c, x + w / 2 + ring, y + h / 3 + ring, 4 + ring * 4, MenuStyle.withAlpha(0xFF4DD2FF, 200 - ring * 35));
             }
-            case FIREFLIES -> {
-                for (int i = 0; i < 9; i++) {
-                    int sx = x + 4 + r.nextInt(Math.max(1, w - 8)), sy = y + 5 + r.nextInt(Math.max(1, h - 16));
-                    MenuStyle.disc(c, sx, sy, 2, 0x33D6FF63);
-                    c.fill(sx, sy, sx + 1, sy + 1, 0xFFF5FF9A);
-                }
-                for (int i = 0; i < w - 4; i += 3) c.fill(x + 2 + i, y + h - 5 - (int) (3 + 3 * Math.abs(Math.sin(i * .5))), x + 5 + i, y + h, 0xFF03090C);
-            }
             case PRISM -> {
                 int[] bow = {0xFFFF4D4D, 0xFFFFB03D, 0xFFFFE347, 0xFF55E36A, 0xFF4DB8FF, 0xFF8A5CFF};
                 for (int i = 0; i < bow.length; i++) outline(c, x + w / 2, y + h - 2, 13 + (bow.length - i), MenuStyle.withAlpha(bow[i], 210));

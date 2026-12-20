@@ -14,7 +14,7 @@ import java.util.Map;
 public final class SkyPreset {
 
     public enum Kind { VANILLA, TOPOGRAPHIC_LINES, THUNDERCLOUDS, AURORA_RIBBONS, STARFIELD, NEBULA, SYNTHWAVE, GALAXY, DUSK,
-        SNOWFALL, SAKURA, OCEAN, INFERNO, MATRIX, GOLDEN_HOUR, VORTEX, FIREFLIES,
+        SNOWFALL, SAKURA, OCEAN, INFERNO, MATRIX, GOLDEN_HOUR, VORTEX,
         PRISM, RAINFALL, COSMIC_RIFT, METEORS, BLACK_HOLE, LANTERNS, TEMPEST, RIBBON_SKY, OVERCAST, SQUALL, MAJESTIC, BROODING, IMAGE,
         // appended after IMAGE so no existing ordinal moves (kinds are persisted by name anyway)
         MOONLIT_NIGHT, BLOOD_MOON, PASTEL_DAWN, CLEAR_DAY, COTTON_CANDY, EMBER_STORM, COMET, POLAR_NIGHT }
@@ -157,7 +157,6 @@ public final class SkyPreset {
     public static SkyPreset matrix() { return make("matrix", "Digital Rain", Kind.MATRIX, 0xFF3DFF8A, 0xFF010A05, .9f); }
     public static SkyPreset goldenHour() { return make("golden-hour", "Golden Hour", Kind.GOLDEN_HOUR, 0xFFFFC46B, 0xFF28466E, .4f); }
     public static SkyPreset vortex() { return make("vortex", "Vortex", Kind.VORTEX, 0xFF4DD2FF, 0xFFE040FF, .8f); }
-    public static SkyPreset fireflies() { return make("fireflies", "Firefly Night", Kind.FIREFLIES, 0xFFD6FF63, 0xFF04101A, .7f); }
 
     public static SkyPreset prism() { return make("prism", "Prism", Kind.PRISM, 0xFFFFFFFF, 0xFF5A8FE0, .4f); }
     public static SkyPreset rainfall() { return make("rainfall", "Rainfall", Kind.RAINFALL, 0xFFBFD0E8, 0xFF1B2230, 1f); }

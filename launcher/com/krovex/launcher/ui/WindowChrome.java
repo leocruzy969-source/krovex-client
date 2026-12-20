@@ -24,8 +24,16 @@ final class WindowChrome {
      */
     static final boolean NATIVE = true;
 
-    static JComponent install(JFrame frame, JComponent extra) {
-        if (NATIVE) return installNative(frame, extra);
+    static JComponent install(JFrame frame, JComponent extra) { return install(frame, extra, true); }
+
+    /**
+     * {@code themed}: on Windows the white Windows caption is replaced by the launcher's own bar in the theme's colours
+     * (K + title, account pill, minimize / maximize / close), while Windows keeps doing the moving, snapping, resizing and
+     * animations ({@link NativeFrame}). Without it, or where that is not possible, the Windows caption stays (dark where
+     * Windows allows) and the bar below it only holds the account pill.
+     */
+    static JComponent install(JFrame frame, JComponent extra, boolean themed) {
+        if (NATIVE) return themed && NativeFrame.supported() ? installThemed(frame, extra) : installNative(frame, extra);
         frame.setUndecorated(true);
         frame.getRootPane().setBorder(normalBorder());
         frame.getRootPane().setBackground(LauncherStyle.BASE);
@@ -128,6 +136,125 @@ final class WindowChrome {
             bar.add(holder, BorderLayout.EAST);
         }
         return bar;
+    }
+
+    // ------------------------------------------------------------------ themed caption (native frame, own bar)
+
+    private static final String THEMED = "krovex.themedBar";
+
+    /**
+     * The deck title bar drawn by the launcher in place of the Windows caption: K + "Krovex Launcher" on the left, the
+     * account pill and the three window buttons on the right, 38 px, over the theme's backdrop. Dragging, double-click,
+     * Aero Snap, the system menu and the top resize edge are Windows' own (the bar reports itself as caption to
+     * Windows, see {@link NativeFrame}); the buttons and the pill are holes in it and stay normal Swing clicks.
+     */
+    private static JComponent installThemed(JFrame frame, JComponent extra) {
+        frame.getRootPane().setBorder(BorderFactory.createEmptyBorder());
+        frame.getRootPane().setBackground(LauncherStyle.BASE);
+        frame.setBackground(LauncherStyle.BASE);
+        followScreenScale(frame);
+        java.util.List<JComponent> holes = new java.util.ArrayList<>();
+        JPanel bar = new JPanel(new BorderLayout()) {
+            @Override public void doLayout() {
+                super.doLayout();
+                captionChanged(this, holes);
+            }
+            @Override protected void paintComponent(Graphics graphics) {
+                // Windows 10 draws no frame line along the top once its caption is gone: a hairline in the theme instead
+                if (!maximized(frame) && NativeFrame.captionThemed() && NativeFrame.build() < 22000) {
+                    graphics.setColor(com.krovex.launcher.ui.deck.Deck.line2());
+                    graphics.fillRect(0, 0, getWidth(), 1);
+                }
+            }
+        };
+        bar.putClientProperty(THEMED, Boolean.TRUE);
+        bar.setOpaque(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(0, 14, 0, 0));
+        bar.setPreferredSize(new Dimension(10, BAR));
+        JLabel title = new JLabel("Krovex Launcher", com.krovex.launcher.ui.deck.DeckIcons.logo(15, false), SwingConstants.LEFT) {
+            @Override public Font getFont() { return com.krovex.launcher.ui.deck.Deck.sans(500, 13f); }
+            @Override public Color getForeground() { return com.krovex.launcher.ui.deck.Deck.text2(); }
+        };
+        title.setIconTextGap(9);
+        bar.add(title, BorderLayout.WEST);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        buttons.setOpaque(false);
+        if (extra != null) {
+            JPanel holder = new JPanel(new GridBagLayout()) {
+                @Override public Dimension getPreferredSize() {
+                    return new Dimension(extra.getPreferredSize().width + 12, BAR);
+                }
+            };
+            holder.setOpaque(false);
+            holder.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 12));
+            holder.add(extra);
+            buttons.add(holder);
+            holes.add(extra);
+        }
+        JButton min = control("min", frame, () -> frame.setExtendedState(frame.getExtendedState() | Frame.ICONIFIED));
+        JButton max = control("max", frame, () -> frame.setExtendedState(maximized(frame) ? Frame.NORMAL : Frame.MAXIMIZED_BOTH));
+        JButton close = control("close", frame, () -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)));
+        for (JButton b : new JButton[] {min, max, close}) {
+            b.setName("window-" + b.getAccessibleContext().getAccessibleName().toLowerCase(java.util.Locale.ROOT));
+            buttons.add(b);
+            holes.add(b);
+        }
+        bar.add(buttons, BorderLayout.EAST);
+        frame.addWindowStateListener(e -> {
+            max.getAccessibleContext().setAccessibleName(maximized(frame) ? "Restore" : "Maximize");
+            max.repaint();
+            bar.repaint();
+            if ((e.getNewState() & Frame.ICONIFIED) == 0) frame.getRootPane().repaint();
+        });
+        // the bar moves inside the window when it is maximized (the client area starts below the screen edge)
+        bar.addHierarchyBoundsListener(new HierarchyBoundsAdapter() {
+            @Override public void ancestorMoved(HierarchyEvent e) { captionChanged(bar, holes); }
+            @Override public void ancestorResized(HierarchyEvent e) { captionChanged(bar, holes); }
+        });
+        frame.getRootPane().putClientProperty(THEMED, bar);
+        return bar;
+    }
+
+    /** Tells Windows where the draggable caption is (the bar minus its buttons and pill), in window units. */
+    private static void captionChanged(JComponent bar, java.util.List<JComponent> holes) {
+        Window window = SwingUtilities.getWindowAncestor(bar);
+        if (window == null || !bar.isShowing()) return;
+        Rectangle area = SwingUtilities.convertRectangle(bar, new Rectangle(0, 0, bar.getWidth(), bar.getHeight()), window);
+        java.util.List<Rectangle> cut = new java.util.ArrayList<>();
+        for (JComponent hole : holes)
+            if (hole.isShowing()) cut.add(SwingUtilities.convertRectangle(hole, new Rectangle(0, 0, hole.getWidth(), hole.getHeight()), window));
+        NativeFrame.setCaption(area, cut);
+    }
+
+    /**
+     * Called by the main window once its native window exists (addNotify, before it is shown): takes the Windows caption
+     * off when the themed bar was built. If Windows refuses, the bar falls back to the slim one (pill only) under the
+     * Windows caption, so there are never two sets of window buttons.
+     */
+    static void attached(JFrame frame) {
+        if (frame.getRootPane().getClientProperty(THEMED) instanceof JComponent bar && !NativeFrame.captionThemed()) {
+            if (!NativeFrame.themeCaption(frame)) {
+                for (Component part : bar.getComponents()) {
+                    if (part instanceof JLabel) part.setVisible(false);
+                    if (part instanceof JPanel row) for (Component c : row.getComponents()) if (c instanceof JButton) c.setVisible(false);
+                }
+                frame.getRootPane().putClientProperty(THEMED, null);
+            }
+        }
+        themeChanged(frame);
+    }
+
+    /** The frame line (Windows 11) and, where the Windows caption is still shown, its colours follow the theme. */
+    static void themeChanged(JFrame frame) {
+        windowColours(frame);
+        frame.getRootPane().repaint();
+    }
+
+    /** Dark frame (and on Windows 11 the theme's caption and frame-line colours) for any decorated launcher window. */
+    static void windowColours(Window window) {
+        Color base = new Color(com.krovex.launcher.ui.deck.Deck.c(com.krovex.launcher.ui.deck.Deck.BG).getRGB());
+        Color text = new Color(com.krovex.launcher.ui.deck.Deck.text2().getRGB());
+        NativeFrame.colours(window, base, text, LauncherControls.blend(base, Glass.c(Glass.ACCENT_LIGHT), .35f), true);
     }
 
     /** The thin frame line and the 6 px grab edge of a normal (not maximized) window. */
@@ -315,7 +442,8 @@ final class WindowChrome {
                     g.setColor(new Color(fill.getRed(), fill.getGreen(), fill.getBlue(), Math.round(255 * t)));
                     g.fillRect(0, 0, getWidth(), getHeight());
                 }
-                g.setColor(close ? LauncherControls.blend(Glass.c(Glass.DANGER), Color.WHITE, t) : Glass.text());
+                // like Windows: the close cross is plain until hovered, then white on red
+                g.setColor(close ? LauncherControls.blend(Glass.text(), Color.WHITE, t) : Glass.text());
                 g.setStroke(new BasicStroke(1.3f));
                 int cx = getWidth() / 2, cy = getHeight() / 2;
                 switch (kind) {
@@ -328,6 +456,7 @@ final class WindowChrome {
                     }
                     default -> { g.drawLine(cx - 5, cy - 5, cx + 5, cy + 5); g.drawLine(cx - 5, cy + 5, cx + 5, cy - 5); }
                 }
+                com.krovex.launcher.ui.deck.Focus.paint(this, g, 2, 2, getWidth() - 4, getHeight() - 4, 6);
                 g.dispose();
             }
         };

@@ -43,7 +43,7 @@ final class HudWidgets {
     /** The chip: 36px glass, accent icon, big bold value, small dim letter-spaced label. */
     static Rectangle chip(DrawContext c, HudElementLayout layout, String moduleId, String icon, String value, String label) {
         float[] m = measure(c, layout, () -> new float[] {Glass.w(value, 16, 700), Glass.spacedW(label, 11, 600, .08f)});
-        float w = Glass.quant(13 + 16 + 9 + m[0] + 9 + m[1] + 13), h = 36;
+        float w = chipW(m), h = 36;
         float k = Glass.strength(moduleId);
         return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
@@ -52,6 +52,14 @@ final class HudWidgets {
             Glass.mid(value, 13 + 16 + 9, h / 2, 16, 700, Glass.text);
             Glass.spaced(label, 13 + 16 + 9 + m[0] + 9, h / 2 + .5f, 11, 600, Glass.dim, .08f);
         });
+    }
+
+    private static float chipW(float[] m) { return Glass.quant(13 + 16 + 9 + m[0] + 9 + m[1] + 13); }
+
+    /** The GUI rectangle a chip would take on the real HUD, without drawing it. */
+    static Rectangle chipArea(DrawContext c, HudElementLayout layout, String value, String label) {
+        float[] m = measure(c, layout, () -> new float[] {Glass.w(value, 16, 700), Glass.spacedW(label, 11, 600, .08f)});
+        return Glass.area(c, layout, chipW(m), 36);
     }
 
     static Rectangle ping(DrawContext c, MinecraftClient client, HudElementLayout layout, boolean editor) {

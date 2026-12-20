@@ -47,6 +47,89 @@ public final class DeckPauseKit {
         DeckGfx.rect(x, y, w, 1, DeckTheme.LINE);
     }
 
+    // ------------------------------------------------------------------ Dock pause screen
+
+    /** The deck panel glass at any corner radius ({@code drop} = strength of the dark shadow, 1 = the menu panel's). */
+    public static void glassPanel(float x, float y, float w, float h, float r, double drop) {
+        DeckGfx.shadow(x, y, w, h, r, 0, 26, 70, DeckTheme.a(DeckTheme.INK, .66 * drop));
+        DeckGfx.box(x, y, w, h, r, DeckFx.panelFill(), DeckTheme.LINE_2, DeckTheme.HIGHLIGHT);
+    }
+
+    /** The Dock's big primary button (the theme's Save fill) with an optional key chip after the label. */
+    public static void dockBack(String id, String label, String key, float x, float y, float w, float h, float r,
+                                boolean enabled, boolean down, Runnable press) {
+        boolean st = DeckFx.strong(), over = enabled && DeckHits.isTop(id);
+        float hv = DeckAnim.smooth(id + ":h", 0).to(over ? 1 : 0, 240);
+        float kw = key == null ? 0 : DeckType.width(Style.VALUE, key) + 14, gap = 10, room = w - 28;
+        boolean chip = key != null && DeckType.width(Style.D_BACK, label) + gap + kw <= room;
+        Style ts = chip || DeckType.width(Style.D_BACK, label) <= room ? Style.D_BACK : Style.D_LABEL;
+        String shown = fit(ts, label, room);
+        if (!enabled) DeckGfx.pushAlpha(.5f);
+        if (over && down) DeckGfx.pushOffset(0, 1.5f);
+        try {
+            DeckGfx.shadow(x, y, w, h, r, 0, 7, 25, DeckTheme.a(DeckTheme.INK, .42));
+            if (hv > 0) DeckGfx.shadow(x, y, w, h, r, 0, 0, 26, DeckTheme.a(DeckTheme.palette().buttonGlow(), .40 * hv));
+            DeckGfx.box(x, y, w, h, r, DeckFx.saveFill(), DeckTheme.SAVE_BORDER, DeckTheme.SAVE_BORDER);
+            if (st) DeckFx.gloss(x, y, w, h, r);
+            if (hv > 0) DeckGfx.box(x, y, w, h, r, DeckControls.solid(DeckTheme.a(0xFFFFFF, .28 * hv)), 0, 0);
+            float lw = DeckType.width(ts, shown), tx = x + (w - lw - (chip ? gap + kw : 0)) / 2, cy = y + h / 2;
+            DeckType.draw(ts, shown, tx, cy, DeckTheme.SAVE_TEXT);
+            if (chip) {
+                DeckGfx.box(tx + lw + gap, cy - 10.5f, kw, 21, 5.5f, null, DeckTheme.a(DeckTheme.SAVE_TEXT, .28), 0);
+                DeckType.draw(Style.VALUE, key, tx + lw + gap + 7, cy, DeckTheme.SAVE_TEXT);
+            }
+        } finally {
+            if (over && down) DeckGfx.popOffset();
+            if (!enabled) DeckGfx.popAlpha();
+        }
+        DeckHits.add(id, x, y, w, h, enabled ? Cursor.HAND : Cursor.ARROW, enabled ? press : null);
+    }
+
+    /** One entry of the Dock: icon tile with the label under it; hover (or {@code selected}) fills the cell. */
+    public static void dockCell(String id, String label, Style ts, String icon, float stroke, float x, float y, float w, float h, float r,
+                                boolean enabled, boolean selected, boolean down, Runnable press) {
+        boolean over = enabled && DeckHits.isTop(id);
+        float hv = DeckAnim.smooth(id + ":h", 0).to(over || selected ? 1 : 0, 240);
+        if (!enabled) DeckGfx.pushAlpha(.45f);
+        if (over && down) DeckGfx.pushOffset(0, 1.5f);
+        try {
+            if (hv > 0) {
+                DeckGfx.pushAlpha(hv);
+                DeckGfx.box(x, y, w, h, r, DeckFx.activeSolid(), DeckTheme.LINE_2, DeckTheme.HIGHLIGHT);
+                DeckGfx.popAlpha();
+            }
+            float tile = 34, is = 18, th = ts.size * 1.2f, gap = 8, ty = y + (h - tile - gap - th) / 2, tx = x + (w - tile) / 2;
+            DeckGfx.box(tx, ty, tile, tile, 10, DeckFx.tileFill(), DeckTheme.LINE_2, 0);
+            int ic = DeckFx.strong() ? 0xFFFFFFFF : DeckTheme.lerp(DeckTheme.TEXT_2, 0xFF000000 | DeckTheme.palette().hoverBorder(), hv);
+            DeckGfx.icon(icon, tx + (tile - is) / 2, ty + (tile - is) / 2, is, stroke, ic);
+            DeckType.drawCentre(ts, fit(ts, label, w - 4), x + w / 2, ty + tile + gap + th / 2, DeckTheme.lerp(DeckTheme.TEXT_2, DeckTheme.TEXT, hv));
+        } finally {
+            if (over && down) DeckGfx.popOffset();
+            if (!enabled) DeckGfx.popAlpha();
+        }
+        DeckHits.add(id, x, y, w, h, enabled ? Cursor.HAND : Cursor.ARROW, enabled ? press : null);
+    }
+
+    /** The Dock's exit button: fixed red outline, icon over the label (one or two lines). */
+    public static void dockExit(String id, java.util.List<String> lines, Style ts, String icon, float x, float y, float w, float h, float r,
+                                boolean enabled, boolean down, Runnable press) {
+        boolean over = enabled && DeckHits.isTop(id);
+        float hv = DeckAnim.smooth(id + ":h", 0).to(over ? 1 : 0, 240);
+        if (!enabled) DeckGfx.pushAlpha(.5f);
+        if (over && down) DeckGfx.pushOffset(0, 1.5f);
+        try {
+            DeckGfx.box(x, y, w, h, r, DeckControls.solid(DeckTheme.a(RED_FILL, .07 + .17 * hv)), DeckTheme.a(RED_ICON, .34 + .36 * hv), 0);
+            float is = 18, gap = 9, lh = ts.size * 1.25f, top = y + (h - is - gap - lh * lines.size()) / 2;
+            DeckGfx.icon(icon, x + (w - is) / 2, top, is, 1.8f, RED_TEXT);
+            for (int i = 0; i < lines.size(); i++)
+                DeckType.drawCentre(ts, fit(ts, lines.get(i), w - 10), x + w / 2, top + is + gap + lh * (i + .5f), RED_TEXT);
+        } finally {
+            if (over && down) DeckGfx.popOffset();
+            if (!enabled) DeckGfx.popAlpha();
+        }
+        DeckHits.add(id, x, y, w, h, enabled ? Cursor.HAND : Cursor.ARROW, enabled ? press : null);
+    }
+
     /** The menu header's K logo with its glow, the 30 x 28 mark centred on cy, left edge x. */
     public static void logo(float x, float cy) {
         DeckGfx.glow(x + 17, cy, DeckMenuScreen.LOGO_GLOW_D, DeckTheme.a(DeckTheme.palette().logoGlow(), .22));

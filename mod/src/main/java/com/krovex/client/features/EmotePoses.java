@@ -1,0 +1,477 @@
+package com.krovex.client.features;
+
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * The emote animations: where every body part is at time t. Only maths (no game classes), so each one can be drawn and
+ * checked outside the game. {@link Emotes#pose} puts the result on the player model.
+ *
+ * <p>Model space, in pixels: -x = the player's right, -z = forward, y DOWN (neck 0, hips 12, ground 24). The body is built
+ * like a small rig: the torso turns about the hips and takes the neck and the shoulders with it, feet stay where they are
+ * put and the legs reach for them (a crouch makes them a little shorter, there are no knees), and arms point at a spot:
+ * on the head, on the torso, or anywhere.
+ */
+public final class EmotePoses {
+    private EmotePoses() {}
+
+    /** Length of each emote in seconds, same order as Outfits.EMOTE_KEYS. Never over 6 (the cape server forgets them then). */
+    static final float[] SECONDS = {3.0f, 3.0f, 2.8f, 2.8f, 3.3f, 3.4f, 2.6f, 2.6f, 3.4f, 3.4f, 3.8f, 3.8f, 3.6f, 4.0f, 5.6f};
+
+    public static final int BODY = 0, HEAD = 1, RIGHT_ARM = 2, LEFT_ARM = 3, RIGHT_LEG = 4, LEFT_LEG = 5;
+
+    private static final float PI = (float) Math.PI, GROUND = 24, HAND = 9;
+
+    /** The result: origin, rotation and length of the six parts (indexes above). One per call site, reused every frame. */
+    public static final class Rig {
+        public final Vector3f[] at = new Vector3f[6];
+        public final Quaternionf[] turn = new Quaternionf[6];
+        public final float[] length = new float[6];
+
+        // what an emote sets
+        private float hipX, drop, hipZ, lift, spin;
+        private float bodyPitch, bodyYaw, bodyRoll, headPitch, headYaw, headRoll, shrug;
+        private final float[] foot = new float[6];                  // right x, z, up; left x, z, up
+        private final Vector3f hips = new Vector3f();
+
+        Rig() { for (int i = 0; i < 6; i++) { at[i] = new Vector3f(); turn[i] = new Quaternionf(); } }
+
+        private void clear() {
+            hipX = drop = hipZ = lift = spin = bodyPitch = bodyYaw = bodyRoll = headPitch = headYaw = headRoll = shrug = 0;
+            feet(2.1f, 0, 2.1f, 0);
+            java.util.Arrays.fill(length, 1);
+        }
+
+        /** Feet on the ground: distance from the middle line and z of the right and the left one. */
+        private void feet(float rx, float rz, float lx, float lz) {
+            foot[0] = -rx; foot[1] = rz; foot[2] = 0;
+            foot[3] = lx; foot[4] = lz; foot[5] = 0;
+        }
+
+        /** Torso, neck and shoulders from the values set so far; the arms come after it. */
+        private void torso() {
+            hips.set(hipX, 12 + drop - lift, hipZ);
+            Quaternionf q = turn[BODY].rotationZYX(bodyRoll, bodyYaw, bodyPitch);
+            q.transform(at[BODY].set(0, -12, 0)).add(hips);
+            at[HEAD].set(at[BODY]);
+            turn[HEAD].rotationZYX(headRoll, headYaw, headPitch);
+            q.transform(at[RIGHT_ARM].set(-5, -10 - shrug, 0)).add(hips);
+            q.transform(at[LEFT_ARM].set(5, -10 - shrug, 0)).add(hips);
+        }
+
+        /** An arm in a direction seen from the torso. */
+        private void arm(int part, float x, float y, float z) {
+            Vector3f d = turn[BODY].transform(new Vector3f(x, y, z)).normalize();
+            turn[part].rotationTo(0, 1, 0, d.x, d.y, d.z);
+        }
+
+        /** A hand on a spot (model space): the arm points there and reaches it, a touch longer or shorter if needed. */
+        private void hand(int part, Vector3f spot) {
+            Vector3f d = new Vector3f(spot).sub(at[part]);
+            length[part] = Math.clamp(d.length() / HAND, .84f, 1.12f);
+            d.normalize();
+            turn[part].rotationTo(0, 1, 0, d.x, d.y, d.z);
+        }
+
+        /** Moves a part from the arm pose it has now toward the one {@code other} gives it. */
+        private void toward(int part, float k, Runnable other) {
+            if (k <= 0) return;
+            Quaternionf q = new Quaternionf(turn[part]);
+            float l = length[part];
+            length[part] = 1;
+            other.run();
+            turn[part].set(q.slerp(turn[part], Math.min(1, k)));
+            length[part] = mix(l, length[part], Math.min(1, k));
+        }
+
+        private Vector3f onHead(float x, float y, float z) { return turn[HEAD].transform(new Vector3f(x, y, z)).add(at[HEAD]); }
+        private Vector3f onBody(float x, float y, float z) { return turn[BODY].transform(new Vector3f(x, y, z)).add(at[BODY]); }
+        private Vector3f spot(float x, float y, float z) { return new Vector3f(x, y, z); }
+
+        /** Legs from the hips to the feet, then the whole figure turned about its middle line. */
+        private void finish() {
+            for (int i = 0; i < 2; i++) {
+                int part = RIGHT_LEG + i;
+                at[part].set(hips).add(i == 0 ? -1.9f : 1.9f, 0, 0);
+                Vector3f d = new Vector3f(foot[i * 3], GROUND - lift - foot[i * 3 + 2], foot[i * 3 + 1]).sub(at[part]);
+                length[part] = Math.clamp(d.length() / 12, .66f, 1.1f);
+                d.normalize();
+                turn[part].rotationTo(0, 1, 0, d.x, d.y, d.z);
+            }
+            if (spin != 0) for (int i = 0; i < 6; i++) { at[i].rotateY(spin); turn[i].rotateLocalY(spin); }
+        }
+    }
+
+    // ------------------------------------------------------------------ timing
+
+    private static float mix(float a, float b, float k) { return a + (b - a) * k; }
+    private static float sin(float a) { return (float) Math.sin(a); }
+    private static float cos(float a) { return (float) Math.cos(a); }
+
+    /** 0 to 1 between {@code from} and {@code to}, soft at both ends. */
+    private static float ease(float t, float from, float to) {
+        float k = Math.clamp((t - from) / (to - from), 0, 1);
+        return k * k * k * (k * (k * 6 - 15) + 10);
+    }
+
+    /** 0, up to 1 between a and b, back to 0 between c and d. */
+    private static float hold(float t, float a, float b, float c, float d) { return ease(t, a, b) * (1 - ease(t, c, d)); }
+
+    /** A quick move that shoots a little past its end and settles: 0 before {@code from}, then to 1. */
+    private static float snap(float t, float from, float speed) {
+        float u = (t - from) * speed;
+        return u <= 0 ? 0 : 1 - (float) Math.exp(-4.2f * u) * (cos(5.2f * u) + .8f * sin(5.2f * u));
+    }
+
+    /** One jump between a and b: 0 to 1 to 0, like a thrown ball. */
+    private static float arc(float t, float a, float b) {
+        float k = (t - a) / (b - a);
+        return k <= 0 || k >= 1 ? 0 : 4 * k * (1 - k);
+    }
+
+    /** A short dip around {@code at} (the bend before a jump, the give of a landing). */
+    private static float dip(float t, float at, float width) {
+        float k = Math.abs(t - at) / width;
+        return k >= 1 ? 0 : .5f + .5f * cos(k * PI);
+    }
+
+    /** How much of the emote shows at {@code t}: in from the normal pose and back to it. */
+    public static float weight(int index, float t) {
+        float len = SECONDS[index];
+        return t <= 0 || t >= len ? 0 : ease(t, 0, .24f) * (1 - ease(t, len - .34f, len));
+    }
+
+    // ------------------------------------------------------------------ the emotes
+
+    /** Poses {@code r} for emote {@code index} at {@code t} seconds. {@code lookPitch / lookYaw}: where the player looks (radians). */
+    public static void pose(Rig r, int index, float t, float lookPitch, float lookYaw) {
+        r.clear();
+        float len = SECONDS[index];
+        float breath = sin(t * 2.6f);
+        r.bodyPitch = .012f * breath;
+        switch (index) {
+            case 0 -> wave(r, t, len);
+            case 1 -> clap(r, t, len);
+            case 2 -> dab(r, t);
+            case 3 -> salute(r, t);
+            case 4 -> cheer(r, t);
+            case 5 -> facepalm(r, t, len);
+            case 6 -> point(r, t, lookPitch, lookYaw);
+            case 7 -> shrug(r, t);
+            case 8 -> tpose(r, t);
+            case 9 -> bow(r, t);
+            case 10 -> think(r, t);
+            case 11 -> flex(r, t);
+            case 12 -> laugh(r, t);
+            case 13 -> jacks(r, t);
+            default -> twerk(r, t);
+        }
+        r.finish();
+    }
+
+    /** Weight on the left leg, a big friendly wave from the shoulder, the other hand on the hip. */
+    private static void wave(Rig r, float t, float len) {
+        float up = snap(t, .08f, 2.6f), s = sin((t - .25f) * 12.5f) * ease(t, .2f, .5f) * (1 - ease(t, len - .7f, len - .3f));
+        r.hipX = .9f * up;
+        r.drop = .15f + .15f * Math.abs(s);
+        r.bodyRoll = -.05f * up - .035f * s;
+        r.headRoll = -.13f * up + .05f * s;
+        r.headPitch = -.08f * up;
+        r.headYaw = .12f * up;
+        r.feet(2.6f, -.6f, 2.2f, .2f);
+        r.torso();
+        r.arm(RIGHT_ARM, -.1f, 1, 0);
+        r.toward(RIGHT_ARM, up, () -> r.arm(RIGHT_ARM, -.66f - .36f * s, -1, -.22f));
+        r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f));
+    }
+
+    /** Hands meet in front of the chest, quick and hard, the body keeps the beat. */
+    private static void clap(Rig r, float t, float len) {
+        float beat = t * 3.4f, open = (float) Math.pow(Math.abs(sin(beat * PI)), .75f);
+        float sway = sin(beat * PI / 2);
+        r.drop = .35f + .5f * (1 - open);
+        r.hipX = .55f * sway;
+        r.bodyRoll = .035f * sway;
+        r.bodyYaw = .06f * sway;
+        r.bodyPitch += .07f;
+        r.headPitch = .02f + .11f * (1 - open);
+        r.headRoll = .07f * sway;
+        r.feet(2.8f, -.2f, 2.8f, .2f);
+        r.torso();
+        float rise = .7f * sin(t * 2.1f);
+        r.hand(RIGHT_ARM, r.onBody(-.8f - 5.2f * open, 4 - rise, -8.4f + 1.2f * open));
+        r.hand(LEFT_ARM, r.onBody(.8f + 5.2f * open, 4.2f - rise, -8.4f + 1.2f * open));
+    }
+
+    /** Wind up, dab to one side, hold it, swing through and dab to the other. */
+    private static void dab(Rig r, float t) {
+        float one = snap(t, .32f, 3.4f) * (1 - ease(t, 1.2f, 1.42f)), two = snap(t, 1.42f, 3.4f);
+        float wind = dip(t, .28f, .22f) + dip(t, 1.36f, .2f);
+        float side = one - two, on = Math.min(1.1f, one + two);            // + = to the left, - = to the right
+        r.drop = 1.2f * wind + .7f * on;
+        r.hipX = -1.1f * side;
+        r.bodyRoll = -.17f * side;
+        r.bodyYaw = -.16f * side;
+        r.bodyPitch += .13f * on;
+        r.headPitch = .62f * on;
+        r.headYaw = -.42f * side;
+        r.headRoll = .12f * side;
+        r.feet(3.6f, 0, 3.6f, 0);
+        r.torso();
+        r.arm(RIGHT_ARM, -.25f, 1, -.25f);
+        r.arm(LEFT_ARM, .25f, 1, -.25f);
+        r.toward(RIGHT_ARM, one, () -> r.arm(RIGHT_ARM, .70f, -.50f, -.80f));   // across the face
+        r.toward(LEFT_ARM, one, () -> r.arm(LEFT_ARM, 1, -.72f, .06f));          // straight up and out
+        r.toward(LEFT_ARM, two, () -> r.arm(LEFT_ARM, -.70f, -.50f, -.80f));
+        r.toward(RIGHT_ARM, two, () -> r.arm(RIGHT_ARM, -1, -.72f, .06f));
+    }
+
+    /** Heels together with a stamp, hand sharp to the brow, held still, then cut away. */
+    private static void salute(Rig r, float t) {
+        float stamp = arc(t, .1f, .42f), up = snap(t, .42f, 3.6f), cut = ease(t, 2.05f, 2.2f);
+        r.drop = .5f * dip(t, .45f, .12f);
+        r.bodyPitch = -.05f * ease(t, .1f, .5f);
+        r.headPitch = -.06f * up;
+        r.feet(2 + 1.4f * (1 - ease(t, .1f, .42f)), 0, 2, 0);
+        r.foot[2] = 2.6f * stamp;
+        r.foot[1] = -1.2f * stamp;
+        r.torso();
+        r.arm(LEFT_ARM, .05f, 1, 0);
+        r.arm(RIGHT_ARM, -.05f, 1, 0);
+        r.toward(RIGHT_ARM, up, () -> r.hand(RIGHT_ARM, r.onHead(-5, -5.4f, -4.6f)));
+        r.toward(RIGHT_ARM, cut, () -> r.arm(RIGHT_ARM, -.35f, .35f, -1));
+        r.toward(RIGHT_ARM, ease(t, 2.22f, 2.5f), () -> r.arm(RIGHT_ARM, -.05f, 1, 0));
+    }
+
+    /** Three real jumps with both fists in the air, the last one the biggest. */
+    private static void cheer(Rig r, float t) {
+        float a = arc(t, .42f, .87f), b = arc(t, 1.12f, 1.57f), c = arc(t, 1.85f, 2.45f);
+        float air = a + b + c, jump = 3.4f * a + 3.4f * b + 5.6f * c;
+        float bend = dip(t, .34f, .16f) + dip(t, .99f, .18f) + 1.2f * dip(t, 1.71f, .2f) + dip(t, 2.56f, .2f);
+        float pump = sin(t * 17) * (1 - air);
+        r.lift = jump;
+        r.drop = 1.9f * bend;
+        r.bodyPitch = .17f * bend - .10f * air;
+        r.headPitch = -.32f + .25f * bend;
+        r.headRoll = .07f * sin(t * 4.4f);
+        r.feet(2.6f + .9f * air, 0, 2.6f + .9f * air, 0);
+        r.foot[2] = 1.5f * air;
+        r.foot[5] = 1.1f * air;
+        r.foot[1] = 1.8f * c;
+        r.foot[4] = 1.4f * c;
+        r.torso();
+        float down = .75f * bend, up = ease(t, .1f, .42f);
+        r.arm(RIGHT_ARM, -.3f, 1, 0);
+        r.arm(LEFT_ARM, .3f, 1, 0);
+        r.toward(RIGHT_ARM, up, () -> r.arm(RIGHT_ARM, -.5f - down, -1 + .9f * down, -.2f + .1f * pump));
+        r.toward(LEFT_ARM, up, () -> r.arm(LEFT_ARM, .5f + down, -1 + .9f * down, -.2f - .1f * pump));
+    }
+
+    /** Looks up in disbelief, the hand lands on the face, everything sinks, the head shakes. */
+    private static void facepalm(Rig r, float t, float len) {
+        float sigh = hold(t, .05f, .4f, .42f, .62f), hit = snap(t, .5f, 3.6f), sink = ease(t, .62f, 1.2f);
+        float shake = sin((t - 1) * 5.2f) * hold(t, 1, 1.35f, len - .8f, len - .4f);
+        r.drop = .9f * sink;
+        r.bodyPitch = -.10f * sigh + .19f * sink;
+        r.headPitch = -.42f * sigh + .34f * hit + .16f * sink;
+        r.headYaw = .17f * shake;
+        r.hipX = -.5f * sink;
+        r.feet(2.5f, -.5f, 2.5f, .5f);
+        r.torso();
+        r.arm(RIGHT_ARM, -.35f, 1, -.35f * sigh);
+        r.toward(RIGHT_ARM, hit, () -> r.hand(RIGHT_ARM, r.onHead(-.2f, -3.9f, -6.3f)));
+        r.arm(LEFT_ARM, .2f, 1, 0);
+        r.toward(LEFT_ARM, ease(t, .3f, .8f), () -> r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f)));
+    }
+
+    /** Pulls the arm back, steps in and points exactly where you look. */
+    private static void point(Rig r, float t, float lookPitch, float lookYaw) {
+        float back = hold(t, .05f, .32f, .34f, .5f), go = snap(t, .4f, 3.2f);
+        float yaw = Math.clamp(lookYaw, -.9f, .9f), pitch = Math.clamp(lookPitch, -1.2f, 1.1f);
+        r.hipZ = .7f * back - 1.9f * go;
+        r.drop = .5f * back + 1.1f * go;
+        r.bodyYaw = -.38f * back + .24f * go;
+        r.bodyPitch = -.06f * back + .12f * go;
+        r.headYaw = yaw;
+        r.headPitch = pitch;
+        r.feet(2.5f, 1.5f * go, 2.5f, -3.8f * go);
+        r.foot[5] = 1.6f * arc(t, .36f, .58f);
+        r.torso();
+        r.arm(RIGHT_ARM, -.2f, 1, 0);
+        r.toward(RIGHT_ARM, back, () -> r.arm(RIGHT_ARM, -.75f, .15f, .65f));
+        r.toward(RIGHT_ARM, go, () -> {
+            Vector3f d = new Quaternionf().rotationZYX(0, yaw, pitch).transform(new Vector3f(0, 0, -20)).add(r.at[HEAD]).add(0, -2, 0);
+            r.hand(RIGHT_ARM, d);
+            r.length[RIGHT_ARM] = 1;
+        });
+        r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f));
+    }
+
+    /** Shoulders up, arms out, head on one side, and once more to the other side. */
+    private static void shrug(Rig r, float t) {
+        float a = snap(t, .12f, 3) * (1 - ease(t, 1.05f, 1.3f)), b = snap(t, 1.3f, 3) * (1 - ease(t, 2.15f, 2.4f));
+        float up = a + .85f * b, side = a - b;
+        r.shrug = 1.5f * up;
+        r.drop = .5f * up;
+        r.hipX = .6f * side;
+        r.bodyRoll = .04f * side;
+        r.bodyPitch -= .04f * up;
+        r.headRoll = .24f * side;
+        r.headPitch = -.05f * up;
+        r.headYaw = .12f * side;
+        r.feet(2.7f, 0, 2.7f, 0);
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, up, () -> r.arm(RIGHT_ARM, -.85f, .42f, -.5f));
+        r.toward(LEFT_ARM, up, () -> r.arm(LEFT_ARM, .85f, .42f, -.5f));
+    }
+
+    /** Arms out, then it leaves the ground and slowly turns all the way round. */
+    private static void tpose(Rig r, float t) {
+        float out = snap(t, .06f, 4), up = hold(t, .45f, 1, 2.45f, 2.9f);
+        r.lift = (3.6f + .5f * sin(t * 3.4f)) * up;
+        r.drop = .6f * dip(t, 2.94f, .14f);
+        r.spin = 2 * PI * ease(t, .75f, 2.6f);
+        r.bodyPitch = 0;
+        r.feet(1.95f, 0, 1.95f, 0);
+        r.torso();
+        r.arm(RIGHT_ARM, -.15f, 1, 0);
+        r.arm(LEFT_ARM, .15f, 1, 0);
+        r.toward(RIGHT_ARM, out, () -> r.arm(RIGHT_ARM, -1, .001f, 0));
+        r.toward(LEFT_ARM, out, () -> r.arm(LEFT_ARM, 1, .001f, 0));
+    }
+
+    /** Steps back, sweeps one arm out and the other across the belly, bends low, comes up again. */
+    private static void bow(Rig r, float t) {
+        float open = hold(t, .1f, .55f, .7f, 1.1f), down = hold(t, .6f, 1.2f, 2.1f, 2.75f), step = ease(t, .15f, .55f) * (1 - ease(t, 2.5f, 2.95f));
+        r.bodyPitch = -.09f * open + .95f * down;
+        r.hipZ = 2.6f * down;
+        r.drop = 1.1f * down;
+        r.headPitch = -.12f * open + 1.05f * down;
+        r.headYaw = .1f * open;
+        r.feet(2.4f, 3.6f * step, 2.3f, -1 * step);
+        r.foot[2] = 1.3f * (arc(t, .15f, .55f) + arc(t, 2.5f, 2.95f));
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, open, () -> r.arm(RIGHT_ARM, -1, -.1f, -.35f));
+        r.toward(RIGHT_ARM, down, () -> r.hand(RIGHT_ARM, r.onBody(1.4f, 8, -4.6f)));
+        r.toward(LEFT_ARM, Math.max(.5f * open, down), () -> r.arm(LEFT_ARM, .95f, .3f, .42f));
+    }
+
+    /** Hand on the chin, eyes wandering, a foot tapping, until the idea comes. */
+    private static void think(Rig r, float t) {
+        float idea = snap(t, 2.72f, 3.4f), pose = ease(t, .05f, .45f) * (1 - Math.min(1, idea));
+        float look = sin((t - .4f) * 2.5f) * pose, tap = Math.max(0, sin((t - .5f) * 13)) * hold(t, .5f, .7f, 2.3f, 2.5f);
+        float pop = arc(t, 2.74f, 3.04f);
+        r.hipX = .9f * pose;
+        r.lift = 1.7f * pop;
+        r.drop = .9f * dip(t, 2.64f, .14f) + .5f * dip(t, 3.08f, .12f) + .3f * pose;
+        r.bodyPitch += .05f * pose - .05f * idea;
+        r.bodyYaw = .1f * look;
+        r.headYaw = -.38f * look;
+        r.headPitch = -.15f * pose - .05f * Math.abs(look) - .2f * idea;
+        r.headRoll = -.13f * pose;
+        r.feet(2.9f, -1.2f, 2.2f, .5f);
+        r.foot[2] = .9f * tap;
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, pose, () -> r.hand(RIGHT_ARM, r.onHead(-1, .2f, -5.8f)));
+        r.toward(LEFT_ARM, pose, () -> r.hand(LEFT_ARM, r.onBody(-2.6f, 7.4f, -4.4f)));
+        r.toward(RIGHT_ARM, idea, () -> r.arm(RIGHT_ARM, -.22f, -1, -.35f));       // "I've got it"
+        r.toward(LEFT_ARM, idea * .6f, () -> r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f)));
+    }
+
+    /** Three strongman poses: both arms up, chest out over the fists, then a side pose with a look at the arm. */
+    private static void flex(Rig r, float t) {
+        float a = snap(t, .12f, 3) * (1 - ease(t, 1.1f, 1.35f)), b = snap(t, 1.35f, 3) * (1 - ease(t, 2.25f, 2.5f)), c = snap(t, 2.5f, 3);
+        float pump = .5f + .5f * sin(t * 13);
+        r.drop = .5f * a + 1.7f * b + 1 * c - .25f * pump;
+        r.bodyPitch += -.10f * a + .26f * b - .03f * c;
+        r.bodyYaw = .42f * c;
+        r.bodyRoll = -.07f * c;
+        r.hipX = -.7f * c;
+        r.headPitch = -.06f * a + .02f * b;
+        r.headYaw = .5f * a * sin((t - .3f) * 4) + .75f * c;
+        r.shrug = .7f * a * pump + .9f * b * pump;
+        r.feet(3.5f + .4f * b, 0, 3.5f + .4f * b, -.8f * c);
+        r.torso();
+        r.arm(RIGHT_ARM, -.25f, 1, 0);
+        r.arm(LEFT_ARM, .25f, 1, 0);
+        r.toward(RIGHT_ARM, a, () -> r.arm(RIGHT_ARM, -1, -.75f - .16f * pump, -.05f));
+        r.toward(LEFT_ARM, a, () -> r.arm(LEFT_ARM, 1, -.75f - .16f * pump, -.05f));
+        r.toward(RIGHT_ARM, b, () -> r.hand(RIGHT_ARM, r.onBody(-2, 8 - .5f * pump, -6.4f)));
+        r.toward(LEFT_ARM, b, () -> r.hand(LEFT_ARM, r.onBody(2, 8 - .5f * pump, -6.4f)));
+        r.toward(RIGHT_ARM, c, () -> r.arm(RIGHT_ARM, -1, -.62f - .18f * pump, -.1f));
+        r.toward(LEFT_ARM, c, () -> r.hand(LEFT_ARM, r.onBody(1.4f, 6.6f, -5.2f)));
+    }
+
+    /** Head thrown back, holding the belly, then bent over slapping the knee. */
+    private static void laugh(Rig r, float t) {
+        float over = hold(t, 1.35f, 1.75f, 2.75f, 3.15f), back = ease(t, .05f, .4f) * (1 - over);
+        float ha = Math.abs(sin(t * 10.5f)), slap = (float) Math.pow(Math.abs(sin((t - 1.7f) * 7)), .8f);
+        r.drop = .3f + .5f * ha + 1.5f * over;
+        r.hipZ = 1.7f * over;
+        r.bodyPitch = (-.13f + .05f * ha) * back + (.60f + .07f * ha) * over;
+        r.bodyRoll = .04f * sin(t * 3.1f);
+        r.headPitch = (-.50f + .13f * ha) * back + (.30f + .16f * ha) * over;
+        r.headRoll = .10f * sin(t * 3.1f);
+        r.shrug = .6f * ha;
+        r.feet(2.9f, -1 * over, 2.9f, .6f * over);
+        r.torso();
+        r.hand(RIGHT_ARM, r.onBody(-1.8f, 7.6f, -4.9f));
+        r.hand(LEFT_ARM, r.onBody(1.8f, 8.4f, -4.9f));
+        r.toward(RIGHT_ARM, over, () -> r.hand(RIGHT_ARM, r.spot(-3.4f, 15.5f - 4.6f * slap, -4.6f - 1.4f * slap)));
+    }
+
+    /** The real exercise: jumps, feet out and in, hands together over the head. */
+    private static void jacks(Rig r, float t) {
+        float f = 1.45f, raw = (t - .18f) * f, end = (float) Math.floor((4.0f - .36f - .18f) * f);
+        float u = Math.clamp(raw, 0, end);
+        float phase = u - (float) Math.floor(u), open = ease(phase, .08f, .42f) * (1 - ease(phase, .58f, .92f));
+        float hop = arc(phase, .06f, .44f) + arc(phase, .56f, .94f), land = dip(phase, .5f, .1f) + dip(phase, 0, .1f) + dip(phase, 1, .1f);
+        if (raw <= 0 || raw >= end) { hop = open = 0; land = dip(raw, raw <= 0 ? 0 : end, .1f); }
+        r.lift = 2.5f * hop;
+        r.drop = .85f * land;
+        r.headPitch = -.07f + .07f * land;
+        r.feet(2 + 3.9f * open, 0, 2 + 3.9f * open, 0);
+        r.torso();
+        float a = mix(.10f, 2.92f, open);                                  // angle of the arms from straight down
+        r.arm(RIGHT_ARM, -sin(a), cos(a), -.10f);
+        r.arm(LEFT_ARM, sin(a), cos(a), -.10f);
+    }
+
+    /** Twerk: low, hands on the knees, shoulders still while the hips bounce; side to side, then round, and a finish. */
+    private static void twerk(Rig r, float t) {
+        float low = ease(t, .1f, .55f) * (1 - ease(t, 4.75f, 5.1f));
+        float slow = hold(t, .45f, .65f, 1.75f, 1.95f), sides = hold(t, 1.75f, 1.95f, 3.15f, 3.35f), fast = hold(t, 3.15f, 3.35f, 4.65f, 4.85f);
+        float b1 = sin(t * 2 * PI * 2.4f), b2 = sin(t * 2 * PI * 4), lr = sin(t * 2 * PI * 1.2f);
+        float bounce = slow * b1 + sides * .55f * b2 + fast * .85f * b2;
+        float sway = sides * lr + fast * .25f * lr;
+        float done = snap(t, 5, 3.2f);
+        // the shoulders stay where they are: the hips hang from them, so only they move
+        r.bodyPitch = (.80f + .17f * bounce) * low;
+        r.bodyRoll = -.16f * sway * low;
+        r.bodyYaw = .15f * sway * low;
+        float calm = .80f * low;
+        r.hipZ = 3.6f * low + 12 * (sin(r.bodyPitch) - sin(calm));
+        r.drop = 2.9f * low - 12 * (cos(calm) - cos(r.bodyPitch));
+        r.hipX = 1.9f * sway * low;
+        // looks ahead, over one shoulder in the middle part, up at the end
+        float glance = hold(t, 2, 2.3f, 2.95f, 3.2f);
+        r.headPitch = .12f * low - .05f * bounce * low - .12f * done;
+        r.headYaw = .85f * glance;
+        r.headRoll = .05f * sway;
+        r.feet(2.2f + 2.1f * low, -.8f * low, 2.2f + 2.1f * low, -.8f * low);
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, low, () -> r.hand(RIGHT_ARM, r.spot(-4.4f, 16.6f, .4f)));
+        r.toward(LEFT_ARM, low, () -> r.hand(LEFT_ARM, r.spot(4.4f, 16.6f, .4f)));
+        // the last part: one hand in the air
+        float wave = hold(t, 3.4f, 3.7f, 4.5f, 4.75f);
+        r.toward(RIGHT_ARM, wave, () -> r.arm(RIGHT_ARM, -.55f - .25f * lr, -.75f, -1));
+    }
+}

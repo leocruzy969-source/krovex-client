@@ -54,7 +54,7 @@ public final class KxWaypointsScreen extends Screen {
         y += 34;
         boolean inWorld = mc.player != null && mc.world != null;
         String where = inWorld
-                ? "You are at " + mc.player.getBlockX() + " " + mc.player.getBlockY() + " " + mc.player.getBlockZ() + "  ·  " + dimName(Waypoints.currentDim())
+                ? "You are at " + com.krovex.client.features.StreamerMode.coords(mc.player.getBlockX() + " " + mc.player.getBlockY() + " " + mc.player.getBlockZ()) + "  ·  " + dimName(Waypoints.currentDim())
                 : "Join a world to use waypoints.";
         Kx.text(where, x, y + 5, 12, 500, 0xB3FFFFFF);      // clear of the name box below
         y += 30;
@@ -120,7 +120,7 @@ public final class KxWaypointsScreen extends Screen {
         else if (names.containsKey(i)) Waypoints.rename(i, names.remove(i));
 
         float ix = fx + fw + 16;
-        Kx.text(p.x() + " " + p.y() + " " + p.z(), ix, y + 14, 13, 700, 0xFFFFFFFF);
+        Kx.text(com.krovex.client.features.StreamerMode.coords(p.x() + " " + p.y() + " " + p.z()), ix, y + 14, 13, 700, 0xFFFFFFFF);
         String sub = dimName(p.dim());
         if (mc.player != null && p.dim().equals(Waypoints.currentDim())) {
             double d = Math.sqrt(mc.player.squaredDistanceTo(p.x() + .5, p.y(), p.z() + .5));

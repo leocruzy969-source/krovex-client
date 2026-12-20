@@ -20,7 +20,7 @@ abstract class KrovexOwnNametagMixin {
         if (cir.getReturnValueZ()) return;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (entity != mc.player || mc.player == null || !Features.on("own-nametag")) return;
-        if (mc.options.getPerspective().isFirstPerson() || !MinecraftClient.isHudEnabled() || mc.player.isInvisible()) return;
+        if ((mc.options.getPerspective().isFirstPerson() && !com.krovex.client.features.Stage.showsPlayer()) || !MinecraftClient.isHudEnabled() || mc.player.isInvisible()) return;
         cir.setReturnValue(true);
     }
 }

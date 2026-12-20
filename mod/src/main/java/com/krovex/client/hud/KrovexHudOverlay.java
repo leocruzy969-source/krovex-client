@@ -70,6 +70,7 @@ public final class KrovexHudOverlay {
         com.krovex.client.visuals.Puddles.grade(client);    // the Storm shader's colour grade (hand included), before any HUD
         com.krovex.client.visuals.ColorGrade.apply(client); // colour grading over the world, before any HUD is drawn
         com.krovex.client.visuals.MotionBlur.apply(client); // last, so the trail is made of the finished picture
+        com.krovex.client.visuals.GameView.capture(client); // the finished picture, for the live module previews
     }
 
     private void onHudRender(DrawContext context, net.minecraft.client.render.RenderTickCounter tickCounter) {
@@ -107,6 +108,7 @@ public final class KrovexHudOverlay {
 
 
         boolean dynamic = bounds == null && com.krovex.client.features.DynamicHud.active();   // never fade in the HUD editor
+        if (bounds == null) HudContrast.frame(client);       // dark text over bright backgrounds: read what is behind
         for (ModuleDefinition def : ModuleRegistry.all()) {
             ModuleState state = KrovexClientMod.moduleStateStore().stateFor(def.id());
             if (!state.enabled() || def.id().equals("cps-counter") || def.id().equals("keystrokes")) continue;
@@ -187,7 +189,10 @@ public final class KrovexHudOverlay {
         HudElementLayout layout = profile.layoutFor(def.id());
         if (!layout.visible()) return;
         boolean editor = bounds != null;
-        java.awt.Rectangle rectangle = switch (def.id()) {
+        HudContrast.begin(def.id(), !editor);
+        java.awt.Rectangle rectangle = null;
+        try {
+        rectangle = switch (def.id()) {
             case "player-ping" -> HudWidgets.playerPing(context, client, layout, editor);
             case "ping" -> HudWidgets.ping(context, client, layout, editor);
             case "equipped-item-indicator" -> HudWidgets.heldItem(context, client, layout, editor, setting("equipped-item-indicator", 1) != 0);
@@ -204,9 +209,10 @@ public final class KrovexHudOverlay {
             case "server-info" -> CombatWidgets.server(context, client, layout, editor);
             case "fps-counter" -> HudWidgets.chip(context, layout, "fps-counter", HudWidgets.BOLT, Integer.toString(client.getCurrentFps()), "FPS");
             case "coordinates" -> client.player == null ? null : HudWidgets.chip(context, layout, "coordinates", HudWidgets.PIN,
-                    Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ()), "XYZ");
+                    com.krovex.client.features.StreamerMode.coords(Math.round(client.player.getX()) + " \u00B7 " + Math.round(client.player.getY()) + " \u00B7 " + Math.round(client.player.getZ())), "XYZ");
             default -> null;
         };
+        } finally { HudContrast.end(def.id(), rectangle, !editor); }
         TabFade.seen(def.id(), rectangle);
         if (rectangle != null && bounds != null) bounds.put(def.id(), rectangle);
     }

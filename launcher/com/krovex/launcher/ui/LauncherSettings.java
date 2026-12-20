@@ -41,6 +41,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
     /** Font setter (Settings > Appearance > Font); the theme setter is {@link #setAccent}. */
     private final Consumer<String> setFont;
     private String current = "Appearance";
+    /** Saved switch for the card tilt ({@link com.krovex.launcher.ui.deck.Tilt}); on unless the player turns it off. */
+    static final String TILT = "appearance.tilt";
     private final Supplier<MicrosoftAccount> account;
     private final Runnable changed;
     private final Map<String, Runnable> sections = new LinkedHashMap<>();
@@ -213,7 +215,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
                 t += "\u2026";
             }
             Deck.centredText(g, t, f, ink, 37, 0, h);
-            if (isFocusOwner()) {
+            if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                 g.setColor(Deck.c(0xB3C4B5FD));
                 g.draw(Deck.round(.5f, y + .5f, w - 1, bh - 1, bh / 2f));
             }
@@ -224,8 +226,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
     // ------------------------------------------------------------------ sections
 
     private void appearance() {
-        Card theme = card("palette", "Theme", "The colour of buttons, glow and selected items. Pick one and watch this window change.");
-        JPanel themes = new JPanel(new GridLayout(1, 0, 12, 0));
+        Card theme = card("palette", "Theme", "The colour of buttons, glow, panels and the title bar. Pick one and watch this window change.");
+        JPanel themes = new JPanel(new GridLayout(0, 4, 12, 12));
         themes.setOpaque(false);
         List<String> names = new ArrayList<>(accents.isEmpty() ? Glass.THEMES.keySet() : accents.keySet());
         for (String name : names) themes.add(new ThemeCard(name, name.equals(Glass.theme())));
@@ -236,10 +238,13 @@ final class LauncherSettings extends JPanel implements DeckPage {
         for (String name : Glass.FONTS) fonts.add(new FontPill(name, name.equals(Glass.font())));
         font.body(fonts);
 
-        Card same = card("link", "Same as the client", "Krovex Client and the launcher share one look. Pick the same theme and font in the client menu.");
+        card("grid", "Card tilt", "Cards turn toward your mouse and light up under it. Off keeps every card flat.")
+                .control(toggle("Card tilt", TILT, true));
+
+        Card same = card("link", "Match the game", "The launcher and the game each have their own theme and font. Pick matching ones if you like.");
         JPanel grid = new JPanel(new GridLayout(1, 0, 24, 0));
         grid.setOpaque(false);
-        grid.add(labelled("Client theme now", new DeckChip("Krovex Purple default").live()));
+        grid.add(labelled("Launcher theme now", new DeckChip(Glass.theme()).live()));
         grid.add(labelled("Cross-device sync", new DeckChip("This device only")));
         grid.add(labelled("Font now", new DeckChip(Glass.font())));
         same.body(grid);
@@ -255,11 +260,14 @@ final class LauncherSettings extends JPanel implements DeckPage {
 
     private void behavior() {
         Card play = card("play", "While you play", "What the launcher does when Minecraft starts and stops.");
-        play.rows(toggleRow("Minimize when Minecraft starts", "Keep the launcher out of the way while playing.", "behavior.minimize", true),
+        play.rows(toggleRow("Minimize when Minecraft starts", "Keep the launcher out of the way while playing.", "behavior.minimize", false),
                 toggleRow("Refocus when Minecraft closes", "Restore the launcher after a session ends.", "behavior.refocus", false));
         Card library = card("list", "Library", "How instances are listed.");
         library.rows(toggleRow("Compact library", "Use a single-column instance list.", "home.compact", false),
                 toggleRow("Show play time", "Display total play time in the instance header.", "instance.playtime", true));
+        Card window = card("window", "Window", "How the launcher window looks.");
+        window.rows(toggleRow("Themed title bar", "The top bar follows the launcher theme. Off: the plain Windows title bar. Applies after a restart.",
+                "window.themedTitleBar", true));
     }
 
     private void language() {
@@ -269,8 +277,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
 
     private void social() {
         card("friends", "Social services",
-                "Friends, shared-instance invites, hosting invites, and blocked users need a Krovex account service.")
-                .control(new DeckChip("Needs sign-in"));
+                "Friends works with the switch under Privacy. Shared-instance invites and blocking are not available yet.")
+                .control(new DeckChip("Friends only"));
     }
 
     private void privacy() {
@@ -481,6 +489,9 @@ final class LauncherSettings extends JPanel implements DeckPage {
                 reverting[0] = true;
                 holder[0].setSelected(!on);
                 reverting[0] = false;
+            } else if (key.equals(TILT)) {                       // takes effect at once, on this page too
+                com.krovex.launcher.ui.deck.Tilt.setEnabled(on);
+                repaint();
             }
         });
         holder[0].getAccessibleContext().setAccessibleName(title);
@@ -620,7 +631,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
      * A settings row: title + wrapped description on the left, the control on the right (under the text when the card is
      * too narrow for both). {@code line} draws the hairline above it.
      */
-    private static final class Row extends JPanel {
+    private static final class Row extends com.krovex.launcher.ui.deck.TiltPanel {
         private static final int GAP = 16, TEXT_MIN = 180, PAD = 12;
         private final DeckText title, sub;
         private DeckText status;
@@ -629,6 +640,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
 
         Row(String titleText, String description, JComponent control) {
             super(null);
+            steady();
             setOpaque(false);
             title = titleText.isBlank() ? null : DeckText.wrap(titleText, Deck.sans(500, 13.5f), Color.WHITE, 2);
             sub = description.isBlank() ? null : DeckText.wrap(description, Deck.sans(400, 12.5f), Deck.text2(), 0).lineGap(1.45f);
@@ -789,6 +801,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
                 case "Black" -> new int[] {0xFF3A3A44, 0xFF0A0A0F};
                 case "Nightfall" -> new int[] {0xFFA78BFA, 0xFF0D0E19};
                 default -> {
+                    Glass.Look look = Glass.LOOKS.get(name);
+                    if (look != null) yield new int[] {look.light(), look.dark()};
                     Color c = accents.getOrDefault(name, Glass.raw(Glass.THEME_DOTS.getOrDefault(name, Glass.ACCENT)));
                     yield new int[] {c.brighter().getRGB(), c.getRGB()};
                 }
@@ -827,7 +841,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
             }
             Deck.centredText(g, shown, f, Color.WHITE, x + 12, y + 48, h - 54);
             if (active) DeckIcons.paint(g, "check", x + w - 12 - 14, y + 48 + (h - 54 - 14) / 2f, 14, Deck.c(Deck.L1), 1.8f);
-            if (isFocusOwner()) {
+            if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                 g.setColor(Deck.c(0xB3C4B5FD));
                 g.draw(Deck.round(x + 1.5f, y + 1.5f, w - 3, h - 3, r - 1.5f));
             }
@@ -867,7 +881,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
             FontMetrics m = g.getFontMetrics();
             g.setColor(active ? Color.WHITE : Deck.text2());
             g.drawString(getText(), (getWidth() - m.stringWidth(getText())) / 2f, y + (h - m.getHeight()) / 2f + m.getAscent());
-            if (isFocusOwner()) {
+            if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                 g.setColor(Deck.c(0xB3C4B5FD));
                 g.draw(Deck.round(.5f, y + .5f, getWidth() - 1, h - 1, h / 2f));
             }

@@ -53,13 +53,14 @@ public final class HudProfile {
 
     @SuppressWarnings("unchecked")
     public static HudProfile fromMap(Map<String, Object> m) {
-        String name = (String) m.getOrDefault("name", "Default");
+        String name = m.get("name") instanceof String s ? s : "Default";   // never trust a share code's types
         HudProfile profile = new HudProfile(name);
         if (m.get("appearanceThemeId") instanceof String id) profile.appearanceThemeId = id;
         Object elementsObj = m.get("elements");
         if (elementsObj instanceof Map<?, ?> elementsMap) {
             for (var e : ((Map<String, Object>) elementsMap).entrySet()) {
-                profile.putLayout(HudElementLayout.fromMap(e.getKey(), (Map<String, Object>) e.getValue()));
+                // one bad element goes back to its default place; the rest of the layout stays
+                if (e.getValue() instanceof Map<?, ?> layout) profile.putLayout(HudElementLayout.fromMap(e.getKey(), (Map<String, Object>) layout));
             }
         }
         return profile;

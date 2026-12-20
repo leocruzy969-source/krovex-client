@@ -2,7 +2,6 @@ package com.krovex.client.music;
 
 import com.krovex.theme.json.Json;
 
-import java.awt.Desktop;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -171,22 +170,8 @@ public final class SpotifyAuthFlow {
         return new SpotifySession(accessToken, System.currentTimeMillis() + expiresInSeconds * 1000);
     }
 
-    private void openSystemBrowser(String url) throws SpotifyAuthException {
-        try {
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(URI.create(url));
-                return;
-            }
-        } catch (IOException ignored) { /* fall through */ }
-        try {
-            String os = System.getProperty("os.name", "").toLowerCase();
-            ProcessBuilder pb = os.contains("win") ? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url)
-                    : os.contains("mac") ? new ProcessBuilder("open", url)
-                    : new ProcessBuilder("xdg-open", url);
-            pb.start();
-        } catch (IOException e) {
-            throw new SpotifyAuthException("Could not open your browser automatically. Open this URL manually: " + url, e);
-        }
+    private void openSystemBrowser(String url) {
+        net.minecraft.util.Util.getOperatingSystem().open(url);      // the game's own way
     }
 
     private static String enc(String s) {

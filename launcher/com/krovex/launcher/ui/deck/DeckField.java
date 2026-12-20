@@ -15,6 +15,7 @@ public class DeckField extends JTextField {
     private final boolean searchIcon;
     private int height = 38;
     private int width = 210;
+    private final Tilt tilt = new Tilt(this).install();
 
     public DeckField(String placeholder, boolean searchIcon) {
         this.placeholder = placeholder;
@@ -49,6 +50,8 @@ public class DeckField extends JTextField {
     @Override public Dimension getPreferredSize() { return new Dimension(width, height); }
     @Override public Dimension getMinimumSize() { return new Dimension(Math.min(width, 120), height); }
 
+    @Override public void paint(Graphics graphics) { tilt.render(graphics, getHeight() / 2, super::paint); }
+
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Deck.aa(graphics);
         int w = getWidth(), h = getHeight();
@@ -60,7 +63,8 @@ public class DeckField extends JTextField {
         if (searchIcon) DeckIcons.paint(g, "search", 15, (h - 14) / 2f, 14, Deck.c(0xFFB3A6DD), 1.6f);
         if (getText().isEmpty()) {
             Insets in = getInsets();
-            Deck.centredText(g, placeholder, getFont(), Deck.c(0xFFB3A6DD), in.left, 0, h);
+            String hint = Deck.textW(this, getFont(), placeholder) > w - in.left - in.right + 4 ? placeholder.split(" ")[0] : placeholder;
+            Deck.centredText(g, hint, getFont(), Deck.c(0xFFB3A6DD), in.left, 0, h);
         }
         g.dispose();
         super.paintComponent(graphics);

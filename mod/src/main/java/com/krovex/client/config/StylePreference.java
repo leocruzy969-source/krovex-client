@@ -3,7 +3,6 @@ package com.krovex.client.config;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -22,21 +21,20 @@ public final class StylePreference {
     public void setRainbowSpeed(float v) { this.rainbowSpeed = Math.max(.25f, Math.min(3f, v)); }
 
     public void save(Path file) {
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, Json.write(Map.of("bubbly", bubbly, "rainbow", rainbow, "rainbowSpeed", (double) rainbowSpeed), true), StandardCharsets.UTF_8);
-        } catch (IOException ignored) { /* a lost preference is not worth crashing for */ }
+        ConfigFiles.save(file, Json.write(Map.of("bubbly", bubbly, "rainbow", rainbow, "rainbowSpeed", (double) rainbowSpeed), true));
     }
 
     public static StylePreference load(Path file) {
         StylePreference pref = new StylePreference();
         if (!Files.exists(file)) return pref;
         try {
-            Map<String, Object> m = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Map<String, Object> m = Json.parseObject(ConfigFiles.readText(file));
             pref.bubbly = m.get("bubbly") instanceof Boolean b && b;
             pref.rainbow = m.get("rainbow") instanceof Boolean r && r;
             if (m.get("rainbowSpeed") instanceof Number n) pref.setRainbowSpeed(n.floatValue());
-        } catch (IOException | RuntimeException ignored) { /* keep default */ }
+        } catch (IOException | RuntimeException e) {   // unreadable file: the defaults, never a crash at start-up
+            ConfigFiles.keepBroken(file, e);
+        }
         return pref;
     }
 }

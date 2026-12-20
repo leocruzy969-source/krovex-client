@@ -626,17 +626,11 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
     }
 
     /** A glass card (the design's 18px-radius .glass row) whose height follows its content (the file list opens inside it). */
-    private static final class CardPanel extends JPanel {
+    private static final class CardPanel extends com.krovex.launcher.ui.deck.DeckCard {
         CardPanel() {
+            super(null);
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-            setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 16));
-        }
-
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Glass.aa(graphics);
-            Deck.card(g, 0, 0, getWidth(), getHeight(), Deck.CARD_R, false);
-            g.dispose();
         }
 
         @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }

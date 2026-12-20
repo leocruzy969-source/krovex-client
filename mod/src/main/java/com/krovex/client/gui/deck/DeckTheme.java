@@ -1,5 +1,6 @@
 package com.krovex.client.gui.deck;
 
+import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxPrefs;
 
 /**
@@ -119,12 +120,12 @@ public final class DeckTheme {
     private static int version;
     /** What the tokens were last built for: look + menu theme + hue + accent palette. */
     private static String builtFor = "";
-    /** The menu theme the tokens follow (KxPrefs.PURPLE / MONO / CUSTOM / BLACK) and the hue rotation (Custom, RGB wave). */
-    private static String theme = KxPrefs.PURPLE;
+    /** The menu theme the tokens follow (base + accent, Kx.look()) and the hue rotation of this frame (RGB wave). */
+    private static Kx.Look look = Kx.themeLook(0), tintLook = look;
     private static float hue;
+    /** How the base treats surfaces this frame (Kx.GLASS / NIGHT / OLED / GREY / TINT). */
+    private static int kind = Kx.GLASS;
     private static boolean blueAccent;
-    /** Theme uses black glass surfaces (Black, Midnight, Obsidian Red); cached by refresh(). */
-    private static boolean blackSurfaces;
 
     static { setNormal(); ready = true; }
 
@@ -134,8 +135,8 @@ public final class DeckTheme {
     public static int version() { return version; }
 
     /**
-     * Applies the look chosen in Settings AND the menu theme (Theme page: Purple Glass / Monochrome / Custom / Black);
-     * cheap when nothing changed (call it at the start of every frame).
+     * Applies the look chosen in Settings AND the menu theme (Theme page: base + accent, e.g. Purple Glass, Nightfall,
+     * Monochrome, Arctic or a Custom mix); cheap when nothing changed (call it at the start of every frame).
      *
      * <p>THE ONE RECOLOUR PLACE: setNormal() / setStrong() fill the purple tokens, Black darkens the panel / card
      * tokens, then {@link #recolourAll()} sends every token (and the palette) through {@link #tint(int)} = the classic
@@ -143,55 +144,103 @@ public final class DeckTheme {
      * identity for Purple Glass), so both menus always match.
      */
     public static void refresh() {
-        boolean want = false, blue = false;
-        String th = KxPrefs.PURPLE;
+        boolean want = false, blue = false, rgb = false;
+        Kx.Look l = Kx.themeLook(0);
         float h = 0;
         try {
             KxPrefs p = KxPrefs.get();
             want = p.deckStrongGlass;
-            th = KxPrefs.validTheme(p.theme) ? p.theme : KxPrefs.PURPLE;
-            blue = "blue".equals(p.deckAccent);
-            h = com.krovex.client.gui.kx.Kx.hue();
+            l = Kx.look();
+            // the blue accent palette belongs to the plain Purple Glass look only (other themes colour the accents)
+            blue = "blue".equals(p.deckAccent) && KxPrefs.PURPLE.equals(p.theme);
+            h = Kx.hue();
+            rgb = com.krovex.client.gui.kx.KxTheme.rainbow();
         } catch (RuntimeException | LinkageError e) {
             // keep the defaults (offline tools, prefs not loaded)
         }
-        String key = want + "|" + th + "|" + h + "|" + blue;
+        String key = want + "|" + l.key() + "|" + h + "|" + blue + "|" + rgb;
         if (ready && key.equals(builtFor)) return;
-        theme = th;
-        hue = h;
-        blueAccent = blue;
-        if (want) setStrong(); else setNormal();
-        blackSurfaces = com.krovex.client.gui.kx.Kx.themeBlack(th);
-        if (blackSurfaces) setBlack(want);
-        if (th.equals(KxPrefs.NIGHTFALL)) setNightfall(want);
-        recolourAll();
-        strong = want;
-        ready = true;
+        build(l, h, l.kind() == Kx.NIGHT && rgb ? Kx.OLED : l.kind(), want, blue);
         builtFor = key;
         version++;
+    }
+
+    /** Fills every token for a look (refresh() for the active one, {@link #mini} for Theme page previews). */
+    private static void build(Kx.Look l, float h, int k, boolean want, boolean blue) {
+        look = l;
+        hue = h;
+        kind = k;
+        tintLook = new Kx.Look(l.base(), Math.round(h), l.sat(), l.bright());
+        blueAccent = blue;
+        if (want) setStrong(); else setNormal();
+        // black-surface bases have their own hand-tuned tokens; Graphite and the tinted bases recolour the normal look
+        if (k == Kx.OLED || k == Kx.NIGHT) setBlack(want);
+        if (k == Kx.NIGHT) setNightfall(want);
+        strong = want;
+        recolourAll();
+        ready = true;
         palette = null;
     }
 
     /**
-     * The menu theme's colour transform for one ARGB colour (alpha kept): Purple Glass = unchanged (unless the RGB wave
-     * runs), Monochrome = the classic menu's greyscale, Custom = the classic menu's hue rotation, Black = only the hue
-     * rotation of the RGB wave (its dark tokens are set by {@link #setBlack}). Use it for any purple a deck file hard-codes.
+     * The menu theme's colour transform for one ARGB colour (alpha kept), the same as the classic menu's
+     * ({@code Kx.col}) so both menus always match: Glass = the accent (hue rotation, saturation, brightness; Purple
+     * Glass unchanged), Graphite and tinted bases = the classic transform (tone surfaces + accent), OLED Black = only
+     * the accent (its dark tokens are set by {@link #setBlack}), Nightfall = the accent on accent-like colours only
+     * (its navy tokens are set by {@link #setNightfall}). Use it for any purple a deck file hard-codes.
      */
     public static int tint(int argb) {
         try {
-            // black-surface themes: setBlack() already set the neutral surfaces, so only rotate the accents
-            if (blackSurfaces) return com.krovex.client.gui.kx.Kx.rotate(argb, hue);
-            if (theme.equals(KxPrefs.MONO) || hue != 0) return com.krovex.client.gui.kx.Kx.themed(argb);
+            switch (kind) {
+                case Kx.OLED: return Kx.accentMap(argb, hue, look.sat(), look.bright());
+                case Kx.NIGHT: return accentLike(argb) ? Kx.accentMap(argb, hue, look.sat(), look.bright()) : argb;
+                case Kx.GLASS: return identity() ? argb : Kx.accentMap(argb, hue, look.sat(), look.bright());
+                default: return Kx.colFor(tintLook, argb);
+            }
         } catch (RuntimeException | LinkageError e) {
-            // fall through
+            return argb;
         }
-        return argb;
+    }
+
+    /** A bright, clearly coloured token (Nightfall's violets), not one of its navy / slate neutrals. */
+    private static boolean accentLike(int argb) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        return mx >= 0x90 && (mx - mn) / (float) mx >= .25f;
     }
 
     /** {@link #tint} for an RGB value (no alpha bits). */
     private static int tintRgb(int rgb) { return tint(0xFF000000 | rgb) & 0xFFFFFF; }
 
-    private static boolean identity() { return theme.equals(KxPrefs.PURPLE) && hue == 0; }
+    private static boolean identity() { return kind == Kx.GLASS && hue == 0 && look.sat() == 100 && look.bright() == 100; }
+
+    /**
+     * Colours of the new menu for any look, for the Theme page's miniature previews: {panel top, panel bottom, card
+     * top, card bottom, line, text, muted, chip, switch off, knob off, tile from, tile to, save top, save bottom,
+     * save text, accent, track top, track bottom, active tab, bg}. Built with the same code as the live tokens, then
+     * the live tokens are restored. Cached per look.
+     */
+    public static int[] mini(Kx.Look l) {
+        boolean want = strong;
+        String key = l.key() + "|" + want;
+        int[] cached = MINI.get(key);
+        if (cached != null) return cached;
+        Kx.Look liveLook = look;
+        float liveHue = hue;
+        int liveKind = kind;
+        boolean liveBlue = blueAccent;
+        build(l, Math.round(l.hue() / 3f) * 3f, l.kind(), want, false);
+        Palette p = palette();
+        int[] out = {PANEL_TOP, PANEL_BOTTOM, CARD_TOP, CARD_BOTTOM, LINE, TEXT, MUTED, CHIP_BG, SWITCH_TRACK_OFF, KNOB_OFF,
+                TILE_FROM, TILE_TO, SAVE_TOP, SAVE_BOTTOM, SAVE_TEXT, p.accentArgb(), 0xFF000000 | p.trackTop(),
+                0xFF000000 | p.trackBottom(), ACTIVE_BG, BG};
+        build(liveLook, liveHue, liveKind, want, liveBlue);
+        if (MINI.size() > 96) MINI.clear();
+        MINI.put(key, out);
+        return out;
+    }
+
+    private static final java.util.Map<String, int[]> MINI = new java.util.HashMap<>();
 
     /** Runs every switchable token through {@link #tint}. INK and GRID_FADE are RGB-only tokens. */
     private static void recolourAll() {
@@ -312,8 +361,8 @@ public final class DeckTheme {
         TAG_SERIF_GLOW = rgba(0, 0, 0, 0);
     }
 
-    /** True while the Nightfall menu theme is applied. */
-    public static boolean nightfall() { return theme.equals(KxPrefs.NIGHTFALL); }
+    /** True while the Nightfall base is applied (Nightfall, Aurora, Twilight or a Custom mix on it). */
+    public static boolean nightfall() { return kind == Kx.NIGHT; }
 
     /** The normal look: purple for everything active, the design's near-black (slightly purple) as the second colour. */
     static void setNormal() {
@@ -465,7 +514,7 @@ public final class DeckTheme {
     public static Palette palette() {
         Palette p = palette;
         if (p != null) return p;
-        Palette base = nightfall() ? NIGHT : blueAccent && theme.equals(KxPrefs.PURPLE) ? BLUE : strong ? VIOLET_STRONG : VIOLET;
+        Palette base = nightfall() ? NIGHT : blueAccent ? BLUE : strong ? VIOLET_STRONG : VIOLET;
         if (!identity()) {
             base = new Palette(tintRgb(base.accent()), tintRgb(base.bgGlowTop()), tintRgb(base.bgGlowBottom()), tintRgb(base.panelRingEnd()),
                     tintRgb(base.panelGlow()), tintRgb(base.logoGlow()), tintRgb(base.glare()), tintRgb(base.edgeInner()),

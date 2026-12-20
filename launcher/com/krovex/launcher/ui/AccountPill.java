@@ -13,17 +13,23 @@ import java.util.function.Supplier;
 /**
  * The title bar's account pill (design/launcher-deck): skin head, name, a dot (green = Microsoft account, grey =
  * offline or none) and a chevron. Clicking it runs {@code open} (MainWindow shows the accounts panel).
- * {@link #refresh()} after the active account changed.
+ * {@link #refresh()} after the active account changed, {@link #setOpen} while the panel shows (the chevron turns).
  */
 final class AccountPill extends JButton {
     private final Supplier<MicrosoftAccount> account;
     private BufferedImage head;
     private String headFor = "";
-    private float hover;
+    private float hover, turn;
+    private boolean open;
+    private final com.krovex.launcher.ui.deck.Tilt tilt = new com.krovex.launcher.ui.deck.Tilt(this).install();
     private final Timer fade = new FrameTimer(e -> {
         float target = getModel().isRollover() ? 1f : 0f;
         hover += (target - hover) * FrameTimer.ease(.055);
-        if (Math.abs(target - hover) < .02f) { hover = target; ((Timer) e.getSource()).stop(); }
+        float turned = open ? 1f : 0f;
+        turn += (turned - turn) * FrameTimer.ease(open ? .055 : .035);
+        if (Math.abs(target - hover) < .02f) hover = target;
+        if (Math.abs(turned - turn) < .01f) turn = turned;
+        if (hover == target && turn == turned) ((Timer) e.getSource()).stop();
         repaint();
     });
 
@@ -38,6 +44,12 @@ final class AccountPill extends JButton {
         getModel().addChangeListener(e -> { if (isShowing()) fade.start(); });
         addActionListener(e -> open.run());
         refresh();
+    }
+
+    /** The accounts panel opened or closed: the chevron points up while it is open. */
+    void setOpen(boolean open) {
+        this.open = open;
+        if (isShowing()) fade.start(); else turn = open ? 1f : 0f;
     }
 
     void refresh() {
@@ -66,6 +78,8 @@ final class AccountPill extends JButton {
         return new Dimension(8 + 18 + 8 + com.krovex.launcher.ui.deck.Deck.textW(this, font(), name()) + 8 + 6 + 8 + 10 + 10, 26);
     }
 
+    @Override public void paint(Graphics graphics) { tilt.render(graphics, 13, super::paint); }
+
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Deck.aa(graphics);
         int w = getWidth(), h = 26, y = (getHeight() - h) / 2;
@@ -78,17 +92,7 @@ final class AccountPill extends JButton {
             g.fill(Deck.round(0, y, w, h, h / 2f));
         }
         float hx = 5, hy = y + 4, hs = 18;
-        Shape clip = g.getClip();
-        g.clip(Deck.round(hx, hy, hs, hs, 5));
-        if (head != null) {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            g.drawImage(head, Math.round(hx), Math.round(hy), Math.round(hs), Math.round(hs), null);
-        } else {
-            g.setPaint(new GradientPaint(hx, hy, Deck.c(Deck.L2), hx + hs, hy + hs, Deck.c(Deck.ACC3)));
-            g.fill(new Rectangle(Math.round(hx), Math.round(hy), Math.round(hs), Math.round(hs)));
-            DeckIcons.paint(g, "user", hx + 3, hy + 3, 12, Color.WHITE, 1.8f);
-        }
-        g.setClip(clip);
+        AccountSidebarPanel.head(g, head, hx, hy, hs, 5);
         float x = hx + hs + 8;
         String name = name();
         Deck.centredText(g, name, font(), Color.WHITE, x, y, h);
@@ -96,7 +100,11 @@ final class AccountPill extends JButton {
         MicrosoftAccount a = account.get();
         Deck.dot(g, x + 3, y + h / 2f, 6, a != null && !a.isOffline() ? Deck.live() : Deck.muted());
         x += 14;
-        DeckIcons.paint(g, "chevron", x, y + (h - 12) / 2f, 12, Deck.muted(), 1.8f);
+        java.awt.geom.AffineTransform flat = g.getTransform();
+        g.rotate(Math.PI * turn, x + 6, y + h / 2.0);
+        DeckIcons.paint(g, "chevron", x, y + (h - 12) / 2f, 12, turn > .5f ? Color.WHITE : Deck.muted(), 1.8f);
+        g.setTransform(flat);
+        com.krovex.launcher.ui.deck.Focus.paint(this, g, 0, y, w, h, h / 2f);
         g.dispose();
     }
 }

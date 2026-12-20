@@ -123,13 +123,15 @@ public final class DeckModules {
             "equipped-item-indicator",
             "custom-crosshair",
             "crosshair-indicator",
+            "attack-indicator",
+            "tier-tagger",
             "hitboxes",
             "hit-colour",
             "hit-particles",
             "kill-effects"
         ),
         INTERFACE,
-        List.of("custom-hotbar", "scoreboard", "boss-titles", "better-tab", "chat-plus", "chat-heads", "clear-inventory", "shulker-preview"),
+        List.of("custom-hotbar", "scoreboard", "boss-titles", "better-tab", "chat-plus", "chat-heads", "clear-inventory", "inventory-tools", "shulker-preview", "heart-hunger"),
         VISUALS,
         List.of(
             "low-fire",
@@ -146,7 +148,7 @@ public final class DeckModules {
             "projectile-trails"
         ),
         WORLD,
-        List.of("time-changer", "weather-changer", "puddles", "weather-audio"),
+        List.of("time-changer", "weather-changer", "puddles", "weather-audio", "tnt-timer", "cobweb-outline", "clear-glass"),
         CAMERA,
         List.of("zoom", "freelook", "motion-controls", "motion-blur"),
         UTILITY,
@@ -154,11 +156,11 @@ public final class DeckModules {
             "toggle-sprint",
             "waypoints",
             "screenshot-tools",
+            "streamer-mode",
             "discord-rpc",
             "borderless-fullscreen",
             "background-fps",
-            "particle-controls",
-            "keybind-conflicts"
+            "particle-controls"
         )
     );
     /** Module id to category, and module id to its position in the card order (category by category). */
@@ -300,7 +302,7 @@ public final class DeckModules {
         return null;
     }
 
-    private static String settingsTabOf(String page, String row) {
+    static String settingsTabOf(String page, String row) {
         if ("Settings".equals(page)) {
             for (String tab : SETTINGS_TABS) {
                 if (SETTINGS_ROWS.getOrDefault(tab, List.of()).contains(row)) {
@@ -337,18 +339,20 @@ public final class DeckModules {
 
     // ------------------------------------------------------------------ pages (More tab)
 
+    /** The change log card. */
+    static final String NEWS = "What's new";
     /** Cards on the More grid, grouped: looks, then input and people, then files and tools, then help. */
     private static final List<String> MORE = List.of(
-        "Sky", "Color Grading", "Shaders", "Music", "Keybinds", "Friends", "Profiles", "Screenshots", "Pack Maker", "Mods", "Contact", "About"
+        "Sky", "Color Grading", "Shaders", "Music", "Keybinds", "Friends", "Profiles", "Screenshots", "Pack Maker", "Mods", NEWS, "Contact", "About"
     );
     /** Pages that have a top tab, offered as search results next to the More cards. */
     private static final List<String> TAB_PAGES = List.of("Home", "Cosmetics", "Theme", "HUD Editor", "Settings", "Profile");
     /** Display titles for page ids whose id reads badly as a label. Page ids themselves are cross-class keys and never change. */
     private static final Map<String, String> PAGE_TITLES = Map.of(
-        "HUD Editor", "HUD editor", "Profiles", "HUD profiles", "Mods", "Installed mods", "Pack Maker", "Pack maker"
+        "HUD Editor", "HUD editor", "Profiles", "Configs", "Mods", "Installed mods", "Pack Maker", "Pack maker"
     );
     /** Settings page categories (KxMenuScreen.settingsTab values), in the order the page shows them. */
-    private static final List<String> SETTINGS_TABS = List.of("General", "Menu", "Pause", "Accessibility", "Share");
+    private static final List<String> SETTINGS_TABS = List.of("General", "Menu", "Pause", "Accessibility");
     /** Settings page rows by the category that holds them. Search lists these so every row can be found. */
     private static final Map<String, List<String>> SETTINGS_ROWS = Map.ofEntries(
         Map.entry(
@@ -357,12 +361,13 @@ public final class DeckModules {
         ),
         Map.entry("Menu", List.of("Menu style", "Theme", "Sidebar", "Accent", "Menu colour", "Strong glass", "Classic menu opacity")),
         Map.entry("Pause", List.of("Pause screen", "Pause menu", "Media card", "Performance card", "Player card")),
-        Map.entry("Accessibility", List.of("Menu size", "Larger text", "High contrast", "Colour-blind", "Reduce animations", "Reduce blur")),
-        Map.entry("Share", List.of("Share code", "Backup"))
+        Map.entry("Accessibility", List.of("Menu size", "Larger text", "High contrast", "Colour-blind", "Reduce animations", "Reduce blur"))
     );
     /** Extra search words per page id, beyond the page's title, id and subtitle. */
-    private static final Map<String, List<String>> ALIASES = Map.ofEntries(
+    static final Map<String, List<String>> ALIASES = Map.ofEntries(
         Map.entry("Cosmetics", List.of("Krovex Capes", "Capes")),
+        Map.entry(NEWS, List.of("Changelog", "Updates")),
+        Map.entry("Profiles", List.of("HUD profiles", "Share code", "Import", "Backup file")),
         Map.entry("Settings", SETTINGS_TABS.stream().flatMap(tab -> SETTINGS_ROWS.getOrDefault(tab, List.of()).stream()).toList())
     );
     /**
@@ -387,7 +392,7 @@ public final class DeckModules {
         return more;
     }
 
-    private static List<Mod> searchPages() {
+    static List<Mod> searchPages() {
         if (searchPages == null) {
             List<Mod> l = new ArrayList<>();
             for (String n : TAB_PAGES) l.add(pageCard(n));
@@ -404,7 +409,7 @@ public final class DeckModules {
         return store == null ? new ModuleState(id) : store.stateFor(id);
     }
 
-    public static boolean enabled(String id) { flushIfIdle(); return state(id).enabled(); }
+    public static boolean enabled(String id) { flushIfIdle(); return state(id).switchedOn(); }
 
     public static void setEnabled(String id, boolean on) {
         if (KrovexClientMod.moduleStateStore() == null) return;
@@ -413,7 +418,7 @@ public final class DeckModules {
 
     public static int enabledCount() {
         int n = 0;
-        for (Mod m : all()) if (state(m.id()).enabled()) n++;
+        for (Mod m : all()) if (state(m.id()).switchedOn()) n++;
         return n;
     }
 
@@ -496,7 +501,7 @@ public final class DeckModules {
         }
     }
 
-    /** "Save profile": writes every store the menu can change, now. */
+    /** "Save config": writes every store the menu can change, now. */
     public static void saveAll() {
         dirtyModules = dirtyHud = false;
         run(() -> KrovexClientMod.moduleStateStore().save());
@@ -509,6 +514,7 @@ public final class DeckModules {
         run(() -> KrovexClientMod.stylePreference().save(KrovexConfigPaths.stylePreferenceFile()));
         run(() -> KrovexClientMod.popupPreference().save(KrovexConfigPaths.popupPreferenceFile()));
         run(() -> KrovexClientMod.escapeMenuSettings().save(KrovexConfigPaths.escapeMenuSettingsFile()));
+        run(com.krovex.client.gui.kx.KxProfiles::saveCurrent);
     }
 
     private static void run(Runnable r) {
@@ -568,12 +574,16 @@ public final class DeckModules {
                         () -> state(id).flag(f.key(), f.def()),
                         on -> { state(id).setFlag(f.key(), on); saveModules(); }));
                 case ModuleSpecs.Choice ch -> out.add(choice(id, ch.label(), ch.key(), ch.options()));
-                case ModuleSpecs.Pick pk -> out.add(choice(id, pk.label(), pk.key(), pk.options(), pk.def()));
+                case ModuleSpecs.Pick pk -> {
+                    if (isCrosshair(id) && pk.options() == shapeOptions(id)) out.add(shapes(id, pk.key()));
+                    else out.add(choice(id, pk.label(), pk.key(), pk.options(), pk.def()));
+                }
                 case ModuleSpecs.Buttons b -> {
+                    if (isCrosshair(id)) break;                 // drawing has its own cells at the end of the card
                     for (int i = 0; i < b.labels().length; i++) out.add(new Action(b.labels()[i], verb(b.labels()[i]), b.actions()[i]));
                 }
                 // no card-sized equivalent: the classic settings page shows the list of shared keys
-                case ModuleSpecs.Conflicts cf -> out.add(new Action("Shared keys", "Show", () -> DeckState.openClassicModule.accept(id)));
+                case ModuleSpecs.Conflicts cf -> { }
                 // the waypoint list (rename, colour, delete) is the Waypoints menu, already an Action ("Open waypoints menu")
                 case ModuleSpecs.WaypointList wl -> { }
                 // the picker is always in the card (the card list is built once); picking a colour also switches the
@@ -588,9 +598,64 @@ public final class DeckModules {
             }
         }
         if (ModuleSpecs.HUD.contains(id)) out.add(new Action("Position on screen", "Move on HUD", () -> DeckState.openPage.accept("HUD Editor")));
-        // the classic page's live preview, note and "Reset to default" stay one click away
-        out.add(new Action("Preview and reset", "Open", () -> DeckState.openClassicModule.accept(id)));
+        // Crosshairs: your own drawing is its own thing, not one of the shapes, and there is no second settings page
+        if (isCrosshair(id)) {
+            String key = shapeKey(id);
+            int drawn = drawnIndex(id);
+            out.add(new Bool("Use my drawing",
+                    () -> (int) Math.round(state(id).value(key, 0)) == drawn,
+                    on -> {
+                        ModuleState s = state(id);
+                        if (on) s.setValue("lastshape", s.value(key, 0));
+                        double before = s.value("lastshape", 0);
+                        s.setValue(key, on ? drawn : before == drawn ? 0 : before);
+                        saveModules();
+                    }));
+            out.add(new Action("Draw your own", "Draw", () -> {
+                var mc = MinecraftClient.getInstance();
+                mc.setScreen(new com.krovex.client.gui.kx.screens.KxCrosshairEditor(mc.currentScreen, id));
+            }));
+        }
+        // no second settings page: the card holds every control, the live preview sits beside it
+        out.add(new Action("Reset settings", "Reset", () -> reset(id)));
         return out;
+    }
+
+    static boolean isCrosshair(String id) {
+        return com.krovex.client.features.Crosshair.ID.equals(id) || com.krovex.client.features.Crosshair.INDICATOR.equals(id);
+    }
+
+    private static String shapeKey(String id) { return com.krovex.client.features.Crosshair.ID.equals(id) ? "style" : "shape"; }
+
+    private static String[] shapeOptions(String id) {
+        return com.krovex.client.features.Crosshair.ID.equals(id)
+                ? com.krovex.client.features.Crosshair.STYLES : com.krovex.client.features.Crosshair.IND_SHAPES;
+    }
+
+    private static int drawnIndex(String id) { return java.util.Arrays.asList(shapeOptions(id)).indexOf("Drawn"); }
+
+    /** The ready-made shapes only; none is lit while your drawing is in use. */
+    private static Choice shapes(String id, String key) {
+        String[] all = shapeOptions(id);
+        int drawn = drawnIndex(id);
+        String[] shown = new String[all.length - 1];
+        for (int i = 0, j = 0; i < all.length; i++) if (i != drawn) shown[j++] = all[i];
+        return new Choice("Shape", shown,
+                () -> {
+                    int v = (int) Math.round(state(id).value(key, 0));
+                    return v == drawn ? -1 : v > drawn ? v - 1 : v;
+                },
+                i -> { state(id).setValue(key, i >= drawn ? i + 1 : i); saveModules(); });
+    }
+
+    private static void reset(String id) {
+        var d = com.krovex.client.modules.ModuleRegistry.byId(id);
+        if (d == null) return;
+        com.krovex.client.gui.kx.Kx.confirmReset(d.displayName() + " goes back to its default settings and keybind.", () -> {
+            ModuleSpecs.reset(d);
+            KeyBinding binding = KxKeys.binding(id);
+            if (binding != null) KxBind.reset(binding);
+        });
     }
 
     private static Choice choice(String id, String label, String key, String[] options) { return choice(id, label, key, options, 0); }

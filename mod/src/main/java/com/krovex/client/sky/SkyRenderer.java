@@ -2,6 +2,7 @@ package com.krovex.client.sky;
 
 import com.krovex.client.KrovexClientMod;
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import java.nio.ByteBuffer;
@@ -14,6 +15,7 @@ import java.util.OptionalInt;
 import java.util.Random;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -22,11 +24,11 @@ import org.joml.Vector4f;
  * Draws the animated sky presets. Every preset is a full sphere: a solid gradient dome that replaces
  * vanilla's sky (horizon glow, sun, moon and fog included, see the sky mixins), with translucent detail
  * layers on top. Everything is built once into one vertex buffer of quads and split into "layers" that
- * each get their own rotation speed, brightness curve and extra drift, so one static mesh still
+ * each get their own brightness curve, sway and slow flow, so one static mesh still
  * shimmers, twinkles, flashes and slides.
  */
 public final class SkyRenderer implements AutoCloseable {
-    private static final float R = 85f;
+    static final float R = 85f;
     private static final float TAU = (float) (2 * Math.PI);
     private static final float HALF_PI = TAU / 4;
     private static final int STRIDE = 16;
@@ -37,7 +39,13 @@ public final class SkyRenderer implements AutoCloseable {
     record Cell(int first, int quads, float dx, float dy, float dz, float radius) {}
     /** {@code cells} (may be null) lets the renderer skip the parts of a big layer that are behind the camera. */
     record Layer(int baseVertex, int quads, float spin, Curve pulse, Curve drift, Curve rise, boolean solid, Cell[] cells) {}
-    record MeshKey(SkyPreset.Kind kind, int primary, int secondary) {}
+    /** What a built mesh depends on ({@code image} is the picture file of an imported sky, else null). */
+    record MeshKey(SkyPreset.Kind kind, int primary, int secondary, String image) {
+        MeshKey(SkyPreset.Kind kind, int primary, int secondary) { this(kind, primary, secondary, null); }
+        static MeshKey of(SkyPreset p) {
+            return new MeshKey(p.kind(), p.primaryColorArgb(), p.secondaryColorArgb(), p.isImageSky() ? p.imagePath() : null);
+        }
+    }
     /** The three colours of a preset's background gradient: straight up, mid-sky, and at the horizon (also the fog colour). */
     record Palette(int zenith, int mid, int horizon) {}
 
@@ -45,8 +53,19 @@ public final class SkyRenderer implements AutoCloseable {
     private GpuBuffer buffer;
     private int totalQuads;
     private MeshKey key;
-    private long previousFrame, startNanos;
-    private float rotation;
+    private long previousFrame;
+    /**
+     * Drives twinkles, flashes, drifts and falling particles; never wrapped, and it stands still while the animation is off.
+     * The sky as a whole never turns: "Animate" moves what is in it (see core/sky.vsh and {@link PaintedSky}).
+     */
+    private double clock;
+    /** Seconds of animation at the chosen speed: what moves clouds, curtains and the painted skies. */
+    private double flow;
+    private boolean paintedKey;
+    private ImageSky image;
+    private long drawNanos, drawCount;
+    private int lastDrawnLayers, lastDrawnQuads;
+    private static SkyRenderer lastActive;
 
     // ------------------------------------------------------- shared with the mixins
 
@@ -55,11 +74,15 @@ public final class SkyRenderer implements AutoCloseable {
         var store = KrovexClientMod.skyPresetStore();
         if (store == null || !store.enabled()) return null;
         var preset = store.active();
-        return preset.supportsAnimationControls() && preset.intensity() > 0 ? preset : null;
+        if (preset.isVanilla()) return null;
+        // imported pictures: drawn as long as the file can be read (they have no intensity slider)
+        if (preset.isImageSky()) return ImageSky.usable(preset.imagePath()) ? preset : null;
+        return preset.intensity() > 0 ? preset : null;
     }
 
     /** Fog / horizon colour for a preset, so distant terrain fades into the custom sky instead of vanilla's orange. */
     public static int horizonColor(SkyPreset preset) {
+        if (preset.isImageSky()) return ImageSky.palette(preset.imagePath()).horizon();
         return palette(preset.kind()).horizon();
     }
 
@@ -72,6 +95,8 @@ public final class SkyRenderer implements AutoCloseable {
     }
 
     private static Palette palette(SkyPreset.Kind kind) {
+        var painted = PaintedSky.of(kind);
+        if (painted != null) return painted.palette();
         return switch (kind) {
             case TOPOGRAPHIC_LINES -> new Palette(0xFF05030D, 0xFF120A28, 0xFF241048);
             case AURORA_RIBBONS -> new Palette(0xFF02050E, 0xFF06182A, 0xFF0B2E3B);
@@ -100,7 +125,6 @@ public final class SkyRenderer implements AutoCloseable {
             case MATRIX -> new Palette(0xFF000805, 0xFF011309, 0xFF04301A);
             case GOLDEN_HOUR -> new Palette(0xFFE2AE7C, 0xFFE0A468, 0xFFFFD389);   // warm all the way up (the old deep-blue zenith showed as a hole)
             case VORTEX -> new Palette(0xFF04010D, 0xFF120533, 0xFF2D0D5E);
-            case FIREFLIES -> new Palette(0xFF02050C, 0xFF07161F, 0xFF10373A);
             case MOONLIT_NIGHT -> new Palette(0xFF040A1E, 0xFF0B1A3C, 0xFF22396A);
             case BLOOD_MOON -> new Palette(0xFF080204, 0xFF19060A, 0xFF4A0E10);
             case PASTEL_DAWN -> new Palette(0xFF94B4E8, 0xFFC8B4E6, 0xFFFFCDB8);
@@ -115,25 +139,110 @@ public final class SkyRenderer implements AutoCloseable {
 
     // ------------------------------------------------------------------ drawing
 
+    /** A layer's own gentle sway to and fro (radians). Layers no longer turn all the way round. */
+    static float turnOf(Layer layer, double seconds) {
+        return layer.drift() == null ? 0f : layer.drift().at(seconds);
+    }
+
+    /**
+     * How far the points of a layer are pushed around by the slow flow in core/sky.vsh (radians): clouds and haze roll and
+     * change shape in place. Layers that used to stand still or carry a moon, sun or stars (spin 0 or 1) keep their shape.
+     */
+    private static float flowOf(Layer layer) {
+        return layer.solid() || layer.rise() != null || layer.spin() <= 0f || layer.spin() >= .95f ? 0f : .035f;
+    }
+
+    // The sky pipeline: vanilla's position + colour quads (as DEBUG_QUADS: translucent, no culling, no depth writes) with a
+    // fragment shader that adds half a step of noise before the 8-bit colour buffer rounds, so dark gradients and soft glows
+    // have no visible bands. If the shader cannot be used (another renderer, a broken driver) the sky falls back to DEBUG_QUADS.
+    private static RenderPipeline skyPipeline;
+    private static boolean skyPipelineFailed;
+
+    private static RenderPipeline pipeline() {
+        if (skyPipelineFailed) return RenderPipelines.DEBUG_QUADS;
+        try {
+            if (skyPipeline == null) {
+                skyPipeline = RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
+                        .withLocation(Identifier.of("krovex-client", "pipeline/sky"))
+                        .withVertexShader(Identifier.of("krovex-client", "core/sky"))
+                        .withFragmentShader(Identifier.of("krovex-client", "core/sky"))
+                        .withCull(false)
+                        .build();
+            }
+            if (RenderSystem.getDevice().precompilePipeline(skyPipeline).isValid()) return skyPipeline;
+            org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Krovex sky shader is not valid here; using plain quads");
+        } catch (Throwable e) {
+            org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Krovex sky shader could not be set up: {}", e.toString());
+        }
+        skyPipelineFailed = true;
+        return RenderPipelines.DEBUG_QUADS;
+    }
+
     public void draw() {
         var preset = activeCustom();
         if (preset == null) { previousFrame = 0; return; }
-        var nextKey = new MeshKey(preset.kind(), preset.primaryColorArgb(), preset.secondaryColorArgb());
-        if (!nextKey.equals(key)) {
-            rebuild(nextKey);
-            rotation = 0;
+        long started = System.nanoTime();
+        var nextKey = MeshKey.of(preset);
+        boolean painted = PaintedSky.usable(preset.kind());
+        if (!nextKey.equals(key) || painted != paintedKey) {
+            if (painted) { close(); key = nextKey; } else rebuild(nextKey);
+            paintedKey = painted;
+            clock = 0;
+            flow = 0;
             previousFrame = 0;
-            startNanos = System.nanoTime();
         }
-        if (buffer == null || layers.isEmpty()) return;
+        if (!painted && (buffer == null || layers.isEmpty())) return;
+        lastActive = this;
         long now = System.nanoTime();
         if (previousFrame != 0 && preset.animationEnabled()) {
+            double dt = Math.min(.1, (now - previousFrame) / 1e9);       // frame time (a long hitch does not make the sky leap)
             float speed = preset.lowMotion() ? Math.min(.25f, preset.animationSpeed()) : preset.animationSpeed();
-            rotation = (rotation + Math.min(.1f, (now - previousFrame) / 1e9f) * speed * .045f) % TAU;
+            clock += dt;
+            flow += dt * speed;
         }
         previousFrame = now;
-        double seconds = preset.animationEnabled() ? (now - startNanos) / 1e9 : 0;
+        lastDrawnLayers = 0;
+        lastDrawnQuads = 0;
+        if (painted) {
+            try {
+                PaintedSky.draw(preset, skyMatrix(), flow);
+            } catch (RuntimeException e) {
+                PaintedSky.fail(preset.kind(), e.toString());     // the older version is drawn from the next frame on
+            }
+        } else if (image != null) {
+            // a picture sky: the gradient dome (its colours come from the picture), the picture, then the skirt in the fog colour
+            drawLayers(preset, 0, 1);
+            image.draw(skyMatrix());
+            drawLayers(preset, 1, layers.size());
+        } else {
+            drawLayers(preset, 0, layers.size());
+        }
+        drawNanos += System.nanoTime() - started;
+        drawCount++;
+    }
 
+    /**
+     * The model-view matrix for the sky sphere. The mesh is a sphere of radius R (85 blocks) and the pipeline depth-tests.
+     * Vanilla draws the sky before terrain, but some mods (Polydium "deferred sky") draw the sky pass AFTER terrain, where a
+     * depth test at 85 blocks would paint the sky over every block further away (a sharp circle around you). So the sphere is
+     * scaled out behind the loaded terrain while staying well inside the far plane: correct in both orders.
+     * Sized from the render distance, NOT from getFarPlaneDistance(): mods disagree about the far plane (Smooth Skies makes
+     * getFarPlaneDistance() return 2048 while Rescale builds the real projection with renderDistance*64), and a sphere on the
+     * true far plane gets clipped where it is deepest, i.e. a hole around the crosshair. So: just past the loaded terrain (incl.
+     * looking down from high up), and never beyond 45% of the smallest far plane in use.
+     */
+    private static Matrix4f skyMatrix() {
+        var client = MinecraftClient.getInstance();
+        float terrain = client.options.getClampedViewDistance() * 16f;
+        float skyReach = (float) Math.hypot(terrain + 32f, 320f) * 1.05f;
+        float safeFar = .45f * Math.min(client.gameRenderer.getFarPlaneDistance(), terrain * 4f);
+        float farScale = Math.max(R, Math.min(skyReach, safeFar)) / R;
+        return new Matrix4f(RenderSystem.getModelViewMatrix()).scale(farScale);
+    }
+
+    /** Draws layers [from, to) of the colour mesh in one render pass (chunks of big layers that are behind the camera are skipped). */
+    private void drawLayers(SkyPreset preset, int from, int to) {
+        double seconds = clock;
         var indices = RenderSystem.getSequentialBuffer(VertexFormat.DrawMode.QUADS);
         GpuBuffer indexBuffer = indices.getIndexBuffer(totalQuads * 6);
         // Uniform uploads go through the command encoder, which refuses new commands while a render
@@ -146,57 +255,58 @@ public final class SkyRenderer implements AutoCloseable {
         double aspect = Math.max(1.0, client.getWindow().getFramebufferWidth() / (double) Math.max(1, client.getWindow().getFramebufferHeight()));
         double halfV = Math.min(Math.toRadians(client.options.getFov().getValue() / 2.0 + 18.0), Math.toRadians(80));
         double halfDiag = Math.atan(Math.tan(halfV) * Math.sqrt(1 + aspect * aspect));
-        // The mesh is a sphere of radius R (85 blocks) and the pipeline depth-tests. Vanilla draws the sky before terrain, but
-        // some mods (Polydium "deferred sky") draw the sky pass AFTER terrain, where a depth test at 85 blocks would paint the
-        // sky over every block further away (a sharp circle around you). So the sphere is scaled out behind the loaded terrain
-        // while staying well inside the far plane: correct in both orders.
-        // Sized from the render distance, NOT from getFarPlaneDistance(): mods disagree about the far plane (Smooth Skies
-        // makes getFarPlaneDistance() return 2048 while Rescale builds the real projection with renderDistance*64), and a
-        // sphere on the true far plane gets clipped where it is deepest, i.e. a hole around the crosshair. So: just past
-        // the loaded terrain (incl. looking down from high up), and never beyond 45% of the smallest far plane in use.
-        float terrain = client.options.getClampedViewDistance() * 16f;
-        float skyReach = (float) Math.hypot(terrain + 32f, 320f) * 1.05f;
-        float safeFar = .45f * Math.min(client.gameRenderer.getFarPlaneDistance(), terrain * 4f);
-        float farScale = Math.max(R, Math.min(skyReach, safeFar)) / R;
-        for (Layer layer : layers) {
+        Matrix4f base = skyMatrix();
+        for (int li = from; li < to; li++) {
+            Layer layer = layers.get(li);
             float level = layer.pulse() == null ? 1f : layer.pulse().at(seconds);
             if (level <= .004f) continue;
-            float turn = rotation * layer.spin() + (layer.drift() == null ? 0f : layer.drift().at(seconds));
-            var matrix = new Matrix4f(RenderSystem.getModelViewMatrix()).scale(farScale);
+            var matrix = new Matrix4f(base);
             if (layer.rise() != null) matrix.translate(0f, layer.rise().at(seconds), 0f);   // falling snow, rising embers ...
-            matrix.rotateY(turn);
+            matrix.rotateY(turnOf(layer, seconds));
             int[] draws;
+            int n = 0;
             if (layer.cells() == null) {
                 draws = new int[] {0, layer.quads()};
+                n = 2;
             } else {
                 // skip chunks of the layer that face away from the camera; neighbouring visible chunks are drawn in one call
                 Vector3f forward = new Matrix4f(matrix).invert().transformDirection(new Vector3f(0, 0, -1)).normalize();
-                var list = new ArrayList<Integer>();
+                draws = new int[8];
                 int runStart = -1, runEnd = 0;
                 for (Cell cell : layer.cells()) {
-                    double reach = halfDiag + cell.radius();
+                    double reach = halfDiag + cell.radius() + .08;      // + how far the flow can push a point
                     boolean seen = reach >= Math.PI
                             || forward.x * cell.dx() + forward.y * cell.dy() + forward.z * cell.dz() >= Math.cos(reach);
                     if (seen && runStart >= 0 && runEnd == cell.first()) { runEnd = cell.first() + cell.quads(); continue; }
-                    if (runStart >= 0) { list.add(runStart); list.add(runEnd - runStart); runStart = -1; }
+                    if (runStart >= 0) {
+                        if (n + 2 > draws.length) draws = Arrays.copyOf(draws, draws.length * 2);
+                        draws[n++] = runStart; draws[n++] = runEnd - runStart; runStart = -1;
+                    }
                     if (seen) { runStart = cell.first(); runEnd = cell.first() + cell.quads(); }
                 }
-                if (runStart >= 0) { list.add(runStart); list.add(runEnd - runStart); }
-                if (list.isEmpty()) continue;
-                draws = list.stream().mapToInt(Integer::intValue).toArray();
+                if (runStart >= 0) {
+                    if (n + 2 > draws.length) draws = Arrays.copyOf(draws, draws.length * 2);
+                    draws[n++] = runStart; draws[n++] = runEnd - runStart;
+                }
+                if (n == 0) continue;
+                draws = Arrays.copyOf(draws, n);
             }
             float opacity = layer.solid() ? Math.min(1f, level) : Math.min(1f, preset.intensity() * level);
+            // ModelOffset is not used by the position-colour vertex shader: the sky's fragment shader reads it as this
+            // layer's dither offset, so stacked translucent layers do not all add the same noise to a pixel
+            float seed = (li + 1) * .618034f % 1f * 64f;
             uniformSlices.add(RenderSystem.getDynamicUniforms().write(matrix,
-                    new Vector4f(1, 1, 1, opacity), new Vector3f(), new Matrix4f()));
+                    new Vector4f(1, 1, 1, opacity), new Vector3f(seed, seed * 1.37f, flowOf(layer)), new Matrix4f().setTranslation((float) flow, 0f, 0f)));
             visible.add(layer);
             ranges.add(draws);
         }
         if (visible.isEmpty()) return;
+        RenderPipeline pipe = pipeline();
         var target = MinecraftClient.getInstance().getFramebuffer();
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Krovex sky effects", target.getColorAttachmentView(), OptionalInt.empty(),
                 target.getDepthAttachmentView(), OptionalDouble.empty())) {
-            pass.setPipeline(RenderPipelines.DEBUG_QUADS);
+            pass.setPipeline(pipe);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setVertexBuffer(0, buffer);
             pass.setIndexBuffer(indexBuffer, indices.getIndexType());
@@ -205,9 +315,24 @@ public final class SkyRenderer implements AutoCloseable {
                 int[] draws = ranges.get(i);
                 for (int d = 0; d < draws.length; d += 2) {
                     pass.drawIndexed(visible.get(i).baseVertex() + draws[d] * 4, 0, draws[d + 1] * 6, 1);
+                    lastDrawnQuads += draws[d + 1];
                 }
             }
         }
+        lastDrawnLayers += visible.size();
+    }
+
+    /** A one-line summary for test scripts: frames per second and what the sky drew in the last frame. */
+    public static String stats() {
+        var client = MinecraftClient.getInstance();
+        SkyRenderer r = lastActive;
+        if (r == null || r.key == null) return "fps=" + client.getCurrentFps() + " sky=vanilla";
+        String s = String.format(java.util.Locale.ROOT, "fps=%d sky=%s quads=%d layers=%d drawnQuads=%d drawnLayers=%d cpu=%.3fms shader=%s",
+                client.getCurrentFps(), r.key.kind(), r.totalQuads, r.layers.size(), r.lastDrawnQuads, r.lastDrawnLayers,
+                r.drawCount == 0 ? 0 : r.drawNanos / 1e6 / r.drawCount, skyPipelineFailed ? "fallback" : "dither");
+        r.drawNanos = 0;
+        r.drawCount = 0;
+        return s;
     }
 
     // ------------------------------------------------------------------- mesh
@@ -230,6 +355,47 @@ public final class SkyRenderer implements AutoCloseable {
         void ae(float az, float el, int argb) {
             float c = (float) Math.cos(el);
             vertex(R * c * (float) Math.cos(az), R * (float) Math.sin(el), R * c * (float) Math.sin(az), argb);
+        }
+
+        /** Set by puff for long streaks: how much offsets follow the sky's curve (0 = flat), the cos used for it, subdivisions. */
+        float bendWeight, bendCos = 1f;
+        int bendSteps = 1;
+
+        /**
+         * A quad of tangent-plane offsets from (az, el). Flat (bendWeight 0): exactly four {@link #tp} points. Bent: "east"
+         * offsets also turn around the zenith (az + dx / bendCos), blended by bendWeight, and the quad is split so it can curve.
+         */
+        void quad(float az, float el, float[] dx, float[] dy, int[] c) {
+            if (bendWeight <= 0) {
+                for (int k = 0; k < 4; k++) tp(az, el, dx[k], dy[k], c[k]);
+                return;
+            }
+            int n = bendSteps;
+            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
+                float u0 = i / (float) n, u1 = (i + 1) / (float) n, v0 = j / (float) n, v1 = (j + 1) / (float) n;
+                bent(az, el, dx, dy, c, u0, v0); bent(az, el, dx, dy, c, u1, v0);
+                bent(az, el, dx, dy, c, u1, v1); bent(az, el, dx, dy, c, u0, v1);
+            }
+        }
+
+        private void bent(float az, float el, float[] dx, float[] dy, int[] c, float u, float v) {
+            float w0 = (1 - u) * (1 - v), w1 = u * (1 - v), w2 = u * v, w3 = (1 - u) * v;
+            float ox = dx[0] * w0 + dx[1] * w1 + dx[2] * w2 + dx[3] * w3, oy = dy[0] * w0 + dy[1] * w1 + dy[2] * w2 + dy[3] * w3;
+            int argb = 0;
+            for (int shift = 0; shift <= 24; shift += 8) {
+                float ch = (c[0] >>> shift & 255) * w0 + (c[1] >>> shift & 255) * w1 + (c[2] >>> shift & 255) * w2 + (c[3] >>> shift & 255) * w3;
+                argb |= Math.clamp(Math.round(ch), 0, 255) << shift;
+            }
+            float ce = (float) Math.cos(el), se = (float) Math.sin(el), ca = (float) Math.cos(az), sa = (float) Math.sin(az);
+            float x = ce * ca + ox * -sa + oy * -se * ca, y = se + oy * ce, z = ce * sa + ox * ca + oy * -se * sa;
+            float len = (float) Math.sqrt(x * x + y * y + z * z);
+            x /= len; y /= len; z /= len;
+            float e2 = el + oy, a2 = az + ox / bendCos, c2 = (float) Math.cos(e2);
+            float bx = c2 * (float) Math.cos(a2), by = (float) Math.sin(e2), bz = c2 * (float) Math.sin(a2);
+            float w = bendWeight;
+            x = x + (bx - x) * w; y = y + (by - y) * w; z = z + (bz - z) * w;
+            len = (float) Math.sqrt(x * x + y * y + z * z);
+            vertex(R * x / len, R * y / len, R * z / len, argb);
         }
 
         /** A dome point offset (in radians, "east"/"up") from an anchor direction: shapes stay undistorted near the zenith. */
@@ -297,14 +463,16 @@ public final class SkyRenderer implements AutoCloseable {
         close();
         var m = construct(next);
         finishBuffer(m, next);
+        if (next.kind() == SkyPreset.Kind.IMAGE) image = ImageSky.create(next.image());   // null if the picture cannot be used
     }
 
     private Mesh construct(MeshKey next) {
         var m = new Mesh();
-        var pal = palette(next.kind());
+        boolean picture = next.kind() == SkyPreset.Kind.IMAGE;
+        var pal = picture ? ImageSky.palette(next.image()) : palette(next.kind());
         buildDome(m, pal);
         m.layer(layers, 0f, null, null, null, true);
-        switch (next.kind()) {
+        if (!picture) switch (next.kind()) {
             case STARFIELD -> buildStars(m, next.primary());
             case THUNDERCLOUDS -> buildStorm(m, next.primary(), next.secondary());
             case AURORA_RIBBONS -> buildAurora(m, next.primary(), next.secondary());
@@ -320,7 +488,6 @@ public final class SkyRenderer implements AutoCloseable {
             case MATRIX -> buildMatrix(m, next.primary());
             case GOLDEN_HOUR -> buildGolden(m, next.primary());
             case VORTEX -> buildVortex(m, next.primary(), next.secondary());
-            case FIREFLIES -> buildFireflies(m, next.primary());
             case PRISM -> buildPrism(m, next.primary());
             case RAINFALL -> buildRain(m, next.primary());
             case COSMIC_RIFT -> buildRift(m, next.primary(), next.secondary());
@@ -381,20 +548,43 @@ public final class SkyRenderer implements AutoCloseable {
     private static int domeColor(Palette p, float el) {
         if (el >= 0) {
             float t = smooth(0f, 1.3f, el);
-            return t < .4f ? mix(p.horizon(), p.mid(), t / .4f) : mix(p.mid(), p.zenith(), (t - .4f) / .6f);
+            // horizon -> mid over the first 40%, mid -> zenith above; the corner at 40% is rounded off (a hard change of slope
+            // there showed as a faint bright ring around the sky)
+            int low = extend(p.horizon(), p.mid(), t / .4f), high = extend(p.mid(), p.zenith(), (t - .4f) / .6f);
+            return mix(low, high, smooth(.24f, .56f, t));
         }
         // below the horizon: exactly the fog colour (KrovexFogMixin), so far terrain seen from above melts into it with no ring
         return p.horizon();
     }
 
+    /** Like mix, but t may go past 0..1 (the line through both colours, clamped per channel). */
+    private static int extend(int a, int b, float t) {
+        int out = 0xFF000000;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            float ca = a >> shift & 255, cb = b >> shift & 255;
+            out |= Math.clamp(Math.round(ca + (cb - ca) * t), 0, 255) << shift;
+        }
+        return out;
+    }
+
     /**
      * Drawn last for every preset: covers everything below the horizon (detail layers included) in the fog colour, fading in
-     * just under the horizon line, so the edge of the loaded world blends into the sky from any height.
+     * just under the horizon line, so the edge of the loaded world blends into the sky from any height. The fade is an
+     * S-curve over several rings (it was three straight ramps, which left faint lines along the horizon).
      */
     private static void buildSkirt(Mesh m, Palette p) {
-        float[] rings = {.03f, 0f, -.03f, -.07f, -.35f, -HALF_PI};
-        float[] alphas = {0f, 90f, 200f, 255f, 255f, 255f};
-        int segments = 32;
+        int steps = 8;
+        float top = .035f, bottom = -.075f;
+        float[] rings = new float[steps + 4];
+        float[] alphas = new float[steps + 4];
+        for (int i = 0; i <= steps; i++) {
+            rings[i] = top + (bottom - top) * i / steps;
+            float t = i / (float) steps;
+            alphas[i] = 255f * t * t * (3 - 2 * t);
+        }
+        rings[steps + 1] = -.35f; rings[steps + 2] = -1.0f; rings[steps + 3] = -HALF_PI;
+        alphas[steps + 1] = alphas[steps + 2] = alphas[steps + 3] = 255f;
+        int segments = 48;
         for (int i = 0; i + 1 < rings.length; i++) {
             int lower = alpha(p.horizon(), alphas[i + 1]), upper = alpha(p.horizon(), alphas[i]);
             for (int j = 0; j < segments; j++) {
@@ -405,10 +595,17 @@ public final class SkyRenderer implements AutoCloseable {
         }
     }
 
-    /** The solid sky: a whole sphere of gradient quads (nothing of vanilla's sky shows through). */
+    /**
+     * The solid sky: a whole sphere of gradient quads (nothing of vanilla's sky shows through). Rings every 0.04 rad above the
+     * horizon: the gradient is interpolated in straight pieces between rings, and with the old 9 rings the joins showed as
+     * faint bands.
+     */
     private static void buildDome(Mesh m, Palette p) {
-        float[] rings = {-HALF_PI, -1.15f, -.7f, -.35f, -.14f, 0f, .05f, .14f, .26f, .42f, .62f, .86f, 1.12f, 1.36f, HALF_PI};
-        int segments = 32;
+        int up = 40;
+        float[] rings = new float[5 + up];
+        rings[0] = -HALF_PI; rings[1] = -1.0f; rings[2] = -.5f; rings[3] = -.2f; rings[4] = -.06f;
+        for (int i = 0; i < up; i++) rings[5 + i] = HALF_PI * i / (up - 1f);
+        int segments = 48;
         for (int i = 0; i + 1 < rings.length; i++) {
             int lower = domeColor(p, rings[i]), upper = domeColor(p, rings[i + 1]);
             for (int j = 0; j < segments; j++) {
@@ -426,31 +623,46 @@ public final class SkyRenderer implements AutoCloseable {
         final int n = biggest < .04f ? 8 : biggest < .09f ? 10 : 12;      // crisp edges show the polygon: tiny puffs can get away with 8 sides
         float[] jitter = new float[n];
         for (int k = 0; k < n; k++) jitter[k] = .86f + r.nextFloat() * .28f;
+        // Long thin streaks high in the sky follow the curve of the sky around the zenith. Built flat, each one is a straight
+        // bar tangent to its row, and a row of them showed as a sharp polygon (a hexagram) when looking straight up.
+        // (the vertices move onto the curve; only very long arcs are also split, the lobes are short enough to stay smooth)
+        float bend = rx >= .2f && rx > 2.8f * ry ? smooth(.25f, .8f, el) * smooth(2.8f, 4f, rx / Math.max(ry, 1e-4f)) : 0f;
+        m.bendWeight = bend;
+        m.bendCos = Math.max((float) Math.cos(el), rx / 2.6f);              // never more than about +-2.6 rad of azimuth
+        m.bendSteps = bend > 0 && rx / m.bendCos > 1.5f ? 2 : 1;
         // crisp edge: the colour holds up to about 3/4 of the radius and only the last quarter fades out (was a gradient over
         // two thirds of the radius, which read as blur)
         int solid = alpha(color, a), inner = alpha(color, a * .9f), outer = alpha(color, a * .5f), clear = alpha(color, 0);
+        float[] qx = new float[4], qy = new float[4];
+        int[] qc = new int[4];
         for (int k = 0; k < n; k += 2) {          // dense core
-            m.tp(az, el, ox, oy, solid);
+            qx[0] = ox; qy[0] = oy; qc[0] = solid;
             for (int s = 0; s < 3; s++) {
                 float t = (k + s) % n * TAU / n;
-                m.tp(az, el, ox + rx * .36f * (float) Math.cos(t), oy + ry * .36f * (float) Math.sin(t), inner);
+                qx[s + 1] = ox + rx * .36f * (float) Math.cos(t); qy[s + 1] = oy + ry * .36f * (float) Math.sin(t); qc[s + 1] = inner;
             }
+            m.quad(az, el, qx, qy, qc);
         }
         for (int k = 0; k < n; k++) {
             float t0 = k * TAU / n, t1 = (k + 1) % n * TAU / n;
             float mid0 = .72f * (.66f + .34f * jitter[k]), mid1 = .72f * (.66f + .34f * jitter[(k + 1) % n]);   // shared by both rings: no seams
             float far0 = jitter[k], far1 = jitter[(k + 1) % n];
+            float c0 = (float) Math.cos(t0), s0 = (float) Math.sin(t0), c1 = (float) Math.cos(t1), s1 = (float) Math.sin(t1);
             // inner ring -> middle ring
-            m.tp(az, el, ox + rx * .36f * (float) Math.cos(t0), oy + ry * .36f * (float) Math.sin(t0), inner);
-            m.tp(az, el, ox + rx * mid0 * (float) Math.cos(t0), oy + ry * mid0 * (float) Math.sin(t0), outer);
-            m.tp(az, el, ox + rx * mid1 * (float) Math.cos(t1), oy + ry * mid1 * (float) Math.sin(t1), outer);
-            m.tp(az, el, ox + rx * .36f * (float) Math.cos(t1), oy + ry * .36f * (float) Math.sin(t1), inner);
+            qx[0] = ox + rx * .36f * c0; qy[0] = oy + ry * .36f * s0; qc[0] = inner;
+            qx[1] = ox + rx * mid0 * c0; qy[1] = oy + ry * mid0 * s0; qc[1] = outer;
+            qx[2] = ox + rx * mid1 * c1; qy[2] = oy + ry * mid1 * s1; qc[2] = outer;
+            qx[3] = ox + rx * .36f * c1; qy[3] = oy + ry * .36f * s1; qc[3] = inner;
+            m.quad(az, el, qx, qy, qc);
             // middle ring -> ragged rim
-            m.tp(az, el, ox + rx * mid0 * (float) Math.cos(t0), oy + ry * mid0 * (float) Math.sin(t0), outer);
-            m.tp(az, el, ox + rx * far0 * (float) Math.cos(t0), oy + ry * far0 * (float) Math.sin(t0), clear);
-            m.tp(az, el, ox + rx * far1 * (float) Math.cos(t1), oy + ry * far1 * (float) Math.sin(t1), clear);
-            m.tp(az, el, ox + rx * mid1 * (float) Math.cos(t1), oy + ry * mid1 * (float) Math.sin(t1), outer);
+            qx[0] = ox + rx * mid0 * c0; qy[0] = oy + ry * mid0 * s0; qc[0] = outer;
+            qx[1] = ox + rx * far0 * c0; qy[1] = oy + ry * far0 * s0; qc[1] = clear;
+            qx[2] = ox + rx * far1 * c1; qy[2] = oy + ry * far1 * s1; qc[2] = clear;
+            qx[3] = ox + rx * mid1 * c1; qy[3] = oy + ry * mid1 * s1; qc[3] = outer;
+            m.quad(az, el, qx, qy, qc);
         }
+        m.bendWeight = 0;
+        m.bendSteps = 1;
     }
     /** A star / glow: bright centre, soft diamond falloff (2 quads). */
     private static void glint(Mesh m, float az, float el, float size, int color, float a, float rim) {
@@ -465,17 +677,43 @@ public final class SkyRenderer implements AutoCloseable {
         }
     }
 
-    /** A flat ribbon between two dome points with a physical width (radians) and a colour at each end. */
+    /** About one pixel at 1080p and a normal field of view, in radians: the soft edge every hard-edged shape gets. */
+    private static final float FEATHER = .0012f;
+
+    /** Scales a colour's alpha (0..255 stays in range). */
+    private static int fade(int color, float k) {
+        return alpha(color, (color >>> 24) * k);
+    }
+
+    /**
+     * A ribbon between two dome points with a physical width (radians) and a colour at each end. Its edges are anti-aliased:
+     * a wide ribbon gets a one-pixel fringe fading to clear on both sides, and a thin one (a few pixels or less, like the
+     * contour lines) is drawn as a soft ridge at least two pixels across with the same total brightness, so it no longer
+     * flickers and steps between pixels as the sky turns.
+     */
     private static void ribbon(Mesh m, float a0, float e0, float a1, float e1, float width, int c0, int c1) {
         float k = (float) Math.cos((e0 + e1) / 2);
         float dx = (a1 - a0) * k, dy = e1 - e0;
         float len = (float) Math.hypot(dx, dy);
         if (len < 1e-6f) return;
-        float oa = -dy / len * width / 2 / Math.max(k, .05f), oe = dx / len * width / 2;
-        m.ae(a0 + oa, e0 + oe, c0);
-        m.ae(a1 + oa, e1 + oe, c1);
-        m.ae(a1 - oa, e1 - oe, c1);
-        m.ae(a0 - oa, e0 - oe, c0);
+        // unit offset across the ribbon (in azimuth / elevation)
+        float ua = -dy / len / Math.max(k, .05f), ue = dx / len;
+        float half = width / 2;
+        int z0 = alpha(c0, 0), z1 = alpha(c1, 0);
+        if (width < 2.5f * FEATHER) {
+            float h = half + .75f * FEATHER, gain = Math.min(width / h, 2.2f);
+            int p0 = fade(c0, gain), p1 = fade(c1, gain);
+            m.ae(a0 + ua * h, e0 + ue * h, z0); m.ae(a1 + ua * h, e1 + ue * h, z1); m.ae(a1, e1, p1); m.ae(a0, e0, p0);
+            m.ae(a0, e0, p0); m.ae(a1, e1, p1); m.ae(a1 - ua * h, e1 - ue * h, z1); m.ae(a0 - ua * h, e0 - ue * h, z0);
+            return;
+        }
+        float h = half + FEATHER;
+        m.ae(a0 + ua * half, e0 + ue * half, c0);
+        m.ae(a1 + ua * half, e1 + ue * half, c1);
+        m.ae(a1 - ua * half, e1 - ue * half, c1);
+        m.ae(a0 - ua * half, e0 - ue * half, c0);
+        m.ae(a0 + ua * h, e0 + ue * h, z0); m.ae(a1 + ua * h, e1 + ue * h, z1); m.ae(a1 + ua * half, e1 + ue * half, c1); m.ae(a0 + ua * half, e0 + ue * half, c0);
+        m.ae(a0 - ua * half, e0 - ue * half, c0); m.ae(a1 - ua * half, e1 - ue * half, c1); m.ae(a1 - ua * h, e1 - ue * h, z1); m.ae(a0 - ua * h, e0 - ue * h, z0);
     }
 
     /** Like {@link #ribbon} but the colour peaks along the centre line and fades to nothing at both edges (a glow, not a strip). */
@@ -542,7 +780,11 @@ public final class SkyRenderer implements AutoCloseable {
 
     private static final int[] STAR_TINTS = {0xFFFFFFFF, 0xFFBFD4FF, 0xFFFFE3BC, 0xFFD6C8FF};
 
-    /** Scattered stars over the whole sphere in several groups that twinkle out of step with each other. */
+    /**
+     * Scattered stars over the whole sphere in several groups that twinkle out of step with each other. Each group is drawn
+     * as three layers with their own twinkle (same stars, same order): with one layer per group a third of all stars
+     * brightened and dimmed together, which read as the sky pulsing.
+     */
     private void scatterStars(Mesh m, Random r, int primary, int groups, int perGroup, float brightChance) {
         for (int group = 0; group < groups; group++) {
             for (int i = 0; i < perGroup; i++) {
@@ -552,9 +794,15 @@ public final class SkyRenderer implements AutoCloseable {
                 float size = bright ? .0052f + r.nextFloat() * .0042f : .0022f + r.nextFloat() * .0026f;
                 glint(m, az, el, size, tint, bright ? 255 : 150 + r.nextInt(100), .28f);
                 if (bright) { glint(m, az, el, size * 4.2f, tint, 52, 0f); glint(m, az, el, size * 9f, tint, 22, 0f); }
+                if (i == perGroup / 3 || i == perGroup * 2 / 3) emit(m, 1f, twinkle(group, i * 3 / perGroup), null);
             }
-            emit(m, 1f, breathe(group * 2.1f, 1.1f + group * .55f, .42f), null);
+            emit(m, 1f, twinkle(group, 2), null);
         }
+    }
+
+    /** The brightness curve of one star layer: group keeps the old phase / speed, part (0..2) shifts both a little. */
+    private static Curve twinkle(int group, int part) {
+        return breathe(group * 2.1f + part * 2.3f, 1.1f + group * .55f + part * .37f, .42f);
     }
 
     /** Soft coloured gas clouds drifting over the sphere. */
@@ -637,13 +885,24 @@ public final class SkyRenderer implements AutoCloseable {
             for (int i = 0; i < 46; i++) {
                 float az = r.nextFloat() * TAU, base = .13f + r.nextFloat() * .1f, top = base + .12f + r.nextFloat() * .18f, w = .003f + r.nextFloat() * .003f;
                 int c = mix(primary, 0xFFFFFFFF, .4f);
-                m.ae(az - w, base, alpha(c, 120)); m.ae(az + w, base, alpha(c, 120));
-                m.ae(az + w * .3f, top, alpha(secondary, 0)); m.ae(az - w * .3f, top, alpha(secondary, 0));
+                ray(m, az, base, top, w, c, 120, secondary);
             }
             emit(m, 1f + group * .18f, breathe(group * 2.4f, 1.8f + group * .9f, .95f), sway(.04f, .5f, group));
         }
         curtains(m, primary, secondary, 1f, 1f);
         curtains(m, primary, secondary, -1f, .26f); // faint reflection under the horizon
+    }
+
+    /**
+     * A thin aurora ray rising from {@code base} to {@code top}, {@code w} wide at the base (radians of azimuth), fading out
+     * upwards. A soft ridge, bright in the middle and clear at the sides, at least about two pixels wide: the hard-sided
+     * version was often under two pixels wide and shimmered as it swayed.
+     */
+    private static void ray(Mesh m, float az, float base, float top, float w, int color, float a, int topColor) {
+        float hb = Math.max(w * 1.5f, FEATHER * 1.25f), ht = hb * .3f, gain = Math.min(2f * w / hb, 2.2f);
+        int b = alpha(color, a * gain), bz = alpha(color, 0), tz = alpha(topColor, 0);
+        m.ae(az - hb, base, bz); m.ae(az, base, b); m.ae(az, top, tz); m.ae(az - ht, top, tz);
+        m.ae(az, base, b); m.ae(az + hb, base, bz); m.ae(az + ht, top, tz); m.ae(az, top, tz);
     }
 
     private void curtains(Mesh m, int primary, int secondary, float sign, float strength) {
@@ -1114,7 +1373,7 @@ public final class SkyRenderer implements AutoCloseable {
         }
     }
 
-    /** A soft round glow on the dome (8 sides): fireflies, lamps. */
+    /** A soft round glow on the dome (8 sides): lamps. */
     private static void orb(Mesh m, float az, float el, float radius, int color, float a, float rim) {
         int centre = alpha(color, a), edge = alpha(color, a * rim);
         for (int q = 0; q < 4; q++) {
@@ -1125,12 +1384,18 @@ public final class SkyRenderer implements AutoCloseable {
             }
         }
     }
-    /** A vertical streak (bright head at the bottom fading up) on the same cylinder: digital rain. */
+    /**
+     * A vertical streak (bright head at the bottom fading up) on the same cylinder: digital rain, rain drops. Drawn as a soft
+     * ridge (bright down the middle, clear at the sides) at least about two pixels wide, with the same total brightness:
+     * the thinnest rain drops were under a pixel wide and blinked in and out as they fell.
+     */
     private static void streak(Mesh m, float az, float y, float rho, float w, float length, int head, int tail) {
         float cx = rho * (float) Math.cos(az), cz = rho * (float) Math.sin(az);
-        float ex = -(float) Math.sin(az) * w, ez = (float) Math.cos(az) * w;
-        m.vertex(cx - ex, y, cz - ez, head); m.vertex(cx + ex, y, cz + ez, head);
-        m.vertex(cx + ex, y + length, cz + ez, tail); m.vertex(cx - ex, y + length, cz - ez, tail);
+        float half = Math.max(w * 1.5f, FEATHER * 1.25f * rho), gain = Math.min(2f * w / half, 2.2f);
+        float ex = -(float) Math.sin(az) * half, ez = (float) Math.cos(az) * half;
+        int h = fade(head, gain), t = fade(tail, gain), hz = alpha(head, 0), tz = alpha(tail, 0);
+        m.vertex(cx - ex, y, cz - ez, hz); m.vertex(cx, y, cz, h); m.vertex(cx, y + length, cz, t); m.vertex(cx - ex, y + length, cz - ez, tz);
+        m.vertex(cx, y, cz, h); m.vertex(cx + ex, y, cz + ez, hz); m.vertex(cx + ex, y + length, cz + ez, tz); m.vertex(cx, y + length, cz, t);
     }
 
     private interface SpeckShape { void put(Mesh m, Random r, float az, float y, float rho); }
@@ -1153,17 +1418,32 @@ public final class SkyRenderer implements AutoCloseable {
 
     private static float between(Random r, float lo, float hi) { return lo + r.nextFloat() * (hi - lo); }
 
-    /** A band of colour hugging the horizon (above, and optionally a reflection below). */
+    /**
+     * A band of colour hugging the horizon (above, and optionally a reflection below). The alpha falls off along an S-curve
+     * over four rings (it was one straight ramp, whose ends showed as a line at the horizon and another at the top).
+     */
     private static void horizonGlow(Mesh m, int color, float aBottom, float height, float below) {
+        float[] f = {0f, .18f, .4f, .66f, 1f};
         for (int i = 0; i < 90; i++) {
             float a0 = i * TAU / 90, a1 = (i + 1) * TAU / 90;
-            m.ae(a0, 0f, alpha(color, aBottom)); m.ae(a1, 0f, alpha(color, aBottom));
-            m.ae(a1, height, alpha(color, 0)); m.ae(a0, height, alpha(color, 0));
+            for (int k = 0; k + 1 < f.length; k++) {
+                int lo = alpha(color, aBottom * glowAt(f[k])), hi = alpha(color, aBottom * glowAt(f[k + 1]));
+                m.ae(a0, height * f[k], lo); m.ae(a1, height * f[k], lo);
+                m.ae(a1, height * f[k + 1], hi); m.ae(a0, height * f[k + 1], hi);
+            }
             if (below > 0) {
-                m.ae(a0, 0f, alpha(color, aBottom * .6f)); m.ae(a1, 0f, alpha(color, aBottom * .6f));
-                m.ae(a1, -below, alpha(color, 0)); m.ae(a0, -below, alpha(color, 0));
+                for (int k = 0; k + 1 < f.length; k++) {
+                    int lo = alpha(color, aBottom * .6f * glowAt(f[k])), hi = alpha(color, aBottom * .6f * glowAt(f[k + 1]));
+                    m.ae(a0, -below * f[k], lo); m.ae(a1, -below * f[k], lo);
+                    m.ae(a1, -below * f[k + 1], hi); m.ae(a0, -below * f[k + 1], hi);
+                }
             }
         }
+    }
+
+    /** 1 at the horizon, 0 at the top, flat at both ends (same total light as a straight ramp). */
+    private static float glowAt(float f) {
+        return 1f - f * f * (3 - 2 * f);
     }
 
     // ----------------------------------------------------------------- Winter Snowfall
@@ -1388,40 +1668,6 @@ public final class SkyRenderer implements AutoCloseable {
         shootingStars(m, r, primary);
     }
 
-    // ----------------------------------------------------------------- Firefly Night
-
-    private void buildFireflies(Mesh m, int primary) {
-        Random r = new Random(555);
-        horizonGlow(m, 0xFF2FB58A, 95, .4f, 0f);
-        emit(m, 1f, breathe(0f, .3f, .18f), null);
-        scatterStars(m, r, 0xFFFFFFFF, 2, 260, .06f);
-        wisps(m, r, 12, new int[] {0xFF1D6B5E, 0xFF2A8F7A}, .3f, .6f, 8, 22);
-        emit(m, .12f, breathe(.5f, .25f, .2f), null);
-        for (int group = 0; group < 5; group++) {
-            for (int i = 0; i < 46; i++) {
-                float az = r.nextFloat() * TAU, el = .015f + (float) Math.pow(r.nextFloat(), 1.5) * .55f, size = .006f + r.nextFloat() * .006f;
-                int c = mix(primary, 0xFFFFF59D, r.nextFloat() * .6f);
-                orb(m, az, el, size * .9f, c, 255, .55f);
-                orb(m, az, el, size * 4.5f, c, 90, 0f);
-            }
-            final float ph = group * 1.7f;
-            emitRising(m, .3f + group * .05f, t -> Math.clamp((float) Math.sin(t * (.9 + ph * .22) + ph) * 1.6f - .2f, 0f, 1f),
-                    sway(.05f, .21f, ph), sway(1.4f, .6f, ph));
-        }
-        // dark treeline
-        int segments = 300;
-        float[] top = new float[segments + 1];
-        for (int i = 0; i <= segments; i++) {
-            float a = i * TAU / segments;
-            top[i] = .03f + .05f * (float) Math.abs(Math.sin(a * 9 + 2)) + .03f * (float) Math.abs(Math.sin(a * 23 + 1)) + .02f * r.nextFloat();
-        }
-        top[segments] = top[0];
-        for (int i = 0; i < segments; i++) {
-            float a0 = i * TAU / segments, a1 = (i + 1) * TAU / segments;
-            m.ae(a0, -.06f, 0xFF02070A); m.ae(a1, -.06f, 0xFF02070A); m.ae(a1, top[i + 1], 0xFF02070A); m.ae(a0, top[i], 0xFF02070A);
-        }
-        emit(m, .0f, null, null);
-    }
     // ================================================================ four more skies
 
     // ----------------------------------------------------------------------- Prism
@@ -2258,9 +2504,10 @@ public final class SkyRenderer implements AutoCloseable {
                         glint(m, az, el, size * 9.0F, c, 22.0F * k, 0.0F);
                     }
                 }
+                if (i == perGroup / 3 || i == perGroup * 2 / 3) this.emit(m, spin, twinkle(group, i * 3 / perGroup), null);
             }
 
-            this.emit(m, spin, breathe(group * 2.1F, 1.1F + group * 0.55F, 0.42F), null);
+            this.emit(m, spin, twinkle(group, 2), null);
         }
     }
 
@@ -2772,10 +3019,7 @@ public final class SkyRenderer implements AutoCloseable {
                 float top = base + 0.12F + r.nextFloat() * 0.18F;
                 float w = 0.003F + r.nextFloat() * 0.003F;
                 int c = mix(primary, -1, 0.4F);
-                m.ae(az - w, base, alpha(c, 110.0F));
-                m.ae(az + w, base, alpha(c, 110.0F));
-                m.ae(az + w * 0.3F, top, alpha(secondary, 0.0F));
-                m.ae(az - w * 0.3F, top, alpha(secondary, 0.0F));
+                ray(m, az, base, top, w, c, 110.0F, secondary);
             }
 
             this.emit(m, 1.0F + group * 0.18F, breathe(group * 2.4F + 0.7F, 1.6F + group * 0.8F, 0.95F), sway(0.04F, 0.5F, group));
@@ -2826,6 +3070,8 @@ public final class SkyRenderer implements AutoCloseable {
     @Override public void close() {
         if (buffer != null) buffer.close();
         buffer = null;
+        if (image != null) image.close();
+        image = null;
         key = null;
         layers.clear();
         totalQuads = 0;

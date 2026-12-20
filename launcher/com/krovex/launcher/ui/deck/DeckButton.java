@@ -23,6 +23,7 @@ public class DeckButton extends JButton {
     private String count;
     private Integer minWidth;
     private final Press press = new Press(this);
+    private final Tilt tilt = new Tilt(this).install();
     private final Timer fade = new FrameTimer(event -> {
         float target = getModel().isRollover() && isEnabled() ? 1f : 0f;
         hover += (target - hover) * FrameTimer.ease(.055);
@@ -86,6 +87,9 @@ public class DeckButton extends JButton {
     @Override public Dimension getMinimumSize() { return fixedWidth ? new Dimension(height, height) : getPreferredSize(); }
     @Override public Dimension getMaximumSize() { return fixedWidth ? new Dimension(Integer.MAX_VALUE, height) : getPreferredSize(); }
 
+    /** Leans toward the mouse like the cards (see {@link Tilt}). */
+    @Override public void paint(Graphics graphics) { tilt.render(graphics, Math.min(height, getHeight()) / 2, super::paint); }
+
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Deck.aa(graphics);
         int w = getWidth(), h = getHeight();
@@ -131,10 +135,7 @@ public class DeckButton extends JButton {
                 g.drawString(count, x + m.stringWidth(shown) + 5, (h - fm.getHeight()) / 2f + fm.getAscent());
             }
         }
-        if (isFocusOwner() && isFocusPainted()) {
-            g.setColor(Deck.c(0xB3C4B5FD));
-            g.draw(Deck.round(.5f, by + .5f, w - 1, bh - 1, bh / 2f));
-        }
+        Focus.paint(this, g, 0, by, w, bh, bh / 2f);
         g.dispose();
     }
 }

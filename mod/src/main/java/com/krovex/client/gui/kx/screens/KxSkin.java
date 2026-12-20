@@ -67,22 +67,22 @@ public final class KxSkin {
                 boolean on = active(s, skin);
                 ctx.createNewRootLayer();
                 Kx.begin(ctx, mx, my, 900f);
+                frameU = Kx.u; frameW = Kx.W; frameH = Kx.H;
                 try {
                     if (on) skin.ui().draw(s, (System.nanoTime() - opened) / 1e9f);
-                    if (skin.when().test(s)) KxCorner.draw(s);
                 } finally { Kx.end(); }
             });
             ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
                 if (!skin.when().test(s)) return true;
                 Kx.mousePressed(click.x(), click.y(), click.button());
-                boolean pass = !active(s, skin) && !overCorner(click.x(), click.y());
+                boolean pass = !active(s, skin);
                 if (!pass) KxHost.unfocusVanilla(s);       // a Krovex field click focuses it again on release
                 return pass;
             });
             ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
                 if (!skin.when().test(s)) return true;
                 Kx.mouseReleased(click.x(), click.y(), click.button());
-                return !active(s, skin) && !overCorner(click.x(), click.y());
+                return !active(s, skin);
             });
             // the wheel scrolls Krovex lists (vanilla's lists underneath must not move)
             ScreenMouseEvents.allowMouseScroll(screen).register((s, mx, my, sh, sv) -> {
@@ -99,13 +99,11 @@ public final class KxSkin {
         });
     }
 
-    private static boolean active(Screen s, Skin skin) { return KxPrefs.get().customMenu && skin.when().test(s); }
+    private static boolean active(Screen s, Skin skin) { return KxSwap.menusOn() && skin.when().test(s); }
 
-    /** True when the gui point is over the corner switch (bottom-right, 360 x 56 design units). */
-    private static boolean overCorner(double gx, double gy) {
-        float x = (float) (gx * Kx.guiScale() / Kx.u), y = (float) (gy * Kx.guiScale() / Kx.u);
-        return x >= Kx.W - 40 - 360 && y >= Kx.H - 14 - 56 && x < Kx.W - 40 && y < Kx.H - 14;
-    }
+    /** Units of the last skinned frame: clicks arrive between frames, when Kx.u may hold a later HUD / overlay frame's. */
+    private static float frameU = 1, frameW, frameH;
+
 
     private static LevelLoadingScreen.WorldEntryReason reason(Screen s) {
         LevelLoadingScreen.WorldEntryReason r = KxHost.field(s, LevelLoadingScreen.WorldEntryReason.class);
@@ -124,6 +122,7 @@ public final class KxSkin {
             stage = (title != null ? title.getString() : "") + (task != null && pct > 0 ? " · " + task.getString() : "");
             if (stage.isBlank()) stage = Text.translatable("menu.working").getString();
         }
+        if (com.krovex.client.gui.kx.screens.title.TitleStyle.landscape()) { sceneLoading(age, "Loading", stage, pct < 0 ? -1 : pct / 100f); return; }
         KxHost.background(0);
         column(age, "KROVEX", stage, pct < 0 ? -1 : pct / 100f, false);
     }
@@ -142,7 +141,7 @@ public final class KxSkin {
         MinecraftClient mc = MinecraftClient.getInstance();
         String name = "";
         if (mc.getServer() != null) name = mc.getServer().getSaveProperties().getLevelName();
-        else if (mc.getCurrentServerEntry() != null) name = mc.getCurrentServerEntry().name;
+        else if (mc.getCurrentServerEntry() != null) name = com.krovex.client.features.StreamerMode.place(mc.getCurrentServerEntry().name);
         String stage;
         float progress = -1;
         if (s instanceof LevelLoadingScreen) {
@@ -153,15 +152,20 @@ public final class KxSkin {
             List<Text> texts = KxHost.fieldsOf(s, Text.class);
             stage = texts.isEmpty() ? Text.translatable("connect.connecting").getString() : texts.get(0).getString();
         }
-        // Joining.dc.html: the backdrop gradient (follows the theme) under a dark veil
-        Kx.rectRaw(0, 0, Kx.W, Kx.H, 0, Kx.backdrop());
-        Kx.rect(0, 0, Kx.W, Kx.H, 0, 0x590A021E);
-        column(age, "Joining world", name.isEmpty() ? stage : name + " · " + stage, progress, true);
+        if (com.krovex.client.gui.kx.screens.title.TitleStyle.landscape()) sceneLoading(age, name.isEmpty() ? "Joining world" : name, stage, progress);
+        else {
+            // Joining.dc.html: the backdrop gradient (follows the theme) under a dark veil
+            Kx.rectRaw(0, 0, Kx.W, Kx.H, 0, Kx.backdrop());
+            Kx.rect(0, 0, Kx.W, Kx.H, 0, 0x590A021E);
+            column(age, "Joining world", name.isEmpty() ? stage : name + " · " + stage, progress, true);
+        }
         // ConnectScreen keeps vanilla's Cancel button
         ClickableWidget cancel = KxHost.find(s, "gui.cancel");
         if (cancel != null) {
-            Kx.enter(age - .1f, .5f, 12, .97f, Kx.W / 2, 610);
-            if (KxHost.btn("join-cancel", cancel.getMessage().getString(), Kx.W / 2 - 110, 590, 220, 48, false, KxHost.active(cancel))) KxHost.press(cancel);
+            boolean scene = com.krovex.client.gui.kx.screens.title.TitleStyle.landscape();
+            float cxB = scene ? Kx.W - 72 - 220 : Kx.W / 2 - 110, cyB = scene ? Kx.H - 64 - 150 : 590;   // Scene: above the bar, right
+            Kx.enter(age - .1f, .5f, 12, .97f, cxB + 110, cyB + 20);
+            if (KxHost.btn("join-cancel", cancel.getMessage().getString(), cxB, cyB, 220, 48, false, KxHost.active(cancel))) KxHost.press(cancel);
             Kx.endEnter();
         }
     }
@@ -172,6 +176,60 @@ public final class KxSkin {
             try { f.setAccessible(true); return f.getFloat(s); } catch (ReflectiveOperationException | RuntimeException e) { return null; }
         }
         return null;
+    }
+
+    /**
+     * The Scene loading screen (title look "Scene"): your scene across the whole screen (the screenshot, or the
+     * block world's picture if the title has already made it; nothing is built here), and at the bottom the heading,
+     * the stage and a wide progress bar in colours taken from the scene you picked (time of day, tree kinds, weather;
+     * ScenePhoto.palette). Without a picture, a sky gradient in the same colours.
+     */
+    private static void sceneLoading(float age, String heading, String stage, float progress) {
+        var spec = com.krovex.client.gui.kx.screens.title.SceneSpec.current();
+        int[] pal = com.krovex.client.gui.kx.screens.title.ScenePhoto.palette(spec);
+        int light = pal[0], accent = pal[1], deep = pal[2];
+        float W = Kx.W, H = Kx.H;
+        Kx.rect(0, 0, W, H, 0, Kx.grad(180, 0xFF000000 | mixRgb(deep, accent, .55f), 0xFF000000 | deep));
+        float in = Math.clamp(age / .6f, 0f, 1f);
+        if (!com.krovex.client.gui.kx.screens.title.SceneSpec.photoStyle()
+                || !com.krovex.client.gui.kx.screens.title.ScenePhoto.draw(Kx.c, Kx.px(W), Kx.px(H), Kx.px(W / 2), in))
+            com.krovex.client.gui.kx.screens.title.SceneRenderer.drawFinished(Kx.c, Kx.px(W), Kx.px(H), in);
+        // veil: dark at the bottom where the text sits, a touch of the scene's colour over all of it
+        Kx.rect(0, 0, W, H, 0, 0x1A000000 | deep & 0xFFFFFF);
+        Kx.rect(0, H * .45f, W, H * .55f, 0, Kx.grad(180, 0x00000000 | deep & 0xFFFFFF, 0xE6000000 | deep & 0xFFFFFF));
+
+        float x = 72, bw = W - 144, by = H - 64;
+        Kx.enter(age, .5f, 12, .99f, W / 2, by);
+        // brand line, heading, stage
+        Kx.text("KROVEX", x, by - 176, Kx.sz(13), 800, 0xFF000000 | light, Kx.Font.HEAD);
+        float hs = 54, hw = KxBigText.width(heading, hs, .04f, true);
+        if (hw > bw * .7f) { hs *= bw * .7f / hw; hw = bw * .7f; }
+        KxBigText.drawCentered(heading, x + hw / 2, by - 150 + (54 - hs), hs, .04f, true, 0xFFFFFFFF);
+        Kx.text(Kx.fit(stage, bw * .7f, 16, 700), x, by - 74, 16, 700, 0xF0FFFFFF, Kx.Font.BODY);
+        // the scene chip on the right
+        String what = com.krovex.client.gui.kx.screens.title.ScenePhoto.label(spec);
+        float cw = Kx.chipW(what, 12);
+        Kx.chip(what, x + bw - cw, by - 72, 0x8C000000 | deep & 0xFFFFFF, 12);
+        // progress bar: the full width, in the scene's colours
+        Kx.rect(x, by - 30, bw, 10, 5, 0x40FFFFFF);
+        float f;
+        if (progress >= 0) f = Math.clamp(progress, .02f, 1f);
+        else {
+            float t = (Kx.time() % 4.8f) / 2.4f;
+            f = Kx.reduced() ? .5f : .08f + .86f * Kx.easeInOut(t <= 1 ? t : 2 - t);
+        }
+        Kx.shadow(x, by - 30, bw * f, 10, 5, 0, 16, 0x99000000 | accent & 0xFFFFFF);
+        Kx.rect(x, by - 30, bw * f, 10, 5, Kx.grad(90, 0xFF000000 | accent, 0xFF000000 | light));
+        String menuKey = com.krovex.client.gui.kx.KxBind.menuKey();
+        String tip = menuKey.isEmpty() ? "Tip: set a key for the Krovex menu in Controls" : "Tip: " + menuKey + " opens the Krovex menu";
+        Kx.text(tip, x, by, Kx.sz(12), 600, 0xB3FFFFFF);
+        Kx.endEnter();
+    }
+
+    private static int mixRgb(int a, int b, float t) {
+        int r = Math.round((a >> 16 & 255) * (1 - t) + (b >> 16 & 255) * t), g = Math.round((a >> 8 & 255) * (1 - t) + (b >> 8 & 255) * t),
+                bl = Math.round((a & 255) * (1 - t) + (b & 255) * t);
+        return r << 16 | g << 8 | bl;
     }
 
     /** The centred column of Loading / Joining: K tile, heading, stage line, progress bar, tip chip. */
@@ -212,7 +270,8 @@ public final class KxSkin {
         List<net.minecraft.client.gui.tab.Tab> tabs = KxHost.tabs(s);
         var nameField = first(tabs.size() > 0 ? KxHost.fields(KxHost.tabWidgets(tabs.get(0))) : KxHost.fields(ws));
         var seedField = first(tabs.size() > 1 ? KxHost.fields(KxHost.tabWidgets(tabs.get(1))) : List.of());
-        float px = 240 + KxHost.ox(), pw = 960, pad = 26, colH = 18 + 10 + 68 + 10 + 46 * 3 + 20;
+        float pw = Math.max(320, Math.min(960, Kx.W - 48)), px = (Kx.W - pw) / 2;   // a narrow window: every button stays on screen
+        float pad = 26, colH = 18 + 10 + 68 + 10 + 46 * 3 + 20;
         float ph = pad + 54 + 14 + colH + 14 + 18 + 14 + 52 + 14 + 52 + pad;
         float py = Math.min(120, (Kx.H - ph) / 2);
         Kx.enter(age, .5f, 12, .97f, px + pw / 2, py + ph / 2);
@@ -235,7 +294,13 @@ public final class KxSkin {
         cy += 68 + 10;
         ClickableWidget customize = KxHost.find(ws, "selectWorld.customizeType");
         boolean canCustomize = customize != null && customize.visible;
-        cycle(ws, "selectWorld.mapType", "World Type", wx, cy, canCustomize ? cw - 130 : cw);
+        ClickableWidget type = KxHost.find(ws, "selectWorld.mapType");
+        if (canCustomize && cw < 345 && type != null) {      // narrow: no room for name + value next to Customize, so just the value
+            String tid = "cw-selectWorld.mapType";
+            boolean on = KxHost.active(type);
+            if (KxHost.optionRow(tid, Kx.fit(KxHost.valueOf(type), cw - 130 - 28, 14, 700), null, wx, cy, cw - 130, on)) KxHost.press(type);
+            if (on && Kx.rightClickOn(tid, wx, cy, cw - 130, 46)) KxHost.press(type, true);
+        } else cycle(ws, "selectWorld.mapType", "World Type", wx, cy, canCustomize ? cw - 130 : cw);
         if (canCustomize && KxHost.btn("cw-customize", customize.getMessage().getString(), wx + cw - 120, cy, 120, 46, false, customize.active)) KxHost.press(customize);
         cy += 56;
         cycle(ws, "selectWorld.mapFeatures", "Generate Structures", wx, cy, cw);
@@ -280,7 +345,8 @@ public final class KxSkin {
         boolean inWorld = MinecraftClient.getInstance().world != null;
         if (inWorld) { Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xFF12072B); Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9); }
         else KxHost.background(.45f);
-        float px = 200 + KxHost.ox(), py = 64, pw = 1040, ph = 730, pad = 26;
+        float[] pr = KxHost.fitPanel(1040, 732);
+        float px = pr[0], py = pr[1], pw = pr[2], ph = pr[3], pad = 26;   // recentred / shrunk at every Menu size
         Kx.enter(age, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
@@ -289,7 +355,8 @@ public final class KxSkin {
         // search: Krovex look over vanilla's own search box (typing goes to it, the lists below filter by its text)
         var search = KxHost.field(s, net.minecraft.client.gui.widget.TextFieldWidget.class);
         String query = search == null ? "" : search.getText().trim().toLowerCase(java.util.Locale.ROOT);
-        if (search != null) searchField(s, search, "rp-search", "Search packs", x + w - 340, y + 2, 340);
+        float sw = Math.clamp(w - 390, 140f, 340f);                 // a narrow panel: the search box gives way to the title
+        if (search != null) searchField(s, search, "rp-search", "Search packs", x + w - sw, y + 2, sw);
         y += 54 + 14;
         float colH = py + ph - pad - 52 - 14 - y, cw = (w - 14) / 2;
         packColumn(s, "Available", "Not in use", shown(org.getDisabledPacks().toList(), query), false, x, y, cw, colH);

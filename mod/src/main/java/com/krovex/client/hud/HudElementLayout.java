@@ -88,6 +88,38 @@ public final class HudElementLayout {
         else { anchor = Anchor.TOP_CENTER; offsetYFraction = clampFrac(y, screenHeight); }
     }
 
+    /**
+     * The CPS chip must never cover the keystrokes panel. The shipped layout puts the chip a fixed share of the screen
+     * left of the panel, but the panel's size follows the GUI scale: at a scale bigger than the 1280 x 720 design (GUI
+     * scale Auto on a 1080p screen) the chip landed on the SPACE bar. Given both rectangles {x, y, w, h} on a screen
+     * {@code sw} x {@code sh}, returns the chip's new top-left: beside the panel on the side facing the middle of the
+     * screen with the bottoms lined up, else above it (lined up with its outer edge), else below it, skipping any spot
+     * that runs off the screen or covers {@code avoid} (the hotbar); null when the chip does not overlap the panel.
+     */
+    public static int[] dockBeside(int[] chip, int[] panel, int sw, int sh, int gap, int[] avoid) {
+        if (!overlaps(chip, panel)) return null;
+        int w = chip[2], h = chip[3];
+        boolean leftHalf = panel[0] + panel[2] / 2 < sw / 2;
+        int[][] spots = {
+                {leftHalf ? panel[0] + panel[2] + gap : panel[0] - gap - w, panel[1] + panel[3] - h},
+                {leftHalf ? panel[0] : panel[0] + panel[2] - w, panel[1] - gap - h},
+                {leftHalf ? panel[0] : panel[0] + panel[2] - w, panel[1] + panel[3] + gap}};
+        for (int[] p : spots) {
+            int[] r = {p[0], p[1], w, h};
+            if (p[0] >= 0 && p[1] >= 0 && p[0] + w <= sw && p[1] + h <= sh && (avoid == null || !overlaps(r, avoid))) return p;
+        }
+        return new int[] {Math.clamp(spots[1][0], 0, Math.max(0, sw - w)), Math.clamp(spots[1][1], 0, Math.max(0, sh - h))};
+    }
+
+    private static boolean overlaps(int[] a, int[] b) {
+        return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    }
+
+    /** The vanilla hotbar (with the off-hand slot on either side) in GUI px, scaled by {@code k} (1 = the real screen). */
+    public static int[] hotbarArea(int sw, int sh, float k) {
+        return new int[] {Math.round((sw / 2f - 91 - 29) * k), Math.round((sh - 23) * k), Math.round((182 + 58) * k), Math.round(23 * k)};
+    }
+
     private float clampFrac(int pixels, int total) {
         if (total <= 0) return 0f;
         return Math.max(0f, Math.min(1f, (float) pixels / total));
@@ -147,7 +179,7 @@ public final class HudElementLayout {
     public static HudElementLayout fromMap(String elementId, Map<String, Object> m) {
         HudElementLayout layout = new HudElementLayout(elementId);
         if (m == null) return layout;
-        try { layout.anchor = Anchor.valueOf((String) m.getOrDefault("anchor", "TOP_LEFT")); } catch (IllegalArgumentException ignored) {}
+        if (m.get("anchor") instanceof String a) try { layout.anchor = Anchor.valueOf(a); } catch (IllegalArgumentException ignored) {}
         layout.offsetXFraction = (float) doubleOr(m, "offsetXFraction", 0.02);
         layout.offsetYFraction = (float) doubleOr(m, "offsetYFraction", 0.02);
         layout.scale = (float) doubleOr(m, "scale", 1.0);

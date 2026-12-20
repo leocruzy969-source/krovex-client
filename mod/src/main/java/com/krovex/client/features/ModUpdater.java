@@ -23,11 +23,11 @@ import java.util.zip.ZipFile;
 /**
  * Keeps a hand-installed Krovex mod jar up to date (players who use the mod in another launcher). Once per game
  * start it reads the public version.json of the releases repo; if a newer mod is out it downloads the jar and its
- * signature, checks the signature with the Krovex update key (the same key the launcher's updates use) and that
- * the jar really is that newer version, and stages it. The swap happens AFTER the game has closed (Windows locks a
- * running jar): a small hidden helper waits for this game process to end, removes the old jar and puts the new one
- * in the mods folder. Jars the Krovex launcher manages are skipped (the launcher updates those itself).
- * Nothing personal is sent: two plain downloads from GitHub.
+ * signature, checks the signature with the Krovex update key and that the jar really is that newer version, and
+ * stages it. The new bytes are written into the installed jar while the game shuts down (Windows refuses to delete
+ * or rename an open jar, but allows writing into it), so no other program is started. The file keeps its old name;
+ * the version inside is what counts. Jars the Krovex launcher manages are skipped (the launcher updates those).
+ * Nothing personal is sent: plain downloads from GitHub.
  */
 public final class ModUpdater {
     public static final String ID = "auto-update";
@@ -91,8 +91,7 @@ public final class ModUpdater {
             String inside = jarVersion(staged);
             if (inside == null || compare(inside, current) <= 0) { Files.deleteIfExists(staged); log("downloaded jar is not newer ({}), ignored", inside); return; }
 
-            Path target = jar.resolveSibling("Krovex-Client-1.21.11-" + inside + ".jar");
-            if (!scheduleSwap(dir, staged, jar, target)) return;
+            installOnExit(staged, jar);
             log("{} downloaded, it replaces {} when the game closes", inside, current);
             MinecraftClient mc = MinecraftClient.getInstance();
             mc.execute(() -> net.minecraft.client.toast.SystemToast.show(mc.getToastManager(),
@@ -140,52 +139,23 @@ public final class ModUpdater {
         try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (NumberFormatException e) { return 0; }
     }
 
-    private static String ps(Path p) { return "'" + p.toAbsolutePath().toString().replace("'", "''") + "'"; }
-
-    /** Writes and starts the helper that swaps the jar once this game process has ended. */
-    private static boolean scheduleSwap(Path dir, Path staged, Path oldJar, Path newJar) throws Exception {
-        long pid = ProcessHandle.current().pid();
-        boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
-        if (!windows) {
-            // other systems allow replacing an open jar: do it when the JVM shuts down
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                try {
-                    Files.deleteIfExists(oldJar);
-                    Files.move(staged, newJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                } catch (Exception ignored) { }
-            }, "Krovex update swap"));
-            return true;
-        }
-        Path script = dir.resolve("apply-update.ps1");
-        String body = "$ErrorActionPreference = 'SilentlyContinue'\r\n"
-                + "$p = Get-Process -Id " + pid + " -ErrorAction SilentlyContinue\r\n"
-                + "if ($p) { $p.WaitForExit() }\r\n"
-                + "$old = " + ps(oldJar) + "; $new = " + ps(newJar) + "; $staged = " + ps(staged) + "\r\n"
-                + "if (-not (Test-Path -LiteralPath $staged)) { exit }\r\n"
-                + "for ($i = 0; $i -lt 60; $i++) {\r\n"
-                + "  if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }\r\n"
-                + "  if (-not (Test-Path -LiteralPath $old)) { Move-Item -LiteralPath $staged -Destination $new -Force; exit }\r\n"
-                + "  Start-Sleep -Seconds 1\r\n"
-                + "}\r\n";
-        Files.writeString(script, body, StandardCharsets.UTF_8);
-        String command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script.toAbsolutePath() + "\"";
-        // started through WMI so it is not a child of the game (some launchers end every child when the game ends)
-        // and through wscript, which has no console window to flash
-        Path vbs = dir.resolve("apply-update.vbs");
-        String vb = "Set s = GetObject(\"winmgmts:\\\\.\\root\\cimv2:Win32_ProcessStartup\").SpawnInstance_\r\n"
-                + "s.ShowWindow = 0\r\n"
-                + "Set p = GetObject(\"winmgmts:\\\\.\\root\\cimv2:Win32_Process\")\r\n"
-                + "p.Create \"" + command.replace("\"", "\"\"") + "\", Null, s, id\r\n";
-        Files.writeString(vbs, "\uFEFF" + vb, StandardCharsets.UTF_16LE);   // BOM: wscript then reads it as Unicode (paths with any letters)
-        try {
-            new ProcessBuilder("wscript.exe", "//B", "//Nologo", vbs.toAbsolutePath().toString()).start().waitFor(20, java.util.concurrent.TimeUnit.SECONDS);
-            return true;
-        } catch (Exception e) {
-            log("wscript failed ({}), using PowerShell", e.toString());
-        }
-        String launch = "$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
-                + "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='" + command.replace("'", "''") + "'; ProcessStartupInformation=$si} | Out-Null";
-        new ProcessBuilder("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", launch).start().waitFor(20, java.util.concurrent.TimeUnit.SECONDS);
-        return true;
+    /**
+     * Writes the verified download over the installed jar during shutdown. Only JDK code runs here, because the mod's
+     * own jar is the file being written. If the game is killed instead of closed, nothing happens and the next start
+     * downloads it again.
+     */
+    private static void installOnExit(Path staged, Path jar) {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                long size = Files.size(staged);
+                if (size <= 0 || Files.getFileStore(staged).getUsableSpace() < size) return;
+                try (var out = Files.newOutputStream(jar)) {          // truncates and writes in place
+                    Files.copy(staged, out);
+                }
+                Files.deleteIfExists(staged);
+            } catch (Exception ignored) {
+                // the jar stays as it was or the next start tries again
+            }
+        }, "Krovex update install"));
     }
 }

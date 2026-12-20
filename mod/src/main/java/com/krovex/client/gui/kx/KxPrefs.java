@@ -1,10 +1,11 @@
 package com.krovex.client.gui.kx;
 
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.config.ConfigFiles;
+import com.krovex.client.gui.kx.screens.title.SceneSpec;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,8 +24,9 @@ import java.util.Set;
  */
 public final class KxPrefs {
     public static final String PURPLE = "Purple Glass", MONO = "Monochrome", CUSTOM = "Custom", BLACK = "Black";
-    // Fixed-accent menu themes. The string is the value saved in ui-settings.json, so never rename one.
-    // Hue, surfaces, description and card order live in the theme table in Kx.
+    // Fixed menu themes (presets: a base + an accent). The string is the value saved in ui-settings.json, so never
+    // rename one. Base, accent, description and card order live in the theme table in Kx (newer presets such as
+    // "Arctic" or "Ember" only exist there).
     public static final String NIGHTFALL = "Nightfall";
     public static final String OCEAN = "Ocean", EMERALD = "Emerald", MINT = "Mint", SUNSET = "Sunset", GOLD = "Gold",
             CRIMSON = "Crimson", ROSE = "Rose", MIDNIGHT = "Midnight", OBSIDIAN_RED = "Obsidian Red";
@@ -33,6 +35,12 @@ public final class KxPrefs {
 
     public String theme = NIGHTFALL;
     public int hue = 0;                 // Custom theme accent: hue rotation in degrees from the purple
+    /** Custom theme: the base (a Kx base id: glass, nightfall, oled, graphite, slate, navy, warm, forest, wine). */
+    public String base = "glass";
+    /** Custom theme accent: saturation (0 = Silver .. 100) and brightness (50..180) in percent, after the hue above. */
+    public int accentSat = 100, accentBright = 100;
+    /** The colour last picked in the custom accent picker (0xRRGGBB, -1 = none): only keeps the picker's thumbs in place. */
+    public int accentRgb = -1;
     public boolean reduceAnimations, reduceBlur, largerText, highContrast, colourBlind;
     public boolean clickSounds = true, customMenu = true, customChat = true, playIntro = true;
     public int menuScale = 100;         // 80..130 step 5
@@ -54,14 +62,19 @@ public final class KxPrefs {
     /** Outline of HUD modules whose background is at 0%: width in tenths of a design px (10..60) and white or theme colour. */
     public int hudOutlineWidth = 25;
     public boolean hudOutlineTheme;
-    /** Pause screen look: the new one (STYLE_NEW, default, also for existing installs), the classic Krovex pause (STYLE_CLASSIC) or Minecraft's own (STYLE_VANILLA). */
+    /**
+     * Pause screen look: the new one (STYLE_NEW, default), the classic Krovex pause (STYLE_CLASSIC),
+     * Minecraft's own (STYLE_VANILLA), Spotlight or Dock. A choice saved in ui-settings.json is kept as it is.
+     */
     public String pauseStyle = STYLE_NEW;
     public static final String STYLE_VANILLA = "vanilla";
     /** The new pause screen with the camera swung round to look at your real player (PauseCam). */
     public static final String STYLE_SPOTLIGHT = "spotlight";
+    /** Your player in front of the blurred world, every button in one bar at the bottom (PauseDock). */
+    public static final String STYLE_DOCK = "dock";
 
     /**
-     * The pause look as one choice: 0 New, 1 Krovex classic, 2 Vanilla. Vanilla is also shown when the older "Custom Pause
+     * The pause look as one choice: 0 New, 1 Krovex classic, 2 Vanilla, 3 Spotlight, 4 Dock. Vanilla is also shown when the older "Custom Pause
      * Appearance" switch (escape-menu.json) is off, so the two never disagree.
      */
     public static int pauseChoice() {
@@ -69,13 +82,14 @@ public final class KxPrefs {
         var esc = com.krovex.client.KrovexClientMod.escapeMenuSettings();
         if (STYLE_VANILLA.equals(p.pauseStyle) || (esc != null && !esc.customPauseAppearanceEnabled())) return 2;
         if (STYLE_SPOTLIGHT.equals(p.pauseStyle)) return 3;
+        if (STYLE_DOCK.equals(p.pauseStyle)) return 4;
         return STYLE_CLASSIC.equals(p.pauseStyle) ? 1 : 0;
     }
 
-    /** Sets the pause look (0 New, 1 Krovex classic, 2 Vanilla) and saves; New / classic also turn Custom Pause Appearance back on. */
+    /** Sets the pause look (numbers as in pauseChoice) and saves; every Krovex look also turns Custom Pause Appearance back on. */
     public static void setPauseChoice(int i) {
         KxPrefs p = get();
-        p.pauseStyle = i == 3 ? STYLE_SPOTLIGHT : i == 2 ? STYLE_VANILLA : i == 1 ? STYLE_CLASSIC : STYLE_NEW;
+        p.pauseStyle = i == 4 ? STYLE_DOCK : i == 3 ? STYLE_SPOTLIGHT : i == 2 ? STYLE_VANILLA : i == 1 ? STYLE_CLASSIC : STYLE_NEW;
         p.save();
         var esc = com.krovex.client.KrovexClientMod.escapeMenuSettings();
         if (i != 2 && esc != null && !esc.customPauseAppearanceEnabled()) {
@@ -83,6 +97,31 @@ public final class KxPrefs {
             esc.save(KrovexConfigPaths.escapeMenuSettingsFile());
         }
     }
+    /**
+     * Title screen look when Custom menu is on: the classic Krovex title (default), the Scene (a Minecraft landscape
+     * you can change), the Gateway (a stone hall that opens onto your sky), the Dock (your player, the buttons in a bar), or Minecraft's own. The strings are saved in ui-settings.json, so never rename one.
+     */
+    public static final String TITLE_SCENE = "scene", TITLE_GATEWAY = "gateway", TITLE_DOCK = "dock", TITLE_CLASSIC = "classic", TITLE_VANILLA = "vanilla";
+    public String titleStyle = TITLE_CLASSIC;
+    /** Scene title background: "photo" (Screenshot) or "world" (Block world); "" = not chosen yet, SceneSpec.style decides. */
+    public String sceneStyle = "";
+    /** Scene title, Screenshot style: land and tree kind; "" = not picked there yet, taken from the block world's if possible. */
+    public String scenePhotoLand = "", scenePhotoTree = "";
+    /**
+     * Scene title, Block world style (see title.SceneSpec for the allowed values): land, tree kinds (comma list), tree amount
+     * 0 none / 1 few / 2 many. The defaults of all scene fields are SceneSpec.DEFAULT.
+     */
+    public String sceneLand = "hills", sceneTrees = "cherry";
+    public int sceneTreeAmount = 2;
+    /** Scene title: time of day (sunrise, day, sunset, night, cycle) and weather (clear, rain, snow). */
+    public String sceneTime = "day", sceneWeather = "clear";
+    public boolean sceneClouds = true, sceneWater = true, sceneFlowers = true, sceneFireflies = true, scenePuddles = false;
+    /** Scene title: how much rain and snow falls (1 = normal, .1 to 2). */
+    public float sceneRain = 1, sceneSnow = 1;
+    /** Scene title: the random seed of the landscape (Randomize picks a new one). */
+    public int sceneSeed = 52;
+    /** Dock (pause and title): the blurred world instead of the Scene landscape (pause only), and the landscape blurred on the pause screen / on the title. */
+    public boolean dockWorld, dockBlur = true, dockTitleBlur;
     /** New pause screen: which widget cards show at the bottom left. */
     public boolean pauseMedia = true, pausePerf = true, pausePlayer = true;
     public boolean setupDone;
@@ -112,9 +151,14 @@ public final class KxPrefs {
         Path f = file();
         if (!Files.exists(f)) { p.freshFile = true; return p; }
         try {
-            Map<String, Object> m = Json.parseObject(Files.readString(f, StandardCharsets.UTF_8));
+            Map<String, Object> m = Json.parseObject(ConfigFiles.readText(f));
             p.theme = m.get("theme") instanceof String s && validTheme(s) ? s : PURPLE;
             p.hue = num(m, "hue", 0) % 360;
+            // files from before the base + accent split have none of these: Custom then stays Glass + the hue above
+            p.base = m.get("base") instanceof String b && Kx.baseIndex(b) >= 0 ? b : "glass";
+            p.accentSat = Math.clamp(num(m, "accentSat", 100), 0, 100);
+            p.accentBright = Math.clamp(num(m, "accentBright", 100), 50, 180);
+            p.accentRgb = num(m, "accentRgb", -1);
             p.reduceAnimations = bool(m, "reduceAnimations", false);
             p.reduceBlur = bool(m, "reduceBlur", false);
             p.largerText = bool(m, "largerText", false);
@@ -135,10 +179,18 @@ public final class KxPrefs {
             p.deckSidebar = bool(m, "deckSidebar", false);
             p.hudOutlineWidth = Math.clamp(num(m, "hudOutlineWidth", 25), 10, 60);
             p.hudOutlineTheme = bool(m, "hudOutlineTheme", false);
-            p.pauseStyle = STYLE_CLASSIC.equals(m.get("pauseStyle")) ? STYLE_CLASSIC
+            // the test builds 0.1.253 - 0.1.269 saved "classic" as their default, which nobody picked: those get the new one
+            boolean classic = STYLE_CLASSIC.equals(m.get("pauseStyle"))
+                    && !(m.get("lastVersion") instanceof String v && v.matches("0\\.1\\.2(5[3-9]|6\\d)"));
+            p.pauseStyle = classic ? STYLE_CLASSIC
                     : STYLE_VANILLA.equals(m.get("pauseStyle")) ? STYLE_VANILLA
-                    : STYLE_SPOTLIGHT.equals(m.get("pauseStyle")) ? STYLE_SPOTLIGHT : STYLE_NEW;
+                    : STYLE_SPOTLIGHT.equals(m.get("pauseStyle")) ? STYLE_SPOTLIGHT
+                    : STYLE_DOCK.equals(m.get("pauseStyle")) ? STYLE_DOCK : STYLE_NEW;
+            loadTitle(p, m);
             p.pauseMedia = bool(m, "pauseMedia", true);
+        p.dockWorld = bool(m, "dockWorld", false);
+        p.dockBlur = bool(m, "dockBlur", true);
+        p.dockTitleBlur = bool(m, "dockTitleBlur", false);
             p.pausePerf = bool(m, "pausePerf", true);
             p.pausePlayer = bool(m, "pausePlayer", true);
             p.setupDone = bool(m, "setupDone", false);
@@ -150,8 +202,12 @@ public final class KxPrefs {
             if (m.get("favouriteModules") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteModules.add(s);
             if (m.get("favouriteSkies") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteSkies.add(s);
             if (m.get("favouriteServers") instanceof List<?> l) for (Object o : l) if (o instanceof String s) p.favouriteServers.add(s);
-        } catch (IOException | RuntimeException ignored) {
-            // unreadable: keep defaults, the next save rewrites it
+        } catch (IOException | RuntimeException e) {
+            // unreadable: defaults, the old file is kept as ui-settings.json.broken. It existed, so this is not a first
+            // launch: the setup must not come back
+            ConfigFiles.keepBroken(f, e);
+            p = new KxPrefs();
+            p.setupDone = true;
         }
         return p;
     }
@@ -161,6 +217,10 @@ public final class KxPrefs {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("theme", theme);
         m.put("hue", hue);
+        m.put("base", base);
+        m.put("accentSat", accentSat);
+        m.put("accentBright", accentBright);
+        m.put("accentRgb", accentRgb);
         m.put("reduceAnimations", reduceAnimations);
         m.put("reduceBlur", reduceBlur);
         m.put("largerText", largerText);
@@ -182,6 +242,26 @@ public final class KxPrefs {
         m.put("hudOutlineWidth", hudOutlineWidth);
         m.put("hudOutlineTheme", hudOutlineTheme);
         m.put("pauseStyle", pauseStyle);
+        m.put("titleStyle", titleStyle);
+        m.put("sceneStyle", sceneStyle);
+        m.put("scenePhotoLand", scenePhotoLand);
+        m.put("scenePhotoTree", scenePhotoTree);
+        m.put("sceneLand", sceneLand);
+        m.put("sceneTrees", sceneTrees);
+        m.put("sceneTreeAmount", sceneTreeAmount);
+        m.put("sceneTime", sceneTime);
+        m.put("sceneWeather", sceneWeather);
+        m.put("sceneClouds", sceneClouds);
+        m.put("sceneWater", sceneWater);
+        m.put("scenePuddles", scenePuddles);
+        m.put("sceneRain", (double) sceneRain);
+        m.put("sceneSnow", (double) sceneSnow);
+        m.put("sceneFlowers", sceneFlowers);
+        m.put("sceneFireflies", sceneFireflies);
+        m.put("sceneSeed", sceneSeed);
+        m.put("dockWorld", dockWorld);
+        m.put("dockBlur", dockBlur);
+        m.put("dockTitleBlur", dockTitleBlur);
         m.put("pauseMedia", pauseMedia);
         m.put("pausePerf", pausePerf);
         m.put("pausePlayer", pausePlayer);
@@ -194,14 +274,34 @@ public final class KxPrefs {
         m.put("favouriteModules", new ArrayList<Object>(favouriteModules));
         m.put("favouriteSkies", new ArrayList<Object>(favouriteSkies));
         m.put("favouriteServers", new ArrayList<Object>(favouriteServers));
-        try {
-            Files.createDirectories(file().getParent());
-            Path tmp = file().resolveSibling("ui-settings.json.tmp");
-            Files.writeString(tmp, Json.write(m, true), StandardCharsets.UTF_8);
-            Files.move(tmp, file(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ignored) {
-            // a lost preference is not worth crashing for
+        ConfigFiles.save(file(), Json.write(m, true));
+    }
+
+    /**
+     * Reads the title screen settings from {@code m} (ui-settings.json or a share code); a missing or unknown value keeps
+     * what {@code p} has, so older files load with the defaults.
+     */
+    public static void loadTitle(KxPrefs p, Map<?, ?> m) {
+        if (m.get("titleStyle") instanceof String s && (TITLE_SCENE.equals(s) || TITLE_GATEWAY.equals(s) || TITLE_DOCK.equals(s) || TITLE_CLASSIC.equals(s) || TITLE_VANILLA.equals(s))) p.titleStyle = s;
+        if (m.get("sceneStyle") instanceof String || m.get("sceneLand") instanceof String) {
+            // a scene from before there were two styles only has a land and trees: those decide the style (SceneSpec.style)
+            p.sceneStyle = m.get("sceneStyle") instanceof String s && SceneSpec.validStyle(s) ? s : "";
+            p.scenePhotoLand = m.get("scenePhotoLand") instanceof String s && SceneSpec.validLand(s) ? s : "";
+            p.scenePhotoTree = m.get("scenePhotoTree") instanceof String s && SceneSpec.index(SceneSpec.TREES, s) >= 0 ? s : "";
         }
+        if (m.get("sceneLand") instanceof String s && SceneSpec.validLand(s)) p.sceneLand = s;
+        if (m.get("sceneTrees") instanceof String s) p.sceneTrees = SceneSpec.cleanTrees(s);
+        if (m.get("sceneTreeAmount") instanceof Number n) p.sceneTreeAmount = Math.clamp(n.intValue(), 0, 2);
+        if (m.get("sceneTime") instanceof String s && SceneSpec.validTime(s)) p.sceneTime = s;
+        if (m.get("sceneWeather") instanceof String s && SceneSpec.validWeather(s)) p.sceneWeather = s;
+        if (m.get("sceneClouds") instanceof Boolean b) p.sceneClouds = b;
+        if (m.get("sceneWater") instanceof Boolean b) p.sceneWater = b;
+        if (m.get("scenePuddles") instanceof Boolean b) p.scenePuddles = b;
+        if (m.get("sceneRain") instanceof Number n) p.sceneRain = Math.clamp(n.floatValue(), .1f, 2f);
+        if (m.get("sceneSnow") instanceof Number n) p.sceneSnow = Math.clamp(n.floatValue(), .1f, 2f);
+        if (m.get("sceneFlowers") instanceof Boolean b) p.sceneFlowers = b;
+        if (m.get("sceneFireflies") instanceof Boolean b) p.sceneFireflies = b;
+        if (m.get("sceneSeed") instanceof Number n) p.sceneSeed = n.intValue();
     }
 
     private static boolean bool(Map<String, Object> m, String k, boolean def) { return m.get(k) instanceof Boolean b ? b : def; }

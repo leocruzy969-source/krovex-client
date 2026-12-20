@@ -48,7 +48,7 @@ final class DeckMenusPage {
     private static List<Section> sections() {
         if (sections != null) return sections;
         List<DeckModules.Setting> pause = List.of(
-                new DeckModules.Choice("Pause menu", new String[] {"New", "Krovex classic", "Vanilla", "Spotlight"},
+                new DeckModules.Choice("Pause menu", com.krovex.client.gui.kx.screens.pause.PauseStyle.LABELS,
                         KxPrefs::pauseChoice, KxPrefs::setPauseChoice),
                 new DeckModules.Bool("Media card", () -> p().pauseMedia, v -> { p().pauseMedia = v; p().save(); }),
                 new DeckModules.Bool("Performance card", () -> p().pausePerf, v -> { p().pausePerf = v; p().save(); }),
@@ -75,7 +75,9 @@ final class DeckMenusPage {
                             if (n != p().backgroundOpacity) { p().backgroundOpacity = n; dirtyPrefs = true; }
                         }, null));
         List<DeckModules.Setting> screens = List.of(
-                new DeckModules.Bool("Krovex screens", () -> p().customMenu, v -> { p().customMenu = v; p().save(); }));
+                new DeckModules.Bool("Krovex screens", () -> p().customMenu, v -> { p().customMenu = v; p().save(); }),
+                new DeckModules.Choice("Title screen", com.krovex.client.gui.kx.screens.title.TitleStyle.LABELS,
+                        com.krovex.client.gui.kx.screens.title.TitleStyle::choice, com.krovex.client.gui.kx.screens.title.TitleStyle::setChoice));
         sections = List.of(
                 new Section("pause", "Pause menu", "What Esc shows in a world. The three cards are on the new pause screen.",
                         "M6 4h4v16H6zM14 4h4v16h-4z", pause, new DeckControls.Ids("menus-pause", pause)),

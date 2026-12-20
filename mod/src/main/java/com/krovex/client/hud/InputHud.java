@@ -57,8 +57,9 @@ final class InputHud {
         final int base = Glass.accent;                   // each module may use its own colour (ModuleColour)
         if (showKeys) {
             Glass.accent = com.krovex.client.features.ModuleColour.accent("keystrokes", base);
+            HudContrast.begin("keystrokes", bounds == null);
             try { keyRect = full() ? drawFull(context, client, keys, left, right) : drawCompact(context, client, keys); }
-            finally { Glass.accent = base; }
+            finally { Glass.accent = base; HudContrast.end("keystrokes", keyRect, bounds == null); }
             TabFade.seen("keystrokes", keyRect);
             if (bounds != null) bounds.put("keystrokes", keyRect);
         }
@@ -70,12 +71,26 @@ final class InputHud {
             moved.dragTo(Math.max(0, keyRect.x + keyRect.width - cw), Math.max(0, keyRect.y - ch - 5), sw, sh, cw, ch, 0);
             moved.setScale(cps.scale());
             cps = moved;
+        } else if (showCps && keyRect != null) {
+            // never on top of the keystrokes (the shipped spot covered the SPACE bar at big GUI scales): dock beside them
+            java.awt.Rectangle cr = HudWidgets.chipArea(context, cps, Integer.toString(left), "CPS");
+            int sw = context.getScaledWindowWidth(), sh = context.getScaledWindowHeight();
+            int[] at = HudElementLayout.dockBeside(new int[] {cr.x, cr.y, cr.width, cr.height},
+                    new int[] {keyRect.x, keyRect.y, keyRect.width, keyRect.height}, sw, sh, Math.max(2, Math.round(7 * cps.scale())),
+                    HudElementLayout.hotbarArea(sw, sh, 1f));
+            if (at != null) {
+                HudElementLayout moved = new HudElementLayout("cps-counter");
+                moved.dragTo(at[0], at[1], sw, sh, cr.width, cr.height, 0);
+                moved.setScale(cps.scale());
+                cps = moved;
+            }
         }
         if (showCps) {
             Glass.accent = com.krovex.client.features.ModuleColour.accent("cps-counter", base);
-            java.awt.Rectangle r;
+            java.awt.Rectangle r = null;
+            HudContrast.begin("cps-counter", bounds == null);
             try { r = HudWidgets.chip(context, cps, "cps-counter", HudWidgets.CURSOR, Integer.toString(left), "CPS"); }
-            finally { Glass.accent = base; }
+            finally { Glass.accent = base; HudContrast.end("cps-counter", r, bounds == null); }
             TabFade.seen("cps-counter", r);
             if (bounds != null) bounds.put("cps-counter", r);
         }

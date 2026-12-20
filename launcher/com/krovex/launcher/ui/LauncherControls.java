@@ -50,6 +50,7 @@ final class LauncherControls {
                 g.fillOval(x, 5, knob, knob);
                 g.setColor(Color.WHITE);
                 g.fillOval(x, 4, knob, knob);
+                com.krovex.launcher.ui.deck.Focus.paint(this, g, 0, 0, getWidth(), getHeight(), getHeight() / 2f);
                 g.dispose();
             }
         };
@@ -97,6 +98,7 @@ final class LauncherControls {
                     g.setColor(LauncherStyle.EDGE);
                     g.drawRoundRect(x, y, 19, 19, 7, 7);
                 }
+                com.krovex.launcher.ui.deck.Focus.paint(c, g, x, y, 20, 20, 5);
                 g.dispose();
             }
         };
@@ -200,6 +202,9 @@ final class LauncherControls {
                     g.fillRoundRect(0, 0, getWidth(), getHeight(), 28, 28);
                     g.dispose();
                 }
+                Graphics2D f = Glass.aa(graphics);
+                com.krovex.launcher.ui.deck.Focus.paint(this, f, 0, 0, getWidth(), getHeight(), 14);
+                f.dispose();
                 super.paintComponent(graphics);
             }
         };

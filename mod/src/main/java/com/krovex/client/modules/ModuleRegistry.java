@@ -32,8 +32,6 @@ public final class ModuleRegistry {
                     "Separate volume for rain and thunder, without ducking other sounds.", true),
             new ModuleDefinition("dynamic-hud", "Dynamic HUD", ModuleCategory.HUD,
                     "HUD widgets fade out when nothing changes and fade back in on activity.", true),
-            new ModuleDefinition("keybind-conflicts", "Keybind Conflicts", ModuleCategory.HUD,
-                    "Asks before you bind a Krovex key that another mod or the game already uses.", true),
             new ModuleDefinition("puddles", "Storm Shader", ModuleCategory.RENDERING,
                     "Reflective puddles, haze, glow and a moody colour grade. Puddles mirror the sky, including your Krovex sky.", true),
             new ModuleDefinition("player-outline", "Player Outline", ModuleCategory.RENDERING,
@@ -57,7 +55,7 @@ public final class ModuleRegistry {
             new ModuleDefinition("toggle-sprint", "Toggle Sprint", ModuleCategory.UTILITY,
                     "Tap sprint (or sneak) once to keep it on, tap again to stop. Shows a small label.", true),
             new ModuleDefinition("chat-plus", "Better Chat", ModuleCategory.UTILITY,
-                    "Timestamps, repeated messages stacked as x2 / x3, new lines fade in, tinted background, right-click to copy.", true),
+                    "Search, tabs, word filters, symbols and a key to peek at chat. Also timestamps, stacked repeats and right-click to copy.", true),
             new ModuleDefinition("own-nametag", "Own Nametag", ModuleCategory.RENDERING,
                     "Shows your own nametag above your head in third person (F5).", true),
             new ModuleDefinition("hit-colour", "Damage Tint", ModuleCategory.RENDERING,
@@ -128,7 +126,23 @@ public final class ModuleRegistry {
             new ModuleDefinition("block-overlay", "Block Overlay", ModuleCategory.RENDERING,
                     "Fills the block you are looking at with a see-through colour.", true),
             new ModuleDefinition("item-physics", "Item Physics", ModuleCategory.RENDERING,
-                    "Dropped items lie flat on the ground instead of floating and spinning.", true)
+                    "Dropped items lie flat on the ground instead of floating and spinning.", true),
+            new ModuleDefinition("attack-indicator", "Attack Indicator", ModuleCategory.COMBAT,
+                    "Shows how ready your next hit is at the crosshair, as a bar, ring or dot. Also spear charge and more, each with its own switch.", true),
+            new ModuleDefinition("tier-tagger", "Tier Tagger", ModuleCategory.COMBAT,
+                    "Shows a player's PvP tier next to their name, from the tier list and gamemode you pick.", true),
+            new ModuleDefinition("inventory-tools", "Inventory Tools", ModuleCategory.RENDERING,
+                    "Search your inventory and chests, lock slots so you can't drop them, and see enchants, potions and rarity on the items.", true),
+            new ModuleDefinition("heart-hunger", "Heart and Hunger Colours", ModuleCategory.RENDERING,
+                    "Recolour your hearts and your hunger bar. Works together with Saturation.", true),
+            new ModuleDefinition("tnt-timer", "TNT Timer", ModuleCategory.RENDERING,
+                    "Shows over lit TNT how many seconds are left until it explodes.", true),
+            new ModuleDefinition("cobweb-outline", "Cobweb Outline", ModuleCategory.RENDERING,
+                    "Draws a coloured outline around cobwebs you can see, so you don't run into them.", true),
+            new ModuleDefinition("clear-glass", "Clear Glass", ModuleCategory.RENDERING,
+                    "Glass without the streaks and lines in it, so you can look straight through.", true),
+            new ModuleDefinition("streamer-mode", "Streamer Mode", ModuleCategory.UTILITY,
+                    "Hides server addresses and coordinates on your screen while you record or stream.", true)
     );
 
     private ModuleRegistry() {}

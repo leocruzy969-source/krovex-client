@@ -83,12 +83,23 @@ public final class Press {
 
     public boolean active() { return down || squeeze > .005f || flash > .01f || releasedAt != 0; }
 
-    /** Squeezes {@code g} around the middle of a w x h box (a no-op at rest). */
-    public void apply(Graphics2D g, float w, float h) {
-        float s = scale();
+    /**
+     * Squeezes {@code g} around the middle of a w x h box (a no-op at rest). See {@link #squeeze}.
+     */
+    public void apply(Graphics2D g, float w, float h) { squeeze(g, w, h, scale()); }
+
+    /**
+     * Sizes {@code g} around the middle of a w x h box and clips it to that box. Without the clip, the little room that
+     * opens between the smaller shape and the component's edge made the painters think there is space for the shape's
+     * shadow (Glass.roomAround). The shadow was then cut off at the component's edge: a square box around the button for
+     * as long as the click lasted. Never bigger than the box, for the same reason (the pill's round ends were cut flat).
+     */
+    public static void squeeze(Graphics2D g, float w, float h, float scale) {
+        float s = Math.min(1f, scale);
         if (Math.abs(s - 1f) < .0005f) return;
         g.translate(w / 2f, h / 2f);
         g.scale(s, s);
         g.translate(-w / 2f, -h / 2f);
+        g.clip(new java.awt.geom.Rectangle2D.Float(0, 0, w, h));
     }
 }

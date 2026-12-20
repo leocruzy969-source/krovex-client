@@ -6,6 +6,7 @@
   "description": "In-game interface, modules, HUD editor, and themes for Krovex Client. Works standalone in any Fabric-compatible launcher -- no Krovex Launcher or account required.",
   "authors": ["Krovex"],
   "contact": {},
+  "icon": "assets/krovex-client/icon.png",
   "license": "LicenseRef-All-Rights-Reserved",
   "environment": "client",
   "entrypoints": {

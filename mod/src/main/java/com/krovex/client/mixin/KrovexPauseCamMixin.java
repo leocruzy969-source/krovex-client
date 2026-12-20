@@ -21,6 +21,7 @@ abstract class KrovexPauseCamMixin {
     private void krovexPauseCam(World area, Entity focused, boolean thirdPerson, boolean inverseView, float tickDelta, CallbackInfo ci) {
         Camera self = (Camera) (Object) this;
         PauseCam.Pose p = PauseCam.pose(focused, tickDelta, self.getCameraPos(), self.getYaw(), self.getPitch());
+        if (p == null) p = com.krovex.client.features.Stage.pose(focused, tickDelta, self.getCameraPos(), self.getYaw(), self.getPitch());
         if (p == null) return;
         method_19327(p.x(), p.y(), p.z());
         method_19325(p.yaw(), p.pitch());

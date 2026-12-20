@@ -126,6 +126,8 @@ public final class InstancePage extends JPanel implements DeckPage {
     private final Runnable onInstanceChanged;
     private final Consumer<Installation> onDeleted;
     private record ActiveLaunch(LaunchSession session, String status) {}
+    private MicrosoftAccount launchAccount;
+    private boolean launchRetried;
     private static final Map<String, ActiveLaunch> ACTIVE_LAUNCHES = new HashMap<>();
     /** When each instance's current launch began: crash files newer than this belong to it. */
     private static final Map<String, Long> LAUNCH_STARTED = new HashMap<>();
@@ -388,7 +390,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         @Override public Dimension getPreferredSize() { return new Dimension(getFontMetrics(font()).stringWidth(label) + 16, 14); }
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = Deck.aa(graphics);
-            Color ink = hover || isFocusOwner() ? Deck.c(Deck.L1) : Deck.muted();
+            Color ink = hover || com.krovex.launcher.ui.deck.Focus.ring(this) ? Deck.c(Deck.L1) : Deck.muted();
             DeckIcons.paint(g, "arrowLeft", 0, (getHeight() - 10) / 2f, 10, ink, 1.8f);
             Deck.centredText(g, label, font(), ink, 15, 0, getHeight());
             g.dispose();
@@ -602,7 +604,15 @@ public final class InstancePage extends JPanel implements DeckPage {
             statusLabel.setText("Sign in with a Microsoft account that owns Minecraft: Java Edition before playing.");
             return;
         }
+        startLaunch(account, false);
+    }
+
+    /** One launch attempt. A launch that fails on its own is tried once more before the player is told. */
+    private void startLaunch(MicrosoftAccount account, boolean retry) {
         LaunchSession session = new LaunchSession();
+        launchAccount = account;
+        launchRetried = retry;
+        launchNote(retry ? "Trying again" : "Launch pressed");
         ACTIVE_LAUNCHES.put(installation.id(), new ActiveLaunch(session, "Preparing to launch\u2026"));
         LAUNCH_STARTED.put(installation.id(), System.currentTimeMillis());
         refreshLaunchButtons();
@@ -620,14 +630,20 @@ public final class InstancePage extends JPanel implements DeckPage {
             case GameLauncher.Progress progress -> ACTIVE_LAUNCHES.put(id, new ActiveLaunch(session,
                     progress.phase() + ": " + progress.completed() + "/" + progress.total()));
             case GameLauncher.Started started -> {
+                launchNote("Minecraft process started");
                 ACTIVE_LAUNCHES.put(id, new ActiveLaunch(session, "Running\u2026"));
                 installationStore.touch(installation);
-                if (preferences.flag("behavior.minimize", true) && launcherWindow != null) {
+                if (preferences.flag("behavior.minimize", false) && launcherWindow != null) {
                     launcherWindow.setExtendedState(launcherWindow.getExtendedState() | java.awt.Frame.ICONIFIED);
                 }
             }
             case GameLauncher.Failed failure -> {
                 ACTIVE_LAUNCHES.remove(id);
+                launchNote("Failed: " + failure.readableMessage() + (failure.cause() == null ? "" : " [" + failure.cause() + "]"));
+                if (failure.cause() != null && !session.isStopping() && !launchRetried) {
+                    retryLaunch();
+                    return;
+                }
                 showingLaunchStatus = false;
                 statusLabel.setText(failure.readableMessage());
                 if (backgroundFailure != null && !isShowing()) backgroundFailure.accept(failure.readableMessage());
@@ -639,6 +655,21 @@ public final class InstancePage extends JPanel implements DeckPage {
                         : "Closed (exit code " + stopped.exitCode() + ").");
                 installationStore.recordPlaytime(installation, stopped.secondsPlayed());
                 Long began = LAUNCH_STARTED.remove(id);
+                launchNote("Game process ended after " + stopped.secondsPlayed() + " s" + (session.isStopping() ? " (Stop pressed)" : ""));
+                // Gone without ever writing its own log = it never opened (a player closing it always leaves a log)
+                if (began != null && !session.isStopping() && !gameWroteLog(began)) {
+                    launchNote("Minecraft closed before it wrote a log");
+                    if (!launchRetried) {
+                        retryLaunch();
+                        return;
+                    }
+                    statusLabel.setText("Minecraft closed before it opened, twice. Details are in krovex-launcher-logs/launch-history.log.");
+                    if (launcherWindow != null) {
+                        launcherWindow.setExtendedState(launcherWindow.getExtendedState() & ~java.awt.Frame.ICONIFIED);
+                        launcherWindow.toFront();
+                    }
+                    if (backgroundFailure != null && !isShowing()) backgroundFailure.accept(statusLabel.getText());
+                }
                 if (began != null && !session.isStopping()) checkForCrash(installation.gameDirectory(), began);
                 if (preferences.flag("behavior.refocus", false) && launcherWindow != null) {
                     launcherWindow.setExtendedState(launcherWindow.getExtendedState() & ~java.awt.Frame.ICONIFIED);
@@ -651,8 +682,35 @@ public final class InstancePage extends JPanel implements DeckPage {
         stats.repaint();
     }
 
+    private void retryLaunch() {
+        startLaunch(launchAccount, true);
+        statusLabel.setText("Minecraft did not start. Trying again\u2026");
+        refreshLaunchButtons();
+    }
+
+    /** True when the game itself wrote logs/latest.log after this launch began. */
+    private boolean gameWroteLog(long began) {
+        try {
+            var log = installation.gameDirectory().resolve("logs").resolve("latest.log");
+            return Files.isRegularFile(log) && Files.getLastModifiedTime(log).toMillis() >= began - 2000;
+        } catch (IOException e) {
+            return true;   // unreadable: never start a second copy on a guess
+        }
+    }
+
+    /** One dated line per launch step, kept across launches so a failed start can be looked up later. */
+    private void launchNote(String text) {
+        try {
+            var file = installation.gameDirectory().resolve("krovex-launcher-logs").resolve("launch-history.log");
+            Files.createDirectories(file.getParent());
+            if (Files.exists(file) && Files.size(file) > 200_000) Files.delete(file);
+            Files.writeString(file, java.time.LocalDateTime.now().withNano(0) + "  " + text + System.lineSeparator(),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException ignored) { }
+    }
+
     private void showMoreMenu(Component anchor) {
-        JPopupMenu menu = new JPopupMenu();
+        JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
         JMenuItem settings = new JMenuItem("Settings");
         settings.addActionListener(e -> this.showInstanceSettings());
         menu.add(settings);
@@ -709,7 +767,7 @@ public final class InstancePage extends JPanel implements DeckPage {
                         g.setColor(new Color(255, 255, 255, 70));
                         g.draw(Deck.round(5.5f, 5.5f, w - 11, h - 11, 13));
                     }
-                    if (isFocusOwner()) {
+                    if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                         g.setColor(new Color(255, 255, 255, 200));
                         g.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[] {2f, 2f}, 0));
                         g.draw(Deck.round(1.5f, 1.5f, w - 3, h - 3, 16));
@@ -895,7 +953,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         }
         @Override protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
-            if (!isFocusOwner()) return;
+            if (!com.krovex.launcher.ui.deck.Focus.ring(this)) return;
             Graphics2D g = Deck.aa(graphics);
             float h = Math.min(getHeight(), 40), y = (getHeight() - h) / 2f;
             g.setColor(Deck.c(0x99C4B5FD));
@@ -906,13 +964,14 @@ public final class InstancePage extends JPanel implements DeckPage {
     }
 
     /** The small deck panel of a popup: tile, eyebrow and title on top, then {@link #body()}. */
-    private static final class PopupCard extends JPanel {
+    private static final class PopupCard extends com.krovex.launcher.ui.deck.TiltPanel {
         private static final int M = 44;          // room around the panel for its shadow
         private final int width;
         private final JPanel body;
 
         PopupCard(int width, String icon, boolean danger, String eyebrow, String title) {
             super(new BorderLayout());
+            tiltShape(M, 22);
             this.width = width;
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(M + 26, M + 26, M + 22, M + 26));
@@ -1299,11 +1358,8 @@ public final class InstancePage extends JPanel implements DeckPage {
         table.setSelectionForeground(Color.WHITE);
         table.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) {
-                var cause = event.getCause();
-                if (cause == java.awt.event.FocusEvent.Cause.TRAVERSAL_FORWARD
-                        || cause == java.awt.event.FocusEvent.Cause.TRAVERSAL_BACKWARD) {
-                    table.putClientProperty("content.keyboardFocus", true);
-                }
+                // Swing also hands focus over by itself after a click (cause TRAVERSAL_FORWARD), so ask deck.Focus
+                if (com.krovex.launcher.ui.deck.Focus.keyboard()) table.putClientProperty("content.keyboardFocus", true);
                 table.repaint();
             }
             @Override public void focusLost(java.awt.event.FocusEvent event) { table.repaint(); }
@@ -2354,7 +2410,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         DeckButton more = DeckButton.iconButton("dots", "More: open folder, delete", null);
         more.height(28);
         more.addActionListener(e -> {
-            JPopupMenu menu = new JPopupMenu();
+            JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
             JMenuItem folder = new JMenuItem("Open folder");
             folder.addActionListener(a -> openFolder(w.dir()));
             menu.add(folder);
@@ -2735,16 +2791,10 @@ public final class InstancePage extends JPanel implements DeckPage {
     }
 
     /** A deck card that clips its children to its rounded shape (tables with a header band). */
-    private static class ClipCard extends JPanel {
+    private static class ClipCard extends DeckCard {
         ClipCard(LayoutManager layout) {
             super(layout);
-            setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(1, 1, 1, 1));
-        }
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = Deck.aa(graphics);
-            Deck.card(g, 0, 0, getWidth(), getHeight(), Deck.CARD_R, false);
-            g.dispose();
         }
         @Override protected void paintChildren(Graphics graphics) {
             Graphics2D g = (Graphics2D) graphics.create();
@@ -2921,8 +2971,7 @@ public final class InstancePage extends JPanel implements DeckPage {
             putClientProperty("strip.textRight", x - 2);
         }
 
-        @Override protected void paintComponent(Graphics graphics) {
-            super.paintComponent(graphics);
+        @Override protected void paintOver(Graphics2D graphics) {
             Graphics2D g = Deck.aa(graphics);
             int x = textLeft();
             int room = (getClientProperty("strip.textRight") instanceof Integer r ? r : getWidth() - 10) - x;
@@ -3047,7 +3096,7 @@ public final class InstancePage extends JPanel implements DeckPage {
     }
 
     /** One row of a {@link ListCard}: cells placed on the card's columns, hairline on top, light band while hovered. */
-    private static final class ListRow extends JPanel {
+    private static final class ListRow extends com.krovex.launcher.ui.deck.TiltPanel {
         private final ListCard card;
         private final List<JComponent> cells = new ArrayList<>();
         private boolean hover;
@@ -3055,6 +3104,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         ListRow(ListCard card) {
             super(null);
             this.card = card;
+            steady();
             setOpaque(false);
             setAlignmentX(LEFT_ALIGNMENT);
             MouseAdapter watch = new MouseAdapter() {

@@ -1,9 +1,14 @@
 package com.krovex.client.mixin;
 
+import com.krovex.client.features.Outfits;
 import com.krovex.client.gui.kx.screens.pause.PauseFade;
+import com.krovex.client.gui.kx.screens.pause.PauseModel;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.ScreenRect;
 import net.minecraft.client.gui.render.SpecialGuiElementRenderer;
@@ -11,7 +16,9 @@ import net.minecraft.client.gui.render.state.GuiRenderState;
 import net.minecraft.client.gui.render.state.TexturedQuadGuiElementRenderState;
 import net.minecraft.client.gui.render.state.special.EntityGuiElementRenderState;
 import net.minecraft.client.gui.render.state.special.SpecialGuiElementRenderState;
+import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.texture.TextureSetup;
+import net.minecraft.client.util.math.MatrixStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -29,6 +36,33 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(SpecialGuiElementRenderer.class)
 abstract class KrovexGuiEntityFadeMixin {
     @Shadow(remap = false) private GpuTextureView field_60572;
+
+    /**
+     * The menu figure (PauseModel.drawFigure) only: adds its Krovex wings, hat and pet to the same draw, and keeps a
+     * failure while the model is drawn (it happens long after addEntity, and other mods may expect a real player in a
+     * world) from crashing the game: the figure is then replaced by the plain skin model for this session.
+     * method_70913 = render(state, GuiRenderState, int); method_70905 = the abstract render(state, MatrixStack) it calls.
+     */
+    @WrapOperation(method = "method_70913", remap = false, require = 0, at = @At(value = "INVOKE", remap = false,
+            target = "Lnet/minecraft/class_11239;method_70905(Lnet/minecraft/class_11256;Lnet/minecraft/class_4587;)V"))
+    private void krovexDrawFigure(SpecialGuiElementRenderer<?> self, SpecialGuiElementRenderState state, MatrixStack matrices,
+                                  Operation<Void> original) {
+        if (!(state instanceof EntityGuiElementRenderState entity) || !(entity.renderState() instanceof PlayerEntityRenderState ps)
+                || !Outfits.isFigure(ps)) {
+            original.call(self, state, matrices);
+            return;
+        }
+        var queue = MinecraftClient.getInstance().gameRenderer.getEntityRenderDispatcher().getQueue();
+        try {
+            Outfits.renderFigure(ps, entity.translation(), entity.rotation(), matrices, queue);
+        } catch (RuntimeException ignored) { }               // the cape hook draws them then
+        try {
+            original.call(self, state, matrices);
+        } catch (RuntimeException e) {
+            PauseModel.figureFailed(e);
+            queue.clear();
+        }
+    }
 
     @Inject(method = "method_72114", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private void krovexFadeModel(SpecialGuiElementRenderState state, GuiRenderState gui, CallbackInfo ci) {

@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class KrovexPauseHandMixin {
     @Inject(method = "method_3172", remap = false, require = 0, at = @At("HEAD"), cancellable = true)
     private void krovexNoHand(float tickProgress, boolean sleeping, Matrix4f matrix, CallbackInfo ci) {
-        if (PauseCam.showingPlayer()) ci.cancel();
+        if (PauseCam.showingPlayer() || com.krovex.client.features.Stage.hidesHand()) ci.cancel();
     }
 }

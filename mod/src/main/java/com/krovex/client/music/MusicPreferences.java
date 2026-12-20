@@ -1,10 +1,9 @@
 package com.krovex.client.music;
 
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -91,6 +90,19 @@ public final class MusicPreferences {
     public String lyricsFilePath() { return lyricsFilePath; }
     public void setLyricsFilePath(String v) { this.lyricsFilePath = v; }
 
+    /** Takes over every setting of {@code o}; the imported lyrics file and the one-time key setup stay as they are. */
+    public void copySettingsFrom(MusicPreferences o) {
+        String lyrics = lyricsFilePath;
+        boolean keys = mediaKeysInitialised;
+        for (var f : MusicPreferences.class.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || java.lang.reflect.Modifier.isFinal(f.getModifiers())) continue;
+            try { f.set(this, f.get(o)); }
+            catch (IllegalAccessException e) { throw new IllegalStateException(e); }
+        }
+        lyricsFilePath = lyrics;
+        mediaKeysInitialised = keys;
+    }
+
     public Map<String, Object> toMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("enabled", enabled);
@@ -131,22 +143,22 @@ public final class MusicPreferences {
         // music was broken: turn it on once for every existing config
         if (!boolOr(m, "musicOnV2", false)) prefs.enabled = true;
         try {
-            prefs.widgetCorner = WidgetCorner.valueOf((String) m.getOrDefault("widgetCorner", "TOP_LEFT"));
+            prefs.widgetCorner = WidgetCorner.valueOf(m.get("widgetCorner") instanceof String s ? s : "TOP_LEFT");
         } catch (IllegalArgumentException ignored) { /* keep default */ }
-        prefs.widgetScale = (float) doubleOr(m, "widgetScale", 1.0);
+        prefs.setWidgetScale((float) doubleOr(m, "widgetScale", 1.0));
         prefs.setHudBackground((float) doubleOr(m, "hudBackground", 1.0));
         prefs.ownColour = boolOr(m, "ownColour", false);
         prefs.setCustomColour((int) Math.round(doubleOr(m, "customColour", 0x8A4FFF)));
-        prefs.backgroundOpacity = (float) doubleOr(m, "backgroundOpacity", 0.6);
+        prefs.setBackgroundOpacity((float) doubleOr(m, "backgroundOpacity", 0.6));
         prefs.showProgressBar = boolOr(m, "showProgressBar", true);
         prefs.hideWhenStopped = boolOr(m, "hideWhenStopped", true);
         prefs.hudLyricsEnabled = boolOr(m, "hudLyricsEnabled", false);
         prefs.skyLyricsEnabled = boolOr(m, "skyLyricsEnabled", false);
-        prefs.playPauseKeybind = (String) m.get("playPauseKeybind");
-        prefs.nextTrackKeybind = (String) m.get("nextTrackKeybind");
+        prefs.playPauseKeybind = stringOrNull(m, "playPauseKeybind");
+        prefs.nextTrackKeybind = stringOrNull(m, "nextTrackKeybind");
         prefs.autoLyrics = boolOr(m, "autoLyrics", true);
-        prefs.setHudLyricsStyle((String) m.get("hudLyricsStyle"));
-        prefs.setSkyStyle((String) m.get("skyStyle"));
+        prefs.setHudLyricsStyle(stringOrNull(m, "hudLyricsStyle"));
+        prefs.setSkyStyle(stringOrNull(m, "skyStyle"));
         prefs.skyFollowView = boolOr(m, "skyFollowView", true);
         prefs.skyOutline = boolOr(m, "skyOutline", false);
         prefs.setSkyScale((float) doubleOr(m, "skyScale", 0.8));
@@ -157,8 +169,13 @@ public final class MusicPreferences {
             prefs.skyScale = 1.0f;
         }
         prefs.mediaKeysInitialised = boolOr(m, "mediaKeysInitialised", false);
-        prefs.lyricsFilePath = (String) m.get("lyricsFilePath");
+        prefs.lyricsFilePath = stringOrNull(m, "lyricsFilePath");
         return prefs;
+    }
+
+    /** A value of the wrong type counts as not set, so one bad entry does not cost the whole file. */
+    private static String stringOrNull(Map<String, Object> m, String key) {
+        return m.get(key) instanceof String s ? s : null;
     }
 
     private static boolean boolOr(Map<String, Object> m, String key, boolean def) {
@@ -172,21 +189,17 @@ public final class MusicPreferences {
     }
 
     public void save(Path file) {
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, Json.write(toMap(), true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        ConfigFiles.save(file, Json.write(toMap(), true));
     }
 
     @SuppressWarnings("unchecked")
     public static MusicPreferences load(Path file) {
         if (!Files.exists(file)) return new MusicPreferences(); // OFF by default, per spec
         try {
-            Map<String, Object> m = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Map<String, Object> m = Json.parseObject(ConfigFiles.readText(file));
             return fromMap(m);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {   // unreadable file: defaults, never a crash at start-up
+            ConfigFiles.keepBroken(file, e);
             return new MusicPreferences();
         }
     }

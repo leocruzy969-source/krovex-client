@@ -8,6 +8,8 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
+import java.lang.ref.WeakReference;
+
 /**
  * Spotlight pause camera: while the Spotlight pause screen is open the camera swings from your eyes around to the front
  * of your player (a short eased move) and looks back at you, with you on the left of the screen. When the screen closes
@@ -27,6 +29,13 @@ public final class PauseCam {
     private static double sx, sy, sz, lx, ly, lz;
     private static float syaw, spitch, lyaw, lpitch;
     private static float chosenOff = Float.NaN;   // the side picked when the camera went out (kept, so it never jumps)
+    private static WeakReference<Object> lastWorld = new WeakReference<>(null);   // weak: a left world must not stay in memory
+
+    /** The pause look changed away from Spotlight: swing back now instead of when the game resumes. */
+    public static void letGo() {
+        aliveNanos = 0;
+        if (engaged) { engaged = false; releasing = true; releaseNanos = System.nanoTime(); }
+    }
 
     /** Called every frame by the Spotlight pause screen. */
     public static void keepAlive() { aliveNanos = System.nanoTime(); }
@@ -46,6 +55,11 @@ public final class PauseCam {
         MinecraftClient mc = MinecraftClient.getInstance();
         long now = System.nanoTime();
         if (mc.world == null || mc.player == null || focused != mc.player) { reset(mc); return null; }
+        if (mc.world != lastWorld.get()) {            // a new world: nothing carries over from the last one's Spotlight pause
+            lastWorld = new WeakReference<>(mc.world);   // (Save and Quit left it engaged, with the HUD hidden)
+            aliveNanos = 0;
+            reset(mc);
+        }
         boolean want = now - aliveNanos < 250_000_000L
                 || (engaged && mc.currentScreen != null && !(mc.currentScreen instanceof ChatScreen));
 

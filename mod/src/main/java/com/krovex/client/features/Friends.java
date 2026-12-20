@@ -148,6 +148,23 @@ public final class Friends {
         }
     }
 
+    /** Another account is in use now: its own friends and messages are read from the start. */
+    static void accountChanged() {
+        friends = List.of();
+        requests = List.of();
+        status = "";
+        loaded = false;
+        onlineBefore = null;
+        lastBeat = lastList = lastPoll = 0;
+        pollWait = POLL_NS;
+        CHATS.clear();
+        UNREAD.clear();
+        SEEN.clear();
+        cursor = 0;
+        backlogDone = false;
+        openFriend = null;
+    }
+
     /** Called by the Friends page every frame: refreshes the list every 10 s while it is open. */
     public static void pageOpen() {
         if (!on()) return;
@@ -465,7 +482,7 @@ public final class Friends {
         String title = came.size() == 1 ? came.get(0).name() + " is online"
                 : came.size() == 2 ? came.get(0).name() + " and " + came.get(1).name() + " are online"
                 : came.get(0).name() + " and " + (came.size() - 1) + " more friends are online";
-        String line = came.size() == 1 && !came.get(0).server().isEmpty() ? "Playing on " + came.get(0).server() : "Krovex friends";
+        String line = came.size() == 1 && !came.get(0).server().isEmpty() ? "Playing on " + StreamerMode.friend(came.get(0).server()) : "Krovex friends";
         MinecraftClient mc = MinecraftClient.getInstance();
         mc.execute(() -> net.minecraft.client.toast.SystemToast.show(mc.getToastManager(),
                 net.minecraft.client.toast.SystemToast.Type.PERIODIC_NOTIFICATION,

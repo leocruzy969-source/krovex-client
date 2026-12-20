@@ -33,6 +33,7 @@ public final class DeckShell extends JPanel {
         tabs.add("home", "Home", "home", null);
         tabs.add("instances", "Instances", "grid", null);
         tabs.add("explore", "Explore", "compass", null);
+        tabs.add("skins", "Skins", "user", null);
         tabs.add("settings", "Settings", "gear", null);
         tabs.getAccessibleContext().setAccessibleName("Pages");
         create = new DeckButton("New instance", Deck.Look.PRIMARY, onNew).icon("plus").height(38).fontSize(13.5f);

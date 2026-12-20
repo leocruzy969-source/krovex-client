@@ -34,6 +34,7 @@ final class ResetAll {
         p.deckSidebar = false;
         p.hudFont = "";
         p.pauseStyle = KxPrefs.STYLE_NEW;
+        p.titleStyle = KxPrefs.TITLE_CLASSIC;    // the landscape somebody built for the Scene title stays
         p.pauseMedia = true;
         p.pausePerf = true;
         p.pausePlayer = true;

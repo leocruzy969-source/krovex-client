@@ -44,6 +44,8 @@ public final class LauncherStyle {
             @Override public Insets getBorderInsets(Component c) { return new Insets(6, 4, 6, 4); }
         });
         defaults.put("PopupMenu.background", Glass.c(0xFF1F0D4A));
+        defaults.put("PopupMenuSeparatorUI", LauncherSeparatorUI.class.getName());
+        defaults.put(LauncherSeparatorUI.class.getName(), LauncherSeparatorUI.class);
         defaults.put("MenuItemUI", LauncherMenuItemUI.class.getName());
         defaults.put(LauncherMenuItemUI.class.getName(), LauncherMenuItemUI.class);
         defaults.put("MenuItem.selectionBackground", Glass.c(0xFF4C2A9A));
@@ -59,6 +61,14 @@ public final class LauncherStyle {
         defaults.put("Table.scrollPaneBorder", none);
         defaults.put("ScrollPane.border", none);
         defaults.put("ScrollBar.background", BASE);
+        // the square focus marks of the plain Swing look: lists, tables and buttons show none (see deck.Focus)
+        for (String kind : new String[] {"Table", "List"}) {
+            defaults.put(kind + ".focusCellHighlightBorder", none);
+            defaults.put(kind + ".focusSelectedCellHighlightBorder", none);
+        }
+        for (String kind : new String[] {"Button", "ToggleButton", "CheckBox", "RadioButton", "Slider"}) {
+            defaults.put(kind + ".focus", new javax.swing.plaf.ColorUIResource(new Color(0, 0, 0, 0)));
+        }
         FontUIResource body = new FontUIResource(Glass.body(false, 14));
         for (String kind : new String[]{"Panel", "Button", "ToggleButton", "TextField", "TextArea", "PasswordField", "Spinner",
                 "FormattedTextField", "ComboBox", "Table", "TableHeader", "List", "Viewport", "ScrollPane", "MenuItem", "Menu",
@@ -146,12 +156,13 @@ public final class LauncherStyle {
         return panel;
     }
 
-    /** A thin rounded glass border; the accent when the component has focus. */
+    /** A thin rounded glass border; the accent while typing in it, or while it is reached with the keyboard. */
     public static AbstractBorder outline(int radius) {
         return new AbstractBorder() {
             @Override public void paintBorder(Component component, Graphics graphics, int x, int y, int w, int h) {
                 Graphics2D g = Glass.aa(graphics);
-                g.setColor(component.isFocusOwner() ? Glass.c(0xCCC4B5FD) : Glass.c(0x38FFFFFF));
+                g.setColor((component instanceof javax.swing.text.JTextComponent ? component.isFocusOwner()
+                        : com.krovex.launcher.ui.deck.Focus.ring(component)) ? Glass.c(0xCCC4B5FD) : Glass.c(0x38FFFFFF));
                 g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, w - 1, h - 1, radius, radius));
                 g.dispose();
             }
@@ -177,15 +188,13 @@ public final class LauncherStyle {
                 int w = getWidth(), h = getHeight();
                 float r = Math.min(14, h / 2f);
                 float press = getModel().isPressed() ? .97f : 1f;
-                if (press < 1f) {
-                    g.translate(w * (1 - press) / 2, h * (1 - press) / 2);
-                    g.scale(press, press);
-                }
+                if (press < 1f) com.krovex.launcher.ui.deck.Press.squeeze(g, w, h, press);
                 if (primary) Glass.primary(g, 0, 0, w, h, r, hover, isEnabled());
                 else {
                     Glass.glass(g, 0, 0, w, h, r, false, false);
                     Glass.hover(g, 0, 0, w, h, r, hover);
                 }
+                com.krovex.launcher.ui.deck.Focus.paint(this, g, 0, 0, w, h, r);
                 g.dispose();
                 setForeground(isEnabled() ? INK : MUTED);
                 super.paintComponent(graphics);

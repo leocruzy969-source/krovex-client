@@ -83,13 +83,13 @@ final class FriendsPage implements Page {
     private static void badge(int n, float x, float y) {
         float bw = badgeW(n);
         Kx.rectRaw(x, y, bw, 18, 9, 0xFFEF4444);
-        Kx.textC(count(n), x + bw / 2, y + 3.5f, 11, 800, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC(count(n), x + bw / 2, y + (18 - 11) / 2f, 11, 800, 0xFFFFFFFF);
     }
 
     /** A glass pill with 13px text that can be greyed out. */
     private static boolean pill(String id, String label, float x, float y, float w, float h, boolean enabled) {
         boolean hit = Kx.pill(id, "", x, y, w, h, Pill.GLASS, h / 2, enabled);
-        Kx.textC(label, x + w / 2, y + (h - Kx.sz(13)) / 2, Kx.sz(13), 700, enabled ? 0xFFFFFFFF : 0x73FFFFFF, Kx.Font.BODY);
+        Kx.textBoxC(label, x + w / 2, y + (h - Kx.sz(13)) / 2, Kx.sz(13), 700, enabled ? 0xFFFFFFFF : 0x73FFFFFF);
         return hit;
     }
 
@@ -152,7 +152,7 @@ final class FriendsPage implements Page {
         for (int i = 0; i < fr.size(); i++) if (fr.get(i).mutual() && fr.get(i).online()) onlineNow++;
         if (onlineNow > 0) {
             float iw = Ui.pillW("Invite all online");
-            if (!st.isEmpty()) Kx.text(Kx.fit(st, w - 20 - iw, Kx.sz(13), 600), x + 4, ly + (40 - Kx.sz(13)) / 2, Kx.sz(13), 600, Kx.SUB);
+            if (!st.isEmpty()) Kx.textBox(Kx.fit(st, w - 20 - iw, Kx.sz(13), 600), x + 4, ly + (40 - Kx.sz(13)) / 2, Kx.sz(13), 600, Kx.SUB);
             if (Kx.hover("fr-inv-all#tip", x + w - iw, ly, iw, 40))
                 Kx.tip(address.isEmpty() ? "Join a multiplayer server first, then you can invite friends to it"
                         : "Sends " + address + " to every friend who is online", x + w - iw, ly, false);
@@ -244,7 +244,7 @@ final class FriendsPage implements Page {
             String line = !f.mutual() ? "Waiting for them to add you back"
                     : unread > 0 ? (unread == 1 ? "1 new message" : unread + " new messages")
                     : !f.online() ? "Offline"
-                    : f.server().isEmpty() ? "Online" : "Playing on " + f.server();
+                    : f.server().isEmpty() ? "Online" : "Playing on " + com.krovex.client.features.StreamerMode.friend(f.server());
             Kx.text(Kx.fit(line, tw, Kx.sz(13), 500), x + 36, ry + 36, Kx.sz(13), 500, Kx.SUB);
             ry += rh + gap;
         }
@@ -298,7 +298,7 @@ final class FriendsPage implements Page {
         Kx.rectRaw(tx, y + 18, 10, 10, 5, Kx.solid(dot));
         Kx.text(Kx.fit(f.name(), tw - 18, 15, 800), tx + 18, y + 14, 15, 800, 0xFFFFFFFF);
         String line = (!f.mutual() ? "Has not added you back yet" : !f.online() ? "Offline"
-                : f.server().isEmpty() ? "Online" : "Playing on " + f.server()) + (f.offline() ? " (offline account)" : "");
+                : f.server().isEmpty() ? "Online" : "Playing on " + com.krovex.client.features.StreamerMode.friend(f.server())) + (f.offline() ? " (offline account)" : "");
         Kx.text(Kx.fit(line, tw - 18, Kx.sz(13), 500), tx + 18, y + 36, Kx.sz(13), 500, Kx.SUB);
 
         // input row (bottom)

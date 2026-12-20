@@ -46,22 +46,35 @@ public final class Crosshair {
 
     // ------------------------------------------------------------------ the drawing grid (values r0..r14)
 
-    public static boolean[] drawnGrid() {
+    public static boolean[] drawnGrid() { return drawnGrid(ID); }
+
+    /**
+     * The drawing of a crosshair module. Each of the two keeps its own; the indicator shows the custom crosshair's until
+     * you draw one for it.
+     */
+    public static boolean[] drawnGrid(String module) {
         boolean[] g = new boolean[GRID * GRID];
         boolean any = false;
         for (int y = 0; y < GRID; y++) {
-            long row = Math.round(Features.value(ID, "r" + y, 0));
+            long row = Math.round(Features.value(module, "r" + y, 0));
             for (int x = 0; x < GRID; x++) if ((row >> x & 1) != 0) { g[y * GRID + x] = true; any = true; }
         }
+        if (!any && !ID.equals(module)) return drawnGrid(ID);
         if (!any) {                                  // nothing drawn yet: start from a small plus
             for (int i = 4; i <= 10; i++) { g[7 * GRID + i] = true; g[i * GRID + 7] = true; }
         }
         return g;
     }
 
-    public static void saveGrid(boolean[] g) {
+    /** Size of one drawn square on screen, in real pixels. */
+    public static int drawnPixel(String module) {
+        double own = Features.value(module, "pixel", ID.equals(module) ? 2 : Features.value(ID, "pixel", 2));
+        return (int) Math.clamp(Math.round(own), 1, 6);
+    }
+
+    public static void saveGrid(String module, boolean[] g) {
         var store = com.krovex.client.KrovexClientMod.moduleStateStore();
-        var s = store.stateFor(ID);
+        var s = store.stateFor(module);
         for (int y = 0; y < GRID; y++) {
             long row = 0;
             for (int x = 0; x < GRID; x++) if (g[y * GRID + x]) row |= 1L << x;
@@ -69,6 +82,7 @@ public final class Crosshair {
         }
         store.save();
         cacheKey = null;
+        indKey = null;
     }
 
     // ------------------------------------------------------------------ Crosshair Indicator (module + the mod of that name)
@@ -130,7 +144,7 @@ public final class Crosshair {
     }
 
     public static int indicatorPixel() {
-        return indicatorStyle() == DRAWN ? (int) Math.clamp(Math.round(Features.value(ID, "pixel", 2)), 1, 6) : 1;
+        return indicatorStyle() == DRAWN ? drawnPixel(INDICATOR) : 1;
     }
 
     public static int indicatorColour() {
@@ -145,9 +159,10 @@ public final class Crosshair {
         int thick = (int) Math.round(Features.value(INDICATOR, "thickness", 2));
         int gap = (int) Math.round(Features.value(INDICATOR, "gap", 3));
         StringBuilder key = new StringBuilder().append(style).append('/').append(size).append('/').append(thick).append('/').append(gap);
-        if (style == DRAWN) for (int y = 0; y < GRID; y++) key.append('/').append(Math.round(Features.value(ID, "r" + y, 0)));
+        boolean[] drawn = style == DRAWN ? drawnGrid(INDICATOR) : null;
+        if (drawn != null) key.append('/').append(java.util.Arrays.hashCode(drawn));
         String k = key.toString();
-        if (!k.equals(indKey)) { indCache = build(style, size, thick, gap, style == DRAWN ? drawnGrid() : null); indKey = k; }
+        if (!k.equals(indKey)) { indCache = build(style, size, thick, gap, drawn); indKey = k; }
         return indCache;
     }
 

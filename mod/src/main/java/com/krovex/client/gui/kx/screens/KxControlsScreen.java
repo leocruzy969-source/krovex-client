@@ -8,6 +8,8 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.option.ControlsOptionsScreen;
 import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.client.gui.widget.CyclingButtonWidget;
+import net.minecraft.client.gui.widget.PressableWidget;
+import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.client.input.CharInput;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.client.option.GameOptions;
@@ -22,7 +24,7 @@ import java.util.Map;
 
 /**
  * Krovex Controls (design/new-gui/Controls.dc.html): vanilla's Controls options on the left (Mouse Settings, Sneak,
- * Sprint, Auto-Jump, Operator Items Tab and anything else vanilla or mods put there) and every key bind in the game on
+ * Sprint, Auto-Jump, Sprint Window, Operator Items Tab and anything else vanilla or mods put there) and every key bind in the game on
  * the right (what vanilla's Key Binds screen shows: key button, Reset, Reset Keys). It IS vanilla's ControlsOptionsScreen
  * with the same parent, so Done returns to Options. Keys: click the key, then press a key or mouse button; Escape
  * unbinds it like vanilla. Keys used by more than one action are marked amber.
@@ -57,7 +59,8 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
             Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xCC12072B);
             Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9);
         } else KxHost.background(.45f);
-        float px = 240 + KxHost.ox(), py = 64, pw = 960, ph = 732, pad = 26;
+        float[] pr = KxHost.fitPanel(960, 732);
+        float px = pr[0], py = pr[1], pw = pr[2], ph = pr[3], pad = 26;   // recentred / shrunk at every Menu size
         Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
@@ -67,31 +70,44 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
             if (done != null) KxHost.press(done); else KxHost.later(this::close);
         }
         String before = query;
-        query = Kx.field("ctl-search", query, "Search key binds", x + w - 140 - 14 - 300, y + 5, 300, 44, 22, null, 64);
+        float sw = Math.clamp(w - 140 - 14 - 230, 120f, 300f);      // a narrow panel: the search box gives way to the title
+        query = Kx.field("ctl-search", query, "Search key binds", x + w - 140 - 14 - sw, y + 5, sw, 44, 22, null, 64);
         if (!query.equals(before)) Kx.scrollTo("ctl-keys", 0);
         y += 54 + 14;
         float bodyH = py + ph - pad - y;
 
         // ---- left column: vanilla's controls options
-        float lw = 320, ly = y;
-        List<ClickableWidget> ws = KxVideoScreen.deep(this);
-        for (ClickableWidget wdg : ws) {
+        float lw = Math.min(320, (w - 16) * .45f);
+        List<ClickableWidget> ws = new ArrayList<>();
+        float leftC = -8, leftH = bodyH - 48 - 8;
+        for (ClickableWidget wdg : KxVideoScreen.deep(this)) {
             List<String> keys = KxHost.keys(wdg.getMessage());
             if (keys.contains("gui.done") || keys.contains("controls.keybinds")) continue;
-            if (!(wdg instanceof net.minecraft.client.gui.widget.PressableWidget)) continue;
+            if (!(wdg instanceof PressableWidget || wdg instanceof SliderWidget)) continue;
+            ws.add(wdg);
+            leftC += (wdg instanceof CyclingButtonWidget<?> || wdg instanceof SliderWidget ? 46 : 52) + 8;
+        }
+        // scrolls when the rows would run into Reset Keys (big Menu size, or mods that add options here)
+        boolean leftScrolls = leftC > leftH;
+        float ly = leftScrolls ? y - Kx.beginScroll("ctl-left", x, y, lw, leftH, leftC) : y, optW = leftScrolls ? lw - 8 : lw;
+        for (ClickableWidget wdg : ws) {
             String id = "ctl-" + Integer.toHexString(System.identityHashCode(wdg));
             if (wdg instanceof CyclingButtonWidget<?>) {
                 String label = wdg.getMessage().getString();
                 int i = label.indexOf(": ");
                 if (i > 0) label = label.substring(0, i);
-                if (KxHost.optionRow(id, label, KxHost.valueOf(wdg), x, ly, lw, KxHost.active(wdg))) KxHost.press(wdg);
-                if (Kx.rightClickOn(id, x, ly, lw, 46)) KxHost.press(wdg, true);
+                if (KxHost.optionRow(id, label, KxHost.valueOf(wdg), x, ly, optW, KxHost.active(wdg))) KxHost.press(wdg);
+                if (Kx.rightClickOn(id, x, ly, optW, 46)) KxHost.press(wdg, true);
+                ly += 46 + 8;
+            } else if (wdg instanceof SliderWidget) {
+                sliderRow(wdg, id, x, ly, optW);
                 ly += 46 + 8;
             } else {
-                if (KxHost.btn(id, wdg.getMessage().getString(), x, ly, lw, 52, false, KxHost.active(wdg))) KxHost.press(wdg);
+                if (KxHost.btn(id, wdg.getMessage().getString(), x, ly, optW, 52, false, KxHost.active(wdg))) KxHost.press(wdg);
                 ly += 52 + 8;
             }
         }
+        if (leftScrolls) Kx.endScroll();
         boolean anyChanged = Arrays.stream(opts.allKeys).anyMatch(k -> !k.isDefault());
         if (KxHost.btn("ctl-reset-all", "Reset Keys", x, y + bodyH - 48, lw, 48, false, anyChanged))
             Kx.confirmReset("every key bind", () -> {
@@ -133,12 +149,27 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
                 continue;
             }
             KeyBinding k = (KeyBinding) r;
-            if (ry + 46 > listY && ry < listY + listH) keyRow(k, rx, ry, rw - 8, uses.getOrDefault(k.getBoundKeyTranslationKey(), 0) > 1 && !k.isUnbound());
+            if (ry + 46 > listY && ry < listY + listH) keyRow(k, rx, ry, content > listH ? rw - 8 : rw, uses.getOrDefault(k.getBoundKeyTranslationKey(), 0) > 1 && !k.isUnbound());
             ry += 54;
         }
         Kx.endScroll();
         Kx.endEnter();
-        KxCorner.draw(this);
+    }
+
+    /** A vanilla slider option (Sprint Window) as a row: name, slider, value chip. Drives vanilla's own widget. */
+    private static void sliderRow(ClickableWidget wdg, String id, float x, float y, float w) {
+        KxVideoScreen.WidgetOpt o = new KxVideoScreen.WidgetOpt(wdg, id, KxHost.keys(wdg.getMessage()));
+        boolean on = KxHost.active(wdg);
+        Kx.pushAlpha(on ? 1f : .5f);
+        Kx.glass(x, y, w, 46, 14);
+        float nw = Math.min(Kx.textW(o.name(), 14, 700), w * .42f), cw = Math.max(48, Kx.chipW(o.text(), 11));   // fixed room: the slider must not move while dragging
+        Kx.textBox(Kx.fit(o.name(), nw, 14, 700), x + 14, y + 16, 14, 700, 0xFFFFFFFF);
+        Kx.chip(o.text(), x + w - 14 - Kx.chipW(o.text(), 11), y + (46 - (Kx.sz(11) + 10)) / 2);
+        float sx = x + 14 + nw + 12;
+        float nv = Kx.slider(id + "-s", sx, y + 7, Math.max(40, x + w - 14 - cw - 10 - sx), 32, 0, 1, 0, o.value());
+        if (on && nv != o.value()) o.set(nv);
+        Kx.popAlpha();
+        if (Kx.hover(id + "-tip", x, y, 14 + nw, 46)) Kx.tip(KxVideoScreen.tooltipText(wdg), x + 14, y, false);
     }
 
     private void keyRow(KeyBinding k, float x, float y, float w, boolean shared) {
@@ -147,11 +178,11 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
         if (shared) Kx.outline(x, y, w, 46, 14, 2, 0xFFF59E0B);
         String name = net.minecraft.text.Text.translatable(k.getId()).getString();
         String others = shared ? sharedWith(k) : "";
-        if (others.isEmpty()) Kx.text(Kx.fit(name, w - 220, 14, 700), x + 14, y + 14, 14, 700, 0xFFFFFFFF);
+        if (others.isEmpty()) Kx.textBox(Kx.fit(name, w - 220, 14, 700), x + 14, y + 16, 14, 700, 0xFFFFFFFF);
         else {
             // say WHICH actions share the key, right on the row
-            Kx.text(Kx.fit(name, w - 220, 14, 700), x + 14, y + 6, 14, 700, 0xFFFFFFFF);
-            Kx.text(Kx.fit("Also used by: " + others, w - 220, 11, 600), x + 14, y + 26, 11, 600, 0xFFFBBF24);
+            Kx.textBox(Kx.fit(name, w - 220, 14, 700), x + 14, y + 7, 14, 700, 0xFFFFFFFF);
+            Kx.textBox(Kx.fit("Also used by: " + others, w - 220, 11, 600), x + 14, y + 27, 11, 600, 0xFFFBBF24);
         }
         boolean listening = capturing == k;
         String key = listening ? "> press a key <" : KxBind.name(k);
@@ -160,12 +191,12 @@ public final class KxControlsScreen extends ControlsOptionsScreen implements KxS
         float kx = x + w - 8 - rw - 8 - kw;
         boolean overKey = Kx.hover(id + "-k", kx, y + 7, kw, 32);
         Kx.box(kx, y + 7, kw, 32, 8, listening ? Kx.on() : Kx.solid(0xB81A0B3D), 1, shared ? 0xFFF59E0B : (overKey ? 0x80FFFFFF : 0x33FFFFFF));
-        Kx.textC(key, kx + kw / 2, y + 7 + 9, 11, 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC(key, kx + kw / 2, y + 7 + (32 - 11) / 2f, 11, 700, 0xFFFFFFFF);
         if (Kx.area(id + "-k", kx, y + 7, kw, 32)) { capturing = k; captureStarted = System.currentTimeMillis(); }
         boolean def = k.isDefault();
         Kx.pushAlpha(def ? .5f : 1f);
         Kx.box(x + w - 8 - rw, y + 7, rw, 32, 8, Kx.solid(0xB81A0B3D), 1, 0x33FFFFFF);
-        Kx.textC("Reset", x + w - 8 - rw / 2, y + 7 + 9, 11, 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC("Reset", x + w - 8 - rw / 2, y + 7 + (32 - 11) / 2f, 11, 700, 0xFFFFFFFF);
         Kx.popAlpha();
         if (!def && Kx.area(id + "-r", x + w - 8 - rw, y + 7, rw, 32)) bind(k, k.getDefaultKey());
         if (shared && Kx.hover(id + "-tip", x, y, w - rw - kw - 30, 46)) Kx.tip(KxBind.name(k) + " is also used by: " + others, x + 14, y, false);

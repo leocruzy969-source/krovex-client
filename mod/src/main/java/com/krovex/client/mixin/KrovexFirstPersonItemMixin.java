@@ -1,6 +1,8 @@
 package com.krovex.client.mixin;
 
 import com.krovex.client.features.CombatVisuals;
+import com.krovex.client.visuals.SmallHeldItems;
+import com.krovex.client.visuals.SmallHeldPreview;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -35,9 +37,12 @@ abstract class KrovexFirstPersonItemMixin {
             remap = false, require = 0)
     private void krovexScaleHeld(HeldItemRenderer self, LivingEntity entity, ItemStack stack, ItemDisplayContext ctx, MatrixStack matrices,
                                  OrderedRenderCommandQueue queue, int light, Operation<Void> original) {
+        com.krovex.client.features.Stage.handNanos = System.nanoTime();
         float k = CombatVisuals.firstPersonScale(stack);
-        if (k == 1f) { original.call(self, entity, stack, ctx, matrices, queue, light); return; }
+        boolean small = "held".equals(CombatVisuals.preview) && !stack.isEmpty() && !SmallHeldItems.loaded();
+        if (k == 1f && !small) { original.call(self, entity, stack, ctx, matrices, queue, light); return; }
         matrices.push();
+        if (small) SmallHeldPreview.apply(matrices, stack, ctx == ItemDisplayContext.FIRST_PERSON_LEFT_HAND);
         matrices.scale(k, k, k);
         try {
             original.call(self, entity, stack, ctx, matrices, queue, light);

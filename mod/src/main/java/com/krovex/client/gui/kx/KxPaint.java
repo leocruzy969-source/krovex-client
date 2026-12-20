@@ -78,6 +78,31 @@ public final class KxPaint {
 
     public interface RasterFactory { Raster make(int w, int h); }
 
+    /** A picture ({@code argb}, tw x th) cover-fitted into a rounded box, smoothly sampled; never themed. */
+    public static void picture(DrawContext c, String key, int[] argb, int tw, int th, float x, float y, float w, float h, float r) {
+        draw(c, "pic" + Math.round(r * 4) + "|" + key, x, y, w, h, 0xFFFFFFFF, (pw, ph) -> {
+            double s = Math.max(pw / (double) tw, ph / (double) th), ox = (pw - tw * s) / 2, oy = (ph - th * s) / 2;
+            int n = Math.max(1, Math.min(4, (int) Math.ceil(1 / s)));                 // samples per pixel and side when it is made smaller
+            return (px, py) -> {
+                double cover = Math.max(0, Math.min(1, .5 - sdRound(px, py, pw, ph, Math.min(r, Math.min(pw, ph) / 2f))));
+                if (cover <= 0) return 0;
+                double rr = 0, gg = 0, bb = 0;
+                for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+                    double u = (px + (i + .5) / n - .5 - ox) / s - .5, v = (py + (j + .5) / n - .5 - oy) / s - .5;
+                    int u0 = (int) Math.floor(u), v0 = (int) Math.floor(v);
+                    double fu = u - u0, fv = v - v0;
+                    for (int q = 0; q < 4; q++) {
+                        int p = argb[Math.clamp(v0 + (q >> 1), 0, th - 1) * tw + Math.clamp(u0 + (q & 1), 0, tw - 1)];
+                        double k = ((q & 1) == 0 ? 1 - fu : fu) * (q < 2 ? 1 - fv : fv);
+                        rr += (p >> 16 & 255) * k; gg += (p >> 8 & 255) * k; bb += (p & 255) * k;
+                    }
+                }
+                double m = 1d / (n * n);
+                return (int) Math.round(255 * cover) << 24 | (int) Math.round(rr * m) << 16 | (int) Math.round(gg * m) << 8 | (int) Math.round(bb * m);
+            };
+        });
+    }
+
     /** Any custom shape: {@code factory} gives the ARGB of each pixel of a w x h canvas; cached under {@code key}. */
     public static void raster(DrawContext c, String key, float x, float y, float w, float h, int tint, RasterFactory factory) {
         draw(c, key, x, y, w, h, tint, factory);
@@ -192,6 +217,10 @@ public final class KxPaint {
      * A rounded rectangle: gradient fill, a border (one colour), and optional 1px inset highlights along the top and
      * bottom inner edge (the glass look: inset 0 1px 0 rgba(255,255,255,.45)). Extra gradient layers (gloss) are
      * painted over the fill inside the same shape.
+     * <p>
+     * Soft edges: on a filled box, a light see-through border (the glass and button edges) is not drawn as a 1px line but
+     * as a glow just inside the edge that fades out over about fourteen pixels, and the top highlight fades down the same way,
+     * like light on glass. Solid or coloured borders (High contrast, selection rings) stay sharp lines.
      */
     public static void rrect(DrawContext c, float x, float y, float w, float h, float r, Gradient fill, List<Gradient> layers,
                              float border, int borderColor, int insetTop, int insetBottom) {
@@ -209,12 +238,15 @@ public final class KxPaint {
             borderColor = opaque(borderColor);
         }
         float rr = Math.min(r, Math.min(w, h) / 2);
+        final boolean soft = softEdge(fill, border, borderColor);
+        final double reach = Math.max(6, Math.min(border * 14, Math.min(w, h) / 3));
         final Gradient fillF = fill;
         final int borderF = borderColor;
         StringBuilder key = new StringBuilder("rr").append(Math.round(rr * 4)).append('|').append(fill == null ? "-" : fill.key());
         if (layers != null) for (Gradient g : layers) key.append('|').append(g.key());
         key.append('|').append(Math.round(border * 4)).append(':').append(Integer.toHexString(borderF))
                 .append('|').append(Integer.toHexString(insetTop)).append('|').append(Integer.toHexString(insetBottom));
+        if (soft) key.append("|soft").append(Math.round(reach * 4));
         List<Gradient> extra = layers == null ? List.of() : new ArrayList<>(layers);
         if (rr < .5f && border <= 0 && insetTop == 0 && insetBottom == 0) smoothDown = Math.min(8, Math.min(w, h) / 24);
         draw(c, key.toString(), x, y, w, h, tint, (pw, ph) -> (px, py) -> {
@@ -223,6 +255,13 @@ public final class KxPaint {
             if (cover <= 0) return 0;
             int col = fillF == null ? 0 : fillF.at(px, py, pw, ph);
             for (Gradient g : extra) col = over(col, g.at(px, py, pw, ph));
+            if (soft) {
+                double in = Math.max(0, -d - .5), glow = Math.max(0, 1 - in / reach);
+                col = over(col, scaleAlpha(borderF, glow * glow * SOFT_EDGE));
+                if (insetTop != 0) { double t = Math.max(0, 1 - py / (reach * 2)); col = over(col, scaleAlpha(insetTop, t * t * SOFT_TOP)); }
+                if (insetBottom != 0) { double b = Math.max(0, 1 - (ph - py) / reach); col = over(col, scaleAlpha(insetBottom, b * b * .6)); }
+                return scaleAlpha(col, cover);
+            }
             if (insetTop != 0 && py < 1.5 + 0 && -d >= .5) col = over(col, scaleAlpha(insetTop, Math.min(1, 1.5 - py)));
             if (insetBottom != 0 && py > ph - 1.5 && -d >= .5) col = over(col, scaleAlpha(insetBottom, Math.min(1, py - (ph - 1.5))));
             if (border > 0 && borderF != 0) {
@@ -231,6 +270,17 @@ public final class KxPaint {
             }
             return scaleAlpha(col, cover);
         });
+    }
+
+    /** How strong the soft edge glow and the soft top highlight are, against the line they replace. */
+    private static final double SOFT_EDGE = .5, SOFT_TOP = .45;
+
+    /** A filled box whose border is a light, see-through line (glass, glass buttons, chips): drawn as a soft glow. */
+    static boolean softEdge(Gradient fill, float border, int borderColor) {
+        if (fill == null || border <= 0 || border > 3) return false;
+        int a = borderColor >>> 24, r = borderColor >> 16 & 0xFF, g = borderColor >> 8 & 0xFF, b = borderColor & 0xFF;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        return a > 0 && a < 0xC0 && mx >= 0xA0 && mx - mn <= 0x30;          // light and nearly grey (any look's tint)
     }
 
     /** A soft drop shadow (CSS box-shadow 0 dy blur colour) of a rounded rectangle; the canvas grows by 2x blur. */

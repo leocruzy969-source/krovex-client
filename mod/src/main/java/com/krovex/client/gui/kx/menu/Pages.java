@@ -36,17 +36,27 @@ public final class Pages {
     }
 
     /** Opens a module's settings page (stage C fills this in). */
-    static void openModule(KxMenuScreen menu, String moduleId) {
+    public static void openModule(KxMenuScreen menu, String moduleId) {
+        if (menu.showModuleCard(moduleId)) return;
         if (menu.pageFor0("Modules") instanceof ModuleOpener o) o.openModule(moduleId);
     }
 
     /** Selects a sky preset (stage D fills this in). */
-    static void pickSky(String presetId) {
+    public static void pickSky(String presetId) {
         var store = KrovexClientMod.skyPresetStore();
         if (store == null) return;
         store.setActive(presetId);
         store.setEnabled(true);
         store.save();
+    }
+
+    /** The Sky page filter a preset belongs to: Calm, Night, Storm or Vivid. */
+    public static String skyTag(com.krovex.client.sky.SkyPreset preset) { return SkyPage.tag(preset); }
+
+    /** Makes a base + accent the menu theme and saves it (what the Theme page does on a click). */
+    public static void useLook(Kx.Look look) {
+        com.krovex.client.gui.kx.KxPrefs.get().accentRgb = -1;
+        ThemePage.apply(look, true);
     }
 
     interface ModuleOpener { void openModule(String id); }
@@ -75,10 +85,7 @@ public final class Pages {
         var all = store.all();
         int i = 0;
         for (int j = 0; j < all.size(); j++) if (all.get(j).name().equals(store.active().name())) i = j;
-        var next = all.get((i + 1) % all.size());
-        store.setActive(next.name());
-        store.save();
-        Kx.toast("Profile set to " + next.name());
+        com.krovex.client.gui.kx.KxProfiles.switchTo(all.get((i + 1) % all.size()).name());
     }
 
     /** Placeholder while a page is rebuilt: the classic page still works, opened from here and returning here. */

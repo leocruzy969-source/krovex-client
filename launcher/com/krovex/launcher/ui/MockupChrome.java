@@ -19,15 +19,10 @@ public final class MockupChrome {
                 g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.setColor(LauncherStyle.INK);
                 switch (type) {
-                    case "brand" -> {
+                    case "brand" -> {           // the Krovex K in the theme's accent colour
+                        g.translate(1, 2);
                         g.setColor(LauncherStyle.ACCENT);
-                        g.fillPolygon(new int[]{3, 8, 14, 11, 24, 31, 17, 27, 19, 12, 0},
-                                new int[]{29, 5, 2, 15, 3, 1, 16, 29, 29, 21, 32}, 11);
-                    }
-                    case "brandPurple" -> {    // the app icon: always Krovex purple (light violet -> deep purple), never theme-tinted
-                        g.setPaint(new GradientPaint(0, 0, new Color(0xC4, 0xB5, 0xFD), 32, 32, new Color(0x7C, 0x3A, 0xED)));
-                        g.fillPolygon(new int[]{3, 8, 14, 11, 24, 31, 17, 27, 19, 12, 0},
-                                new int[]{29, 5, 2, 15, 3, 1, 16, 29, 29, 21, 32}, 11);
+                        g.fill(com.krovex.launcher.ui.deck.DeckIcons.kShape());
                     }
                     case "microsoft" -> {
                         Color[] tiles = {new Color(242, 80, 34), new Color(127, 186, 0),

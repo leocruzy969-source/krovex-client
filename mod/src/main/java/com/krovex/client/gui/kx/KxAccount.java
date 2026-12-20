@@ -35,6 +35,13 @@ public final class KxAccount {
         return jwtLike && s.getXuid().isPresent() && !s.getXuid().get().isBlank();
     }
 
+    /** The session has a token at all (offline launchers pass none or a short placeholder). Only its length is looked at. */
+    public static boolean hasSessionToken() {
+        var s = MinecraftClient.getInstance().getSession();
+        String token = s == null ? null : s.getAccessToken();
+        return token != null && token.length() >= 20;
+    }
+
     /** The player's skin (online skin when it has loaded, otherwise the default skin for this account). */
     public static SkinTextures skin() {
         var mc = MinecraftClient.getInstance();

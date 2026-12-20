@@ -21,6 +21,7 @@ abstract class KrovexBlockOverlayMixin {
     private void krovexBlockFill(VertexConsumerProvider.Immediate immediate, MatrixStack matrices, boolean translucentPass,
                                  WorldRenderState states, CallbackInfo ci) {
         if (!BlockOverlay.on() || states == null) return;
+        if (BlockOverlay.ID.equals(com.krovex.client.features.Stage.id())) return;      // the preview draws its own (KrovexHitboxMixin)
         OutlineRenderState outline = states.outlineRenderState;
         if (outline == null || outline.isTranslucent() != translucentPass || states.cameraRenderState == null) return;
         BlockOverlay.draw(immediate, matrices, outline, states.cameraRenderState.pos);

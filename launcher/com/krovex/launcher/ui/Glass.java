@@ -23,21 +23,51 @@ public final class Glass {
 
     // ------------------------------------------------------------------ themes
 
-    /** Theme name -> hue rotation in degrees (Monochrome = greyscale). Order = the order in Settings. */
+    /**
+     * A launcher theme: how the design's purple palette is recoloured. {@code rotate} turns the hue of every colour (the
+     * accent: buttons, glow, selected items); {@code base}, when not 0, is the theme's surface colour (the client theme's
+     * panel colour of the same name): every dark colour is pulled to that colour at its own brightness, so panels, the
+     * backdrop and chips take the theme's tint while light text stays light. {@code light} / {@code dark} are the
+     * picker swatch.
+     */
+    public record Look(int rotate, int base, int light, int dark) {}
+
+    /** Theme name -> its look. Order = the order in Settings (the four originals first, then the client's names). */
+    public static final Map<String, Look> LOOKS = new LinkedHashMap<>();
+    /** Theme name -> hue rotation in degrees (kept for older callers). */
     public static final Map<String, Integer> THEMES = new LinkedHashMap<>();
-    static {
-        THEMES.put("Krovex Purple", 0);
-        THEMES.put("Nightfall", 0);
-        THEMES.put("Krovex Green", -182);
-        THEMES.put("Black", 0);
-    }
     /** The dot colour shown for each theme in the picker (the design's swatches, raw). */
-    public static final Map<String, Integer> THEME_DOTS = Map.of("Krovex Purple", 0xFF7C3AED, "Nightfall", 0xFF1B1D32, "Krovex Green", 0xFF6FCB2E,
-            "Black", 0xFF1A1A1A);
+    public static final Map<String, Integer> THEME_DOTS = new LinkedHashMap<>();
+    static {
+        look("Krovex Purple", 0, 0, 0xFFC4B5FD, 0xFF7C3AED, 0xFF7C3AED);
+        look("Nightfall", 0, 0, 0xFFA78BFA, 0xFF0D0E19, 0xFF1B1D32);
+        look("Krovex Green", -182, 0, 0xFFBEF264, 0xFF4D7C0F, 0xFF6FCB2E);
+        look("Black", 0, 0, 0xFF3A3A44, 0xFF0A0A0F, 0xFF1A1A1A);
+        // the client's theme names and colours (shared-theme ThemePresets): accent hue + panel tint
+        look("Midnight", -41, 0xFF161D2E, 0xFF7AA2FF, 0xFF0D1220, 0xFF3E7BFA);
+        look("Ocean", -77, 0xFF0F1F24, 0xFF6EE7F0, 0xFF091417, 0xFF22C7D6);
+        look("Arctic", -63, 0xFF142030, 0xFFD2F3FF, 0xFF0B1420, 0xFFA8E6FF);
+        look("Mint", -97, 0xFF11201E, 0xFF9CF2DC, 0xFF0A1413, 0xFF59E3C0);
+        look("Emerald", -112, 0xFF12201B, 0xFF7CF0B8, 0xFF0B1512, 0xFF2EDC8A);
+        look("Neon", -122, 0xFF0C1A12, 0xFF8BFFB8, 0xFF08120C, 0xFF39FF88);
+        look("Gold", 142, 0xFF211C10, 0xFFFFDC85, 0xFF15120A, 0xFFFFC53D);
+        look("Sunset", 118, 0xFF241812, 0xFFFFA77D, 0xFF17100C, 0xFFFF7A3D);
+        look("Crimson", 92, 0xFF221317, 0xFFF0828F, 0xFF160D0F, 0xFFE23D52);
+        look("Obsidian Red", 100, 0xFF161314, 0xFFFF6B61, 0xFF0B0909, 0xFFFF3B30);
+        look("Rose", 72, 0xFF24141D, 0xFFFF9CC5, 0xFF170D13, 0xFFFF5FA2);
+        look("Sakura", 80, 0xFF2A1825, 0xFFFFC7DD, 0xFF1A0F17, 0xFFFF9EC4);
+    }
+
+    private static void look(String name, int rotate, int base, int light, int dark, int dot) {
+        LOOKS.put(name, new Look(rotate, base, light, dark));
+        THEMES.put(name, rotate);
+        THEME_DOTS.put(name, dot);
+    }
 
     private static String theme = "Nightfall";
     private static boolean mono;
     private static boolean night = true;
+    private static int base;
     private static float[] matrix = identity();
     private static final List<Runnable> LISTENERS = new ArrayList<>();
 
@@ -50,12 +80,13 @@ public final class Glass {
     public static boolean night() { return night; }
 
     public static void setTheme(String name) {
-        if (!THEMES.containsKey(name)) name = "Nightfall";
+        if (name == null || !LOOKS.containsKey(name)) name = "Nightfall";
         theme = name;
         mono = name.equals("Black");
         night = name.equals("Nightfall");
-        int deg = THEMES.get(name);
-        matrix = deg == 0 ? identity() : hueRotate(deg);
+        Look look = LOOKS.get(name);
+        base = look.base();
+        matrix = look.rotate() == 0 ? identity() : hueRotate(look.rotate());
         COLOR_CACHE.clear();
         synchronized (CACHE) {
             CACHE.clear();
@@ -84,7 +115,23 @@ public final class Glass {
         float[] m = matrix;
         int nr = clamp(Math.round(m[0] * r + m[1] * g + m[2] * b)), ng = clamp(Math.round(m[3] * r + m[4] * g + m[5] * b)),
                 nb = clamp(Math.round(m[6] * r + m[7] * g + m[8] * b));
+        if (base != 0) return tinted(a, r, g, b, nr, ng, nb);
         return a << 24 | nr << 16 | ng << 8 | nb;
+    }
+
+    /**
+     * A theme with a surface colour (Midnight, Ocean, ...): like Nightfall, the darker a colour is the more it becomes
+     * the theme's surface colour at the same brightness (the design's main surface #1E0E48 becomes exactly the surface
+     * colour); light colours keep the accent (the hue-turned original).
+     */
+    private static int tinted(int a, int r, int g, int b, int nr, int ng, int nb) {
+        int mx = Math.max(r, Math.max(g, b));
+        if (mx >= 0xB4) return a << 24 | nr << 16 | ng << 8 | nb;
+        float t = mx <= 0x78 ? 1f : (0xB4 - mx) / (float) (0xB4 - 0x78);
+        float f = (.2126f * r + .7152f * g + .0722f * b) / 21.6f;           // 21.6 = brightness of #1E0E48
+        float tr = (base >> 16 & 255) * f, tg = (base >> 8 & 255) * f, tb = (base & 255) * f;
+        return a << 24 | clamp(Math.round(nr + (tr - nr) * t)) << 16 | clamp(Math.round(ng + (tg - ng) * t)) << 8
+                | clamp(Math.round(nb + (tb - nb) * t));
     }
 
     /**
@@ -444,6 +491,11 @@ public final class Glass {
 
     /** A soft drop shadow under a rounded rectangle: a real (blurred) shadow, drawn once per size. */
     public static void shadow(Graphics2D g, float x, float y, float w, float h, float r, float dy, float blur, int argb) {
+        // a coloured glow (the violet around a button, a selected tile) is drawn fainter than asked, so it reads as soft
+        // light; dark shadows are drawn as asked. Its reach stays the same: a button's glow must fit the room around it.
+        if (Math.max(argb >> 16 & 255, Math.max(argb >> 8 & 255, argb & 255)) >= 0x60) {
+            argb = Math.round((argb >>> 24) * .55f) << 24 | argb & 0xFFFFFF;
+        }
         // animated glows change their strength every frame: 32 steps are plenty and keep the cache small
         int a = argb >>> 24;
         if (a == 0) return;

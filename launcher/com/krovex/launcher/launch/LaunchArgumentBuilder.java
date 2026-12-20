@@ -11,6 +11,10 @@ import java.util.List;
 import java.util.Map;
 
 public final class LaunchArgumentBuilder {
+    /** The Minecraft launcher's default JVM arguments for current versions (its "javaArgs" without -Xmx). */
+    static final List<String> MOJANG_GC = List.of("-XX:+UnlockExperimentalVMOptions", "-XX:+UseG1GC", "-XX:G1NewSizePercent=20",
+            "-XX:G1ReservePercent=20", "-XX:MaxGCPauseMillis=50", "-XX:G1HeapRegionSize=32M");
+
     public LaunchCommand build(VersionMetadata metadata, Installation installation, MicrosoftAccount account, List<String> classpathEntries, Path nativesDir, Path assetsRoot, Path clientJar) {
         LinkedHashSet<String> features = new LinkedHashSet<String>();
         if (installation.windowWidth() > 0 && installation.windowHeight() > 0) {
@@ -26,9 +30,13 @@ public final class LaunchArgumentBuilder {
         jvmArgs.add("-Dminecraft.launcher.brand=krovex-launcher");
         jvmArgs.add("-Dminecraft.launcher.version=0.1.0");
         RuleEvaluator ruleEvaluator = new RuleEvaluator(features);
-        if (metadata.usesStructuredArguments()) {
-            jvmArgs.addAll(this.resolveArgumentList(metadata.jvmArguments(), ruleEvaluator, substitutions));
-        }
+        List<String> versionJvm = metadata.usesStructuredArguments()
+                ? this.resolveArgumentList(metadata.jvmArguments(), ruleEvaluator, substitutions) : List.of();
+        // The official launcher's own garbage collector settings for 1.21 (G1 with short pauses and a larger young
+        // generation): fewer GC pauses while the game loads its resources and while playing. Only when nothing in the
+        // version or the loader already picks a collector or its settings.
+        if (versionJvm.stream().noneMatch(a -> a.startsWith("-XX:") && (a.contains("GC") || a.contains("G1")))) jvmArgs.addAll(MOJANG_GC);
+        jvmArgs.addAll(versionJvm);
         List<String> gameArgs = metadata.usesStructuredArguments() ? this.resolveArgumentList(metadata.gameArguments(), ruleEvaluator, substitutions) : this.resolveLegacyArguments(metadata.legacyMinecraftArguments(), substitutions);
         if (features.contains("has_custom_resolution") && !this.containsFlag(gameArgs, "--width")) {
             gameArgs.add("--width");

@@ -24,7 +24,7 @@ import java.util.List;
 public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom {
     private final long openedAt = System.nanoTime();
 
-    public KxPauseScreen() { super(true); }
+    public KxPauseScreen() { super(true); com.krovex.client.gui.kx.screens.pause.PauseStyle.close(); }
 
     /** True while the Krovex pause screen is the open screen (other mods that decorate the pause screen skip it). */
     public static boolean showing() {
@@ -38,7 +38,8 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        if (!KxPrefs.get().reduceBlur && !com.krovex.client.gui.kx.screens.pause.PauseNew.spotlight()) applyBlur(context);   // Screen.applyBlur: blur mods (MidnightDust "Blur") hook this, not DrawContext.applyBlur
+        // the Dock blurs by itself: its landscape has to be drawn first
+        if (!com.krovex.client.gui.kx.screens.pause.PauseDock.enabled() && !KxPrefs.get().reduceBlur && !com.krovex.client.gui.kx.screens.pause.PauseNew.spotlight()) applyBlur(context);   // Screen.applyBlur: blur mods (MidnightDust "Blur") hook this, not DrawContext.applyBlur
         KxHost.render(this, context, mouseX, mouseY, 900f, this::ui);
     }
 
@@ -46,13 +47,27 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
     private static String label(ClickableWidget w) { return w.getMessage().getString(); }
 
-    /** The new look (Settings > General "Pause menu" = New); null until first drawn. */
-    private com.krovex.client.gui.kx.screens.pause.PauseNew newLook;
+    /** The deck look in use (New and Spotlight = PauseNew, Dock = PauseDock); null until first drawn. */
+    private com.krovex.client.gui.kx.screens.pause.PauseLook newLook;
+
+    private boolean leaving;
 
     private void ui() {
+        boolean vanilla = com.krovex.client.gui.kx.screens.pause.PauseStyle.vanilla();
+        // the look can change in Settings while this screen is underneath: the camera only stays out for Spotlight, and
+        // "Vanilla" (or Krovex screens turned off) shows Minecraft's own pause screen now
+        if (vanilla || !com.krovex.client.gui.kx.screens.pause.PauseNew.spotlight()) com.krovex.client.features.PauseCam.letGo();
+        if (vanilla) {
+            if (!leaving) client.send(() -> { leaving = false; if (client.currentScreen == this) client.setScreen(new GameMenuScreen(true)); });
+            leaving = true;
+            return;
+        }
         float t = (System.nanoTime() - openedAt) / 1e9f, W = Kx.W, H = Kx.H;
         if (com.krovex.client.gui.kx.screens.pause.PauseNew.enabled()) {
-            if (newLook == null) newLook = new com.krovex.client.gui.kx.screens.pause.PauseNew(this);
+            // the look can change while the screen is open (corner switch, Settings)
+            boolean dock = com.krovex.client.gui.kx.screens.pause.PauseDock.enabled();
+            if (newLook == null || dock != newLook instanceof com.krovex.client.gui.kx.screens.pause.PauseDock)
+                newLook = dock ? new com.krovex.client.gui.kx.screens.pause.PauseDock(this, () -> applyBlur(Kx.c)) : new com.krovex.client.gui.kx.screens.pause.PauseNew(this);
             newLook.ui(t);
             return;
         }
@@ -106,8 +121,13 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         if (back != null && KxHost.btn("pause-back", label(back), x, y, w, bh, true, KxHost.active(back))) KxHost.press(back);
         y += bh + gap;
         y = pairs("pause-top-", top, x, y, cw, bh, gap);
-        if (KxHost.btn("pause-krovex", "Krovex Menu", x, y, w, bh, false, true)) KxHost.later(() -> client.setScreen(KxMenuScreen.open(this)));
-        Kx.chip(com.krovex.client.gui.kx.KxBind.menuChip(), x + w / 2 + Kx.textW("Krovex Menu", 14, 700) / 2 + 10, y + bh / 2 - 11);
+        if (KxHost.btn("pause-krovex", "", x, y, w, bh, false, true)) KxHost.later(() -> client.setScreen(KxMenuScreen.open(this)));
+        {   // label and key chip centred together
+            String key = com.krovex.client.gui.kx.KxBind.menuChip();
+            float ts = Kx.sz(14), lw = Kx.textW("Krovex Menu", ts, 700), gx = x + (w - lw - 10 - Kx.chipW(key, 11)) / 2;
+            Kx.textBox("Krovex Menu", gx, y + (bh - ts) / 2, ts, 700, 0xFFFFFFFF);
+            Kx.chip(key, gx + lw + 10, y + (bh - (Kx.sz(11) + 10)) / 2);
+        }
         y += bh + gap;
         y = pairs("pause-rest-", rest, x, y, cw, bh, gap);
         y += 12 - gap;
@@ -125,7 +145,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         String menuKey = com.krovex.client.gui.kx.KxBind.menuKey().toUpperCase(java.util.Locale.ROOT);
         String hint = menuKey.isEmpty() ? "ESC to resume" : "ESC to resume · " + menuKey + " for the Krovex menu";
         Kx.chip(hint, W / 2 - Kx.chipW(hint, 12) / 2, H - 40 - 26, Kx.CHIP, 12);
-        KxCorner.draw(this);
+        com.krovex.client.gui.kx.screens.pause.PauseStyle.draw();   // replaces the Custom menu corner switch here
     }
 
     /** Design order for the lower buttons: Mods, Report Bugs, Give Feedback, then anything else. */
@@ -154,7 +174,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
     private String place() {
         String where = "";
         if (client.getServer() != null) where = client.getServer().getSaveProperties().getLevelName();
-        else if (client.getCurrentServerEntry() != null) where = client.getCurrentServerEntry().name;
+        else if (client.getCurrentServerEntry() != null) where = com.krovex.client.features.StreamerMode.place(client.getCurrentServerEntry().name);
         String mode = "";
         if (client.interactionManager != null && client.interactionManager.getCurrentGameMode() != null) {
             String n = client.interactionManager.getCurrentGameMode().getId();
@@ -192,7 +212,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
     private void otherMods(float x, float y, float t) {
         float w = 300, pad = 18;
         String body = "With the custom menu on, a skin or side panel from another mod (like Essential) is not drawn here. "
-                + "Krovex shows your skin on the left instead. Turn the custom menu off and the other mod's own screen comes back.";
+                + "Krovex shows your skin on the left instead. Pick \"Pause: Vanilla\" in the bottom-right corner and the other mod's own screen comes back.";
         var lines = Kx.wrap(body, w - 2 * pad, 12, 500);
         float h = pad + 18 + 10 + lines.size() * 18 + pad;
         Kx.enter(t - .14f, .5f, 12, .97f, x + w / 2, y + h / 2);
@@ -203,6 +223,18 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {
+        // the "Pause:" drop-down sits above both looks. With its list open, a press outside only closes it (no button
+        // under it fires, and the list is never left open behind a sub-screen); a press on it goes to Kx, unless the new
+        // look's More popup is open (the deck closes that first)
+        if (click.button() == 0) {
+            boolean onPicker = com.krovex.client.gui.kx.screens.pause.PauseStyle.coversGui(click.x(), click.y());
+            if (com.krovex.client.gui.kx.screens.pause.PauseStyle.isOpen() && !onPicker) {
+                com.krovex.client.gui.kx.screens.pause.PauseStyle.close();
+                return true;
+            }
+            boolean more = newLook != null && com.krovex.client.gui.kx.screens.pause.PauseNew.enabled() && newLook.moreOpen();
+            if (onPicker && !more) return KxHost.click(click);
+        }
         // the new look is deck drawing: its buttons answer through DeckHits; a press on no deck part goes on to Kx
         // (model drag, corner switch)
         if (click.button() == 0 && newLook != null && com.krovex.client.gui.kx.screens.pause.PauseNew.enabled()
@@ -215,6 +247,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
     @Override public boolean charTyped(CharInput input) { return KxHost.chars(input); }
     @Override public boolean keyPressed(KeyInput input) {
         return KxHost.key(input, () -> {
+            if (com.krovex.client.gui.kx.screens.pause.PauseStyle.isOpen()) { com.krovex.client.gui.kx.screens.pause.PauseStyle.close(); return; }
             // the new look closes its More popup first
             if (newLook != null && com.krovex.client.gui.kx.screens.pause.PauseNew.enabled() && newLook.escape()) return;
             close();

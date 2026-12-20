@@ -61,7 +61,7 @@ public final class DiscordPresence {
             var server = client.getCurrentServerEntry();
             if (server != null && server.isRealm()) details = "Playing on Realms";
             else if (server != null && Features.flag(ID, "server", false) && server.address != null && !server.address.isBlank())
-                details = "Playing on " + server.address;
+                details = StreamerMode.hidesAddresses() ? "Playing Multiplayer" : "Playing on " + server.address;
             else details = "Playing Multiplayer";
         }
         String version = FabricLoader.getInstance().getModContainer("minecraft")

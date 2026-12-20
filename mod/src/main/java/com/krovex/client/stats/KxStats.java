@@ -2,12 +2,13 @@ package com.krovex.client.stats;
 
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.client.modules.ModuleRegistry;
 import com.krovex.theme.json.Json;
+import com.krovex.theme.json.SafeFiles;
 import net.minecraft.client.MinecraftClient;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Local play stats for the Profile page (config/krovex-client/stats.json). Counts time while you are in a world: per
@@ -45,15 +47,21 @@ public final class KxStats {
     public static synchronized Map<String, Object> data() {
         if (data == null) {
             data = new LinkedHashMap<>();
-            try { if (Files.exists(file())) data = Json.parseObject(Files.readString(file(), StandardCharsets.UTF_8)); }
-            catch (IOException | RuntimeException ignored) { data = new LinkedHashMap<>(); }
+            try {
+                if (Files.exists(file())) data = Json.parseObject(ConfigFiles.readText(file()));
+                // every group holds numbers only; the Profile page counts on it
+                for (Object group : data.values()) if (group instanceof Map<?, ?> m) m.values().removeIf(v -> !(v instanceof Number));
+            } catch (IOException | RuntimeException e) {   // unreadable file: count from zero, the file itself is kept
+                ConfigFiles.keepBroken(file(), e);
+                data = new LinkedHashMap<>();
+            }
         }
         return data;
     }
 
     @SuppressWarnings("unchecked")
     static Map<String, Object> map(String key) {
-        return (Map<String, Object>) data().computeIfAbsent(key, k -> new LinkedHashMap<String, Object>());
+        return (Map<String, Object>) data().compute(key, (k, v) -> v instanceof Map<?, ?> ? v : new LinkedHashMap<String, Object>());
     }
 
     static double num(Map<String, Object> m, String key) { return m.get(key) instanceof Number n ? n.doubleValue() : 0; }
@@ -100,6 +108,11 @@ public final class KxStats {
     public static synchronized void shutdown() {
         if (inWorld) endSession(); else if (dirty) write();
         WRITER.shutdown();
+        try {
+            WRITER.awaitTermination(500, TimeUnit.MILLISECONDS);      // a daemon thread: the exit would cut the last write off
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** One more pack made in the Pack Maker. */
@@ -119,20 +132,13 @@ public final class KxStats {
         sessionKills = 0;
         sessionDeaths = 0;
         if (inWorld) add(data, "sessions", 1);
-        WRITER.submit(() -> { try { Files.deleteIfExists(file()); } catch (IOException ignored) { } });
+        WRITER.submit(() -> { SafeFiles.forget(file()); try { Files.deleteIfExists(file()); } catch (IOException ignored) { } });
     }
 
     private static void write() {
         lastWrite = System.nanoTime();
         dirty = false;
         String json = Json.write(new LinkedHashMap<>(data()), true);
-        WRITER.submit(() -> {
-            try {
-                Files.createDirectories(file().getParent());
-                Path tmp = file().resolveSibling("stats.json.tmp");
-                Files.writeString(tmp, json, StandardCharsets.UTF_8);
-                Files.move(tmp, file(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ignored) { }
-        });
+        WRITER.submit(() -> ConfigFiles.save(file(), json));
     }
 }

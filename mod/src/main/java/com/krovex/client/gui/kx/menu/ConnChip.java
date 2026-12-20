@@ -27,7 +27,7 @@ final class ConnChip {
         int edge = c == CapeSync.Conn.NOT_CONNECTED ? 0x66F87171 : 0x33FFFFFF;
         Kx.box(x, y, w, H, H / 2, Kx.solid(c == CapeSync.Conn.NOT_CONNECTED ? 0x40F87171 : 0x26FFFFFF), 1, edge);
         Kx.rectRaw(x + 14, y + H / 2 - 4, 8, 8, 4, dot);
-        Kx.text(label, x + 30, y + (H - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
+        Kx.textBox(label, x + 30, y + (H - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
         if (Kx.hover(id + "#tip", x, y, w, H)) Kx.tip(CapeSync.connectionDetail(), x, y + H, false);
     }
 }

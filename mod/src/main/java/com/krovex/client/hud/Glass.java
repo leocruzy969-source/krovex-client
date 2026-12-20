@@ -24,6 +24,8 @@ final class Glass {
     /** Accent of the module being drawn, and the panel strength from the module's background opacity (0 = no panel). */
     static int accent = 0xFF8A4FFF;
     static float k = 1f;
+    /** 0..1: the module sits on something bright (HudContrast), so the no-panel outline goes dark too. */
+    static float outlineDark = 0f;
     /** GUI origin and GUI px per design px of the module being drawn (for click areas). */
     static float originX, originY, guiPerDesign = .5f;
 
@@ -80,6 +82,15 @@ final class Glass {
         return new Rectangle(x, y, gw, gh);
     }
 
+    /** The GUI rectangle {@link #place} would use for a module of w x h design px, without drawing it (real HUD only). */
+    static Rectangle area(DrawContext c, HudElementLayout layout, float w, float h) {
+        int sw = c.getScaledWindowWidth(), sh = c.getScaledWindowHeight();
+        float scale = Math.min(layout.scale(), Math.min(sw / (w * .5f), sh / (h * .5f)));
+        int gw = (int) Math.ceil(w * .5f * scale), gh = (int) Math.ceil(h * .5f * scale);
+        int[] pos = layout.resolvePixelPosition(sw, sh, gw, gh);
+        return new Rectangle(Math.clamp(pos[0], 0, Math.max(0, sw - gw)), Math.clamp(pos[1], 0, Math.max(0, sh - gh)), gw, gh);
+    }
+
     /** GUI rectangle of a design-px area of the module being drawn (for clicks). */
     static Rectangle gui(float x, float y, float w, float h) {
         return new Rectangle(Math.round(originX + x * guiPerDesign), Math.round(originY + y * guiPerDesign),
@@ -97,7 +108,7 @@ final class Glass {
             // a clear light line (reads well over the world with nothing behind it); width and colour: Theme page
             var prefs = com.krovex.client.gui.kx.KxPrefs.get();
             float ow = prefs.hudOutlineWidth / 10f;
-            int oc = prefs.hudOutlineTheme ? alpha(accent, .85f) : alpha(0xFFFFFFFF, .5f);
+            int oc = prefs.hudOutlineTheme ? alpha(accent, .85f) : alpha(mix(0xFFFFFFFF, 0xFF14111C, outlineDark), .5f);
             KxPaint.rrect(Kx.c, px(x), px(y), px(w), px(h), px(r), null, null, Math.max(1f, px(ow)), oc, 0, 0);
             return;
         }
@@ -168,10 +179,14 @@ final class Glass {
 
     static float w(String s, float size, int weight) { return s == null || s.isEmpty() ? 0 : Kx.textW(s, size, weight); }
 
-    /** Text with its line box (CSS line-height 1) starting at y. */
+    /**
+     * Text with its line box (CSS line-height 1) starting at y. Placed the CSS way at every GUI scale (Kx.textRaw css):
+     * before, the baseline sat a fixed 8 GUI px down, so values were drawn high in their chips at GUI scale 3-4 and low
+     * at GUI scale 2.
+     */
     static void text(String s, float x, float y, float size, int weight, int argb) {
         if (s == null || s.isEmpty() || (argb >>> 24) < 4) return;
-        Kx.textRaw(s, x, y + size * .08f, size, weight, argb);
+        Kx.textRaw(s, x, y, size, weight, argb, true);
     }
 
     /** Text vertically centred on cy. */

@@ -131,8 +131,6 @@ public final class DeckMenuScreen extends KxMenuScreen {
     private String hosted;
     /** Tab a Back / Esc returns to (TAB_MORE, or Modules for the classic module page), or null for the tab pages. */
     private String backTo;
-    /** Module whose classic settings page is hosted (heading text). */
-    private String classicModuleId;
     /** Settings category to select once the start page has been shown (shown() may reset it). */
     private String pendingSettingsTab;
     private boolean needShown;
@@ -151,7 +149,6 @@ public final class DeckMenuScreen extends KxMenuScreen {
         super(parent, startPage == null ? "Home" : startPage);
         DeckState.resetForOpen();
         DeckState.openPage = n -> openHosted(n, null);
-        DeckState.openClassicModule = this::openClassicModule;
         Target target = Target.of(startPage == null ? "Home" : startPage);
         String start = target.page();
         if (target.settingsTab() != null) {
@@ -199,6 +196,10 @@ public final class DeckMenuScreen extends KxMenuScreen {
 
     private void openHosted(String name, Runnable extra) {
         if (name == null) return;
+        if (name.equals(DeckModules.NEWS)) {                // its own screen; Done comes back to where you were
+            net.minecraft.client.MinecraftClient.getInstance().setScreen(new DeckNewsScreen(this));
+            return;
+        }
         Target target = Target.of(name);
         String dest = target.page();
         if (target.settingsTab() != null) {
@@ -227,11 +228,38 @@ public final class DeckMenuScreen extends KxMenuScreen {
         return hosted != null && isPageTab(hosted) ? hosted : TAB_MORE;
     }
 
-    private void openClassicModule(String id) {
-        classicModuleId = id;
-        host(DeckState.TAB_MODULES, DeckState.TAB_MODULES, () -> {
-            if (pageFor(DeckState.TAB_MODULES) instanceof ModulesPage mp) mp.openModule(id);
-        });
+    // asked for while a page is drawing, done at the start of the next frame
+    private boolean leaveAsked;
+    private String cardAsked;
+
+    @Override
+    public boolean leaveModule() {
+        leaveAsked = true;
+        return true;
+    }
+
+    /** Modules have no separate settings page in this menu: wherever one is asked for, its card opens. */
+    @Override
+    public boolean showModuleCard(String id) {
+        if (DeckModules.byId(id) == null) return false;
+        cardAsked = id;
+        return true;
+    }
+
+    private void applyAsked() {
+        if (leaveAsked) {
+            leaveAsked = false;
+            if (DeckState.TAB_MODULES.equals(hosted)) goBack();
+        }
+        if (cardAsked != null) {
+            var m = DeckModules.byId(cardAsked);
+            cardAsked = null;
+            if (m == null) return;
+            DeckState.category = DeckModules.ALL.key();
+            setTab(DeckState.TAB_MODULES, true);
+            DeckState.query = m.name();                     // so the card is on screen
+            DeckState.openId = m.id();
+        }
     }
 
     /** Switches tab (header click, typing, pages): clears the search, replays the card rise, snaps the scroll. */
@@ -274,10 +302,9 @@ public final class DeckMenuScreen extends KxMenuScreen {
         }
         String t = backTo == null ? DeckState.TAB_MODULES : backTo;
         if (side && t.equals(TAB_MORE)) t = DeckState.TAB_MODULES;   // the sidebar lists every page: no More grid to go back to
-        if (isPageTab(t)) { classicModuleId = null; setTab(t, true); return; }   // e.g. Music -> back to the Home page
+        if (isPageTab(t)) { setTab(t, true); return; }   // e.g. Music -> back to the Home page
         hosted = null;
         backTo = null;
-        classicModuleId = null;
         DeckState.tab = t;
         page = t;
         DeckState.listChanged();
@@ -396,12 +423,15 @@ public final class DeckMenuScreen extends KxMenuScreen {
     @Override
     protected void ui() {
         if (closed) return;
+        applyAsked();
         if (needShown && hosted != null) { pageFor(hosted).shown(); needShown = false; }
         if (pendingSettingsTab != null) {
             settingsTab = pendingSettingsTab;
             pendingSettingsTab = null;
         }
-        Page hostedPage = hosted == null ? null : pageFor(hosted);
+        boolean configs = DeckConfigs.PAGE.equals(hosted);          // drawn with the deck engine, not the classic page
+        if (!configs) DeckConfigs.reset();
+        Page hostedPage = hosted == null || configs ? null : pageFor(hosted);
         if (hostedPage != null && hostedPage.modal()) Kx.modalComing();
         float rise = DeckAnim.rise(0);
         DeckGfx.begin(frameCtx != null ? frameCtx : Kx.c, frameMouseX, frameMouseY);
@@ -417,6 +447,8 @@ public final class DeckMenuScreen extends KxMenuScreen {
                 List<DeckModules.Mod> cards = DeckState.tab.equals(TAB_MORE) ? DeckModules.morePages() : DeckModules.visible();
                 safe(() -> DeckGrid.draw(cards));
                 safe(DeckAside::draw);
+            } else if (configs) {
+                safe(DeckConfigs::draw);
             } else {
                 float u = Kx.u;
                 hostRect[0] = DeckGfx.physX(HOST_X0) / u;
@@ -434,7 +466,7 @@ public final class DeckMenuScreen extends KxMenuScreen {
             if (!Kx.confirmOpen()) DeckHits.applyCursor();
             DeckGfx.end();
         }
-        if (hostedPage == null && DeckAside.hasKxPreview()) {
+        if (hostedPage == null && !configs && DeckAside.hasKxPreview()) {
             // the aside's real module preview is Kx drawing: between the two deck passes, then the live chip on top
             Kx.pushAlpha(rise);
             try {
@@ -459,9 +491,11 @@ public final class DeckMenuScreen extends KxMenuScreen {
             // the classic page, in Kx units, on top of the deck panel (DeckGfx frame ended: never mix the two)
             Kx.pushAlpha(rise);
             Kx.clip(hostClip[0], hostClip[1], hostClip[2], hostClip[3]);
+            Kx.host(true, DeckTheme.strong() ? null : DeckFx.kxLook());
             try {
                 hostedPage.draw(this, hostRect[0], hostRect[1], hostRect[2], hostRect[3], (System.nanoTime() - pageAt) / 1e9f);
             } finally {
+                Kx.host(false, null);
                 Kx.unclip();
                 Kx.popAlpha();
             }
@@ -594,11 +628,11 @@ public final class DeckMenuScreen extends KxMenuScreen {
             tw[i] = DeckType.width(Style.NAV, tabTitle(TABS.get(i))) + 2 * TAB_PAD;
             groupW += tw[i] + (i > 0 ? TAB_GAP : 0);
         }
-        // centred in the room between the name block (+ BETA tag) and the search box, never over either
+        // centred on the panel (x 640); slides left only as far as needed to clear the search box, never over the name block
         float left = NAME_X + DeckType.width(Style.WORD_B, "Krovex") + DeckType.space(Style.WORD_B) + DeckType.width(Style.WORD, "Client")
                 + TAG_GAP + DeckType.width(Style.TAG_MONO, "beta") + 2 * TAG_MONO_PAD + TAB_MARGIN;
         float right = RIGHT - (DeckType.width(Style.KEY_HINT, menuKeyShort()) + 2 * KEY_PAD) - RIGHT_GAP - SEARCH_W - TAB_MARGIN;
-        float gx = Math.max(left, Math.min(CENTRE_X - groupW / 2, (left + right) / 2 - groupW / 2));
+        float gx = Math.max(left, Math.min(CENTRE_X - groupW / 2, right - groupW));
         DeckGfx.box(gx, TAB_GROUP_Y, groupW, TAB_GROUP_H, DeckTheme.R_TAB_GROUP, Grad.solid(DeckTheme.CHIP_BG), DeckTheme.LINE, 0);
         float ix = gx + 6;
         for (int i = 0; i < TABS.size(); i++) {
@@ -668,10 +702,9 @@ public final class DeckMenuScreen extends KxMenuScreen {
                 pills = true;
             }
         } else if (hosted.equals(DeckState.TAB_MODULES)) {
-            DeckModules.Mod m = classicModuleId == null ? null : DeckModules.byId(classicModuleId);
             eyebrow = "Modules";
-            title = m == null ? "Modules" : m.name();
-            accent = "in detail.";
+            title = "Modules";
+            accent = "";
             back = true;
         } else {
             // pages opened from the sidebar need no Back pill (every page is one click away there)
@@ -765,22 +798,14 @@ public final class DeckMenuScreen extends KxMenuScreen {
 
     // ------------------------------------------------------------------ the K logo (30 x 28 slot)
 
-    /** The Krovex K: the three polygons of the brand K (translate(28 0) skewX(-10)), silver gradient like the design's mark. */
-    private static final double[][][] K_POLYS = {
-            {{70, 14}, {138, 14}, {138, 226}, {70, 226}},
-            {{138, 112}, {252, 14}, {336, 14}, {212, 122}},
-            {{178, 120}, {336, 226}, {250, 226}, {138, 140}}};
-    /** Bounds of the skewed K in its own units: x 58.2 .. 361.5, y 14 .. 226. */
-    private static final double K_X0 = 70 + 28 - Math.tan(Math.toRadians(10)) * 226, K_X1 = 336 + 28 - Math.tan(Math.toRadians(10)) * 14,
-            K_Y0 = 14, K_Y1 = 226;
-    private static final int[] K_GRAD = {0xFFFFFFFF, 0xFFB9C3D8, 0xFFFFFFFF, 0xFF8E9AB3};
-    private static final double[] K_STOPS = {0, .45, .6, 1};
+    /** The Krovex K (one solid outline in a 30 x 28 box), the same as the launcher's DeckIcons.kShape and the app icon. */
+    private static final double[][] K = {{2, 1}, {9, 1}, {7.5, 12}, {21, 1}, {29, 1}, {15.5, 13}, {26, 27}, {17.5, 27},
+            {9.8, 16.8}, {8.4, 27}, {1.5, 27}};
+    private static final int K_FROM = 0xFFFFFFFF, K_TO = 0xFFC9CDE0;
 
     static int[] kLogo(int w, int h) {
         int[] out = new int[w * h];
-        double k = Math.min((LOGO_W - 1) / (K_X1 - K_X0), (LOGO_H - 2) / (K_Y1 - K_Y0));
-        double offX = (LOGO_W - (K_X1 - K_X0) * k) / 2, offY = (LOGO_H - (K_Y1 - K_Y0) * k) / 2;
-        double tan = Math.tan(Math.toRadians(10));
+        double k = Math.min(LOGO_W / 30.0, LOGO_H / 28.0), offX = (LOGO_W - 30 * k) / 2, offY = (LOGO_H - 28 * k) / 2;
         final int ss = 4;
         for (int py = 0; py < h; py++) {
             for (int px = 0; px < w; px++) {
@@ -788,43 +813,28 @@ public final class DeckMenuScreen extends KxMenuScreen {
                 for (int sy = 0; sy < ss; sy++) {
                     for (int sx = 0; sx < ss; sx++) {
                         double bx = (px + (sx + .5) / ss) / w * LOGO_W, by = (py + (sy + .5) / ss) / h * LOGO_H;
-                        double ux = (bx - offX) / k + K_X0, uy = (by - offY) / k + K_Y0;
-                        double svx = ux - 28 + tan * uy;
-                        for (double[][] poly : K_POLYS) if (inConvex(poly, svx, uy)) { hits++; break; }
+                        if (inside(K, (bx - offX) / k, (by - offY) / k)) hits++;
                     }
                 }
                 if (hits == 0) continue;
                 double a = hits / (double) (ss * ss);
                 double bx = (px + .5) / w * LOGO_W, by = (py + .5) / h * LOGO_H;
                 double t = Math.max(0, Math.min(1, (bx + by) / (LOGO_W + LOGO_H)));
-                int c = gradAt(t);
+                int c = DeckTheme.lerp(K_FROM, K_TO, t);
                 out[py * w + px] = (int) Math.round(a * 255) << 24 | (c & 0xFFFFFF);
             }
         }
         return out;
     }
 
-    private static int gradAt(double t) {
-        for (int i = 1; i < K_STOPS.length; i++) {
-            if (t <= K_STOPS[i]) {
-                double f = (t - K_STOPS[i - 1]) / Math.max(1e-9, K_STOPS[i] - K_STOPS[i - 1]);
-                return DeckTheme.lerp(K_GRAD[i - 1], K_GRAD[i], f);
-            }
+    /** Even-odd test: is (x, y) inside the outline? */
+    private static boolean inside(double[][] p, double x, double y) {
+        boolean in = false;
+        for (int i = 0, j = p.length - 1; i < p.length; j = i++) {
+            double[] a = p[i], b = p[j];
+            if (a[1] > y != b[1] > y && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) in = !in;
         }
-        return K_GRAD[K_GRAD.length - 1];
-    }
-
-    private static boolean inConvex(double[][] p, double x, double y) {
-        int sign = 0;
-        for (int i = 0; i < p.length; i++) {
-            double[] a = p[i], b = p[(i + 1) % p.length];
-            double cross = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
-            int s = cross > 0 ? 1 : cross < 0 ? -1 : 0;
-            if (s == 0) continue;
-            if (sign == 0) sign = s;
-            else if (s != sign) return false;
-        }
-        return true;
+        return in;
     }
 
     // ------------------------------------------------------------------ the menu key
@@ -897,9 +907,17 @@ public final class DeckMenuScreen extends KxMenuScreen {
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         if (Kx.confirmOpen()) { Kx.mousePressed(click.x(), click.y(), click.button()); return true; }
+        String top = DeckHits.top();
+        if (DeckConfigs.PAGE.equals(hosted)) {
+            if (click.button() == 0) {
+                DeckState.searchFocused = "shell:search".equals(top);
+                DeckConfigs.pressed(top);
+                safeBool(DeckHits::press);
+            }
+            return true;
+        }
         Page hp = hostedPage();
         if (hp != null && hp.modal()) { Kx.mousePressed(click.x(), click.y(), click.button()); return true; }
-        String top = DeckHits.top();
         if (click.button() == 0) {
             DeckState.mouseDown = true;
             // clicking anywhere else unfocuses the search; anything that is not a grid control cancels key listening
@@ -942,6 +960,10 @@ public final class DeckMenuScreen extends KxMenuScreen {
             }
             return true;
         }
+        if (!Kx.confirmOpen() && DeckConfigs.PAGE.equals(hosted)) {
+            DeckConfigs.wheel((float) vertical);
+            return true;
+        }
         Kx.scrolled(vertical);
         return true;
     }
@@ -950,6 +972,10 @@ public final class DeckMenuScreen extends KxMenuScreen {
     public boolean keyPressed(KeyInput input) {
         if (Kx.confirmOpen()) return super.keyPressed(input);
         int key = input.key();
+        if (DeckConfigs.PAGE.equals(hosted) && !DeckState.searchFocused && DeckConfigs.key(key, input.modifiers())) {
+            swallowChar = false;
+            return true;
+        }
         if (DeckState.listeningId != null && safeBool(() -> DeckGrid.keyPressed(key))) {
             swallowChar = true;
             return true;
@@ -1003,6 +1029,10 @@ public final class DeckMenuScreen extends KxMenuScreen {
     public boolean charTyped(CharInput input) {
         if (Kx.confirmOpen()) return super.charTyped(input);
         if (swallowChar) { swallowChar = false; return true; }
+        if (DeckConfigs.PAGE.equals(hosted) && !DeckState.searchFocused && DeckConfigs.busy()) {
+            if (input.isValidChar()) DeckConfigs.type(input.asString());
+            return true;
+        }
         if (DeckState.listeningId != null) return true;           // typed characters never reach the search while listening
         boolean deckTyping = hosted == null || DeckState.searchFocused;
         if (!deckTyping) return super.charTyped(input);

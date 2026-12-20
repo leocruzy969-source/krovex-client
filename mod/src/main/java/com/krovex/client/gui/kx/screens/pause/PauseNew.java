@@ -13,7 +13,6 @@ import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxAccount;
 import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.gui.kx.menu.KxMenuScreen;
-import com.krovex.client.gui.kx.screens.KxCorner;
 import com.krovex.client.gui.kx.screens.KxHost;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
@@ -44,37 +43,70 @@ import static com.krovex.client.gui.deck.DeckPauseKit.P_TEXT_2;
  * {@link com.krovex.client.gui.kx.screens.KxPauseScreen} (vanilla's GameMenuScreen): every row presses the REAL
  * vanilla button through KxHost, so behaviour and keyboard / narrator stay vanilla.
  */
-public final class PauseNew {
+public final class PauseNew implements PauseLook {
     private final Screen screen;
     private boolean moreOpen;
     private float moreX, moreY, moreW, moreH;
 
-    public PauseNew(Screen screen) { this.screen = screen; }
+    public PauseNew(Screen screen) {
+        this.screen = screen;
+        PauseWidgets.cancelSeek();
+    }
 
-    /** True when Settings > General "Pause menu" is New. */
+    /** True when the pause look is drawn with the deck: New, Spotlight or Dock (not Krovex classic). */
     public static boolean enabled() { return !KxPrefs.STYLE_CLASSIC.equals(KxPrefs.get().pauseStyle); }
 
     /** Spotlight look: same menu, no blur and no drawn model; the camera turns round to look at your real player (PauseCam). */
     public static boolean spotlight() { return KxPrefs.STYLE_SPOTLIGHT.equals(KxPrefs.get().pauseStyle); }
 
+    /** True while the More popup is open (a press anywhere then goes to the deck first, which closes it). */
+    @Override public boolean moreOpen() { return moreOpen; }
+
     /** Escape: closes the More popup first. Returns true when it handled the key. */
-    public boolean escape() {
+    @Override public boolean escape() {
         if (moreOpen) { moreOpen = false; return true; }
         return false;
     }
 
     // ------------------------------------------------------------------ icons (24x24 SVG paths, stroke)
 
-    private static final String I_BRUSH = "M14.5 5.5l4 4M4 20l1.2-4.8L15.6 4.8a2.1 2.1 0 0 1 3 0l.6.6a2.1 2.1 0 0 1 0 3L8.8 18.8z";
-    private static final String I_SLIDERS = "M4 8h9M18 8h2M15.5 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM4 16h2M11 16h9M8.5 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z";
+    static final String I_BRUSH = "M14.5 5.5l4 4M4 20l1.2-4.8L15.6 4.8a2.1 2.1 0 0 1 3 0l.6.6a2.1 2.1 0 0 1 0 3L8.8 18.8z";
+    static final String I_SLIDERS = "M4 8h9M18 8h2M15.5 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM4 16h2M11 16h9M8.5 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z";
     private static final String I_GEAR = "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 2.5l1.6 2.6 3-.7.7 3 2.6 1.6-1.5 2.5 1.5 2.5-2.6 1.6-.7 3-3-.7L12 21.5l-1.6-2.6-3 .7-.7-3-2.6-1.6 1.5-2.5-1.5-2.5 2.6-1.6.7-3 3 .7z";
-    private static final String I_WORLD = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18";
+    static final String I_WORLD = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18";
     private static final String I_HOST = "M4.5 10a10.5 10.5 0 0 1 15 0M7.8 13.5a6 6 0 0 1 8.4 0M11 17.2a1.5 1.5 0 0 1 2 0M12 19.5h.01";
     private static final String I_STAR = "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z";
     private static final String I_STATS = "M6 5h3.5v14H6zM14.5 5H18v14h-3.5z";
-    private static final String I_ESSENTIAL = "M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z";
+    static final String I_ESSENTIAL = "M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z";
     private static final String I_MORE = "M12 5.5h.01M12 12h.01M12 18.5h.01";
     private static final String I_EXIT = "M10 12h11M17.5 8.5L21 12l-3.5 3.5M14 5.3A8 8 0 1 0 14 18.7";
+
+    // ------------------------------------------------------------------ the real vanilla buttons
+
+    /** The pause screen's vanilla buttons by meaning (null = not there); {@code rest} = every other vanilla or mod button. */
+    record Buttons(ClickableWidget back, ClickableWidget exit, ClickableWidget options, ClickableWidget lan,
+                   ClickableWidget adv, ClickableWidget stats, List<ClickableWidget> rest) {
+        static Buttons of(Screen screen) {
+            List<ClickableWidget> all = new ArrayList<>();
+            for (ClickableWidget w : KxHost.widgets(screen)) {
+                if (!(w instanceof PressableWidget) || !w.visible) continue;
+                if (w.getMessage().getString().matches("<[A-Za-z0-9_.:-]+>")) continue;   // Essential placeholders
+                all.add(w);
+            }
+            ClickableWidget back = KxHost.find(all, "menu.returnToGame");
+            ClickableWidget exit = KxHost.find(all, "menu.returnToMenu");
+            if (exit == null) exit = KxHost.find(all, "menu.disconnect");
+            ClickableWidget options = KxHost.find(all, "menu.options");
+            ClickableWidget lan = KxHost.find(all, "menu.shareToLan");
+            ClickableWidget adv = KxHost.find(all, "gui.advancements");
+            ClickableWidget stats = KxHost.find(all, "gui.stats");
+            ClickableWidget essentialWidget = EssentialCompat.loaded() ? EssentialCompat.essentialWidget(all) : null;
+            List<ClickableWidget> rest = new ArrayList<>();
+            for (ClickableWidget w : all)
+                if (w != back && w != exit && w != options && w != lan && w != adv && w != stats && w != essentialWidget) rest.add(w);
+            return new Buttons(back, exit, options, lan, adv, stats, rest);
+        }
+    }
 
     // ------------------------------------------------------------------ deck helpers
 
@@ -123,7 +155,7 @@ public final class PauseNew {
      * (fade over the model's lower body, name card, top bar, cards, menu column), the Kx pictures (skin heads,
      * tooltips), deck pass 3 (the More popup on top of everything), and last the Kx corner switch.
      */
-    public void ui(float t) {
+    @Override public void ui(float t) {
         MinecraftClient mc = MinecraftClient.getInstance();
         boolean spot = spotlight();
         if (spot) com.krovex.client.features.PauseCam.keepAlive();
@@ -132,23 +164,9 @@ public final class PauseNew {
         if (moreOpen) Kx.modalComing();
 
         // ---- vanilla buttons, sorted into rows
-        List<ClickableWidget> all = new ArrayList<>();
-        for (ClickableWidget w : KxHost.widgets(screen)) {
-            if (!(w instanceof PressableWidget) || !w.visible) continue;
-            if (w.getMessage().getString().matches("<[A-Za-z0-9_.:-]+>")) continue;   // Essential placeholders
-            all.add(w);
-        }
-        ClickableWidget back = KxHost.find(all, "menu.returnToGame");
-        ClickableWidget exit = KxHost.find(all, "menu.returnToMenu");
-        if (exit == null) exit = KxHost.find(all, "menu.disconnect");
-        ClickableWidget options = KxHost.find(all, "menu.options");
-        ClickableWidget lan = KxHost.find(all, "menu.shareToLan");
-        ClickableWidget adv = KxHost.find(all, "gui.advancements");
-        ClickableWidget stats = KxHost.find(all, "gui.stats");
-        ClickableWidget essentialWidget = EssentialCompat.loaded() ? EssentialCompat.essentialWidget(all) : null;
-        List<ClickableWidget> rest = new ArrayList<>();
-        for (ClickableWidget w : all)
-            if (w != back && w != exit && w != options && w != lan && w != adv && w != stats && w != essentialWidget) rest.add(w);
+        Buttons sorted = Buttons.of(screen);
+        ClickableWidget back = sorted.back, exit = sorted.exit, options = sorted.options, lan = sorted.lan, adv = sorted.adv, stats = sorted.stats;
+        List<ClickableWidget> rest = sorted.rest;
         if (rest.isEmpty()) moreOpen = false;
 
         DeckTheme.refresh();
@@ -200,11 +218,11 @@ public final class PauseNew {
             DeckGfx.end();
         }
 
-        KxCorner.draw(screen);
+        PauseStyle.draw();   // replaces the Custom menu corner switch here
     }
 
     /** Left button press (from the screen, between frames). True when the deck took it (it then never reaches Kx). */
-    public boolean mouseClicked() {
+    @Override public boolean mouseClicked() {
         String top = DeckHits.top();
         if (moreOpen) {
             if (top != null && top.startsWith("pause:more:")) DeckHits.press();
@@ -370,7 +388,10 @@ public final class PauseNew {
         return pic(x - 7, cy - size / 2 - 7, size + 14, size + 14, 0);
     }
 
-    private void openMenu(String page) {
+    private void openMenu(String page) { openMenu(screen, page); }
+
+    /** Opens a page of the Krovex menu; Back returns to the pause screen. */
+    static void openMenu(Screen screen, String page) {
         KxHost.later(() -> MinecraftClient.getInstance().setScreen(KxMenuScreen.open(screen, page)));
     }
 
@@ -406,7 +427,7 @@ public final class PauseNew {
         // rows in the reference's order; a row whose vanilla button is missing is hidden
         List<Row> rows = new ArrayList<>();
         if (options != null) rows.add(new Row("options", "Options", I_GEAR, KxHost.active(options), () -> KxHost.press(options)));
-        if (worldOpts) rows.add(new Row("world", "World options", I_WORLD, true, () -> KxHost.later(() -> openWorldOptions(mc))));
+        if (worldOpts) rows.add(new Row("world", "World options", I_WORLD, true, () -> KxHost.later(() -> openWorldOptions(screen, mc))));
         if (lan != null) rows.add(new Row("lan", "Host World", I_HOST, KxHost.active(lan), () -> KxHost.press(lan)));
         if (adv != null) rows.add(new Row("adv", "Advancements", I_STAR, KxHost.active(adv), () -> KxHost.press(adv)));
         if (stats != null) rows.add(new Row("stats", "Statistics", I_STATS, KxHost.active(stats), () -> KxHost.press(stats)));
@@ -557,7 +578,7 @@ public final class PauseNew {
     }
 
     /** Labels in the More popup (the Krovex row is "Modules", so Mod Menu's own "Mods" keeps its plain name). */
-    private static String moreLabel(ClickableWidget w) {
+    static String moreLabel(ClickableWidget w) {
         return w.getMessage().getString();
     }
 
@@ -570,14 +591,14 @@ public final class PauseNew {
         }
         var entry = mc.getCurrentServerEntry();
         if (entry != null) {
-            if (entry.name != null && !entry.name.isBlank()) return entry.name;
-            if (entry.address != null && !entry.address.isBlank()) return entry.address;
+            if (entry.name != null && !entry.name.isBlank()) return com.krovex.client.features.StreamerMode.place(entry.name);
+            if (entry.address != null && !entry.address.isBlank()) return com.krovex.client.features.StreamerMode.address(entry.address);
         }
         return mc.isConnectedToLocalServer() ? "LAN world" : "Multiplayer";
     }
 
     /** "88 online · 58 ms": players in the tab list and your own ping; parts that are not known are left out. */
-    private static String serverLine(MinecraftClient mc) {
+    static String serverLine(MinecraftClient mc) {
         var net = mc.getNetworkHandler();
         if (net == null) return "";
         String online = "", ping = "";
@@ -595,7 +616,7 @@ public final class PauseNew {
     }
 
     /** "Survival · Hard" (game mode and difficulty), "Hardcore" for hardcore worlds. */
-    private static String modeLine(MinecraftClient mc) {
+    static String modeLine(MinecraftClient mc) {
         String mode = "";
         if (mc.interactionManager != null && mc.interactionManager.getCurrentGameMode() != null)
             mode = mc.interactionManager.getCurrentGameMode().getSimpleTranslatableName().getString();
@@ -623,7 +644,7 @@ public final class PauseNew {
         catch (RuntimeException e) { return false; }
     }
 
-    private void openWorldOptions(MinecraftClient mc) {
+    static void openWorldOptions(Screen screen, MinecraftClient mc) {
         IntegratedServer server = mc.getServer();
         if (server == null || !worldOptionsAvailable(mc)) return;
         try {

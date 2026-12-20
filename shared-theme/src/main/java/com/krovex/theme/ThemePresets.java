@@ -2,7 +2,7 @@ package com.krovex.theme;
 
 import java.util.List;
 
-/** The four built-in presets every fresh install ships with. */
+/** The built-in HUD colour presets every install gets (ThemeStore writes any missing one at start). */
 public final class ThemePresets {
 
     private ThemePresets() {}

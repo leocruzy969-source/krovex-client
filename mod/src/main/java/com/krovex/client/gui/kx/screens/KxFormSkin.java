@@ -97,10 +97,13 @@ public final class KxFormSkin {
 
         // ---- size
         boolean skin = kind.equals("skin");
-        boolean twoCol = !skin && rows.size() > 9;
+        float room = Math.max(320, Kx.W - 48);                      // widest panel this window has room for
+        boolean twoCol = !skin && rows.size() > 9 && room >= 860;   // narrower: one column, or the names have no room
         float pw = skin ? 1020 : twoCol ? 980 : kind.equals("dialog") || rows.size() <= 4 ? 600 : 760;
+        pw = Math.min(pw, room);
         float pad = 26, rowH = twoCol ? 52 : 58, gap = 8;
-        float cw = twoCol ? (pw - 2 * pad - gap) / 2 : skin ? pw - 2 * pad - 300 - 14 : pw - 2 * pad;
+        float prevW = Math.min(300, (pw - 2 * pad) * .42f);         // Skin Customization's preview card
+        float cw = twoCol ? (pw - 2 * pad - gap) / 2 : skin ? pw - 2 * pad - prevW - 14 : pw - 2 * pad;
         List<String> lines = new ArrayList<>();
         for (String b : body) lines.addAll(Kx.wrap(b, pw - 2 * pad, 14, 500));
         float textH = lines.isEmpty() ? 0 : lines.size() * 20 + 14;
@@ -117,7 +120,7 @@ public final class KxFormSkin {
         float contentH = textH + rowCount * (rowH + gap) + extra + (bottom.isEmpty() ? 0 : 52 + 14);
         float ph = Math.min(Kx.H - 100, pad + 54 + 14 + contentH + pad);
         if (skin) ph = Math.min(Kx.H - 100, Math.max(ph, 600));
-        float px = (Kx.W - pw) / 2, py = Math.max(40, (Kx.H - ph) / 2);
+        float px = (Kx.W - pw) / 2, py = Math.max(20, Math.min(Math.max(40, (Kx.H - ph) / 2), Kx.H - 70 - ph));   // bottom clear of the corner switch (H - 70)
         Kx.enter(age, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
@@ -157,7 +160,7 @@ public final class KxFormSkin {
                 bx += bw + 10;
             }
         }
-        if (skin) skinPreview(s, mc, x + cw + 14, py + pad + 54 + 14, 300, py + ph - pad - (py + pad + 54 + 14));
+        if (skin) skinPreview(s, mc, x + cw + 14, py + pad + 54 + 14, prevW, py + ph - pad - (py + pad + 54 + 14));
         Kx.endEnter();
     }
 
@@ -248,7 +251,8 @@ public final class KxFormSkin {
         var skin = mc.player != null ? mc.player.getSkin() : KxAccount.skin();
         float mh = Math.min(ah - 10, 360), mw = mh * .5f;
         KxAccount.drawModel(skin, x + (w - mw) / 2, ay + (ah - mh) / 2, mw, mh, a[0], mc.options);
-        Kx.textC("Your real skin. Updates as you toggle. Drag to turn.", x + w / 2, y + h - 64, 11, 600, 0xFFD6CCF7, Kx.Font.BODY);
+        String hint = "Your real skin. Updates as you toggle. Drag to turn.";
+        Kx.textC(w < 300 ? Kx.fit(hint, w - 16, 11, 600) : hint, x + w / 2, y + h - 64, 11, 600, 0xFFD6CCF7, Kx.Font.BODY);
         String name = KxAccount.name(), model = skin.model() == net.minecraft.entity.player.PlayerSkinType.SLIM ? "Slim" : "Classic";
         float nw = Kx.chipW(name, 12), mw2 = Kx.chipW(model, 11);
         float cx = x + (w - nw - 8 - mw2) / 2;

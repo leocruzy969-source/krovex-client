@@ -46,12 +46,12 @@ public final class PauseWidgets {
     /** Sizes from the reference screen (2000 x 1094 px = 1.3675 px per design px). */
     static final float GAP = 7, R = 10, MEDIA_H = 110, PERF_H = 47, PLAYER_H = 48, CARD_W = 285;
 
-    private static final String PLAY = "M8 5.5v13l10.5-6.5z";
-    private static final String PAUSE = "M9 6v12M15 6v12";
-    private static final String PREV = "M18 6.5l-8.5 5.5 8.5 5.5zM6.5 6v12";
-    private static final String NEXT = "M6 6.5l8.5 5.5-8.5 5.5zM17.5 6v12";
+    static final String PLAY = "M8 5.5v13l10.5-6.5z";
+    static final String PAUSE = "M9 6v12M15 6v12";
+    static final String PREV = "M18 6.5l-8.5 5.5 8.5 5.5zM6.5 6v12";
+    static final String NEXT = "M6 6.5l8.5 5.5-8.5 5.5zM17.5 6v12";
     private static final String GAUGE = "M5.6 18.4A9 9 0 1 1 18.4 18.4M12 13.5l3.8-4.3";
-    private static final String NOTE = "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+    static final String NOTE = "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
 
     /** The player card's head (null = not drawn this frame). */
     private static PauseNew.Pic head;
@@ -218,7 +218,10 @@ public final class PauseWidgets {
     private static boolean seeking;
     private static float seekFrac;
 
-    private static boolean leftButtonDown() {
+    /** A drag that was still held when the pause screen closed (Esc) must not jump in the song the next time it opens. */
+    static void cancelSeek() { seeking = false; }
+
+    static boolean leftButtonDown() {
         long handle = MinecraftClient.getInstance().getWindow().getHandle();
         return org.lwjgl.glfw.GLFW.glfwGetMouseButton(handle, org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
     }
@@ -249,7 +252,7 @@ public final class PauseWidgets {
     private static int[] coverPx;          // 64 x 64 ARGB, or null
 
     /** Draws the current cover with rounded corners; false when there is none (draw the placeholder). */
-    private static boolean cover(float x, float y, float size, float radius) {
+    static boolean cover(float x, float y, float size, float radius) {
         String token = LocalMediaSession.get().coverToken();
         if (!token.isEmpty() && !token.equals(coverToken)) {
             coverToken = token;
@@ -258,7 +261,7 @@ public final class PauseWidgets {
         if (coverPx == null) return false;
         final int[] src = coverPx;
         final float rel = radius / size;
-        DeckGfx.image("pause-cover|" + coverToken, x, y, size, size, 0xFFFFFFFF, false, (w, h) -> rounded(src, w, h, rel));
+        DeckGfx.image("pause-cover|" + coverToken + "|" + Math.round(rel * 1000), x, y, size, size, 0xFFFFFFFF, false, (w, h) -> rounded(src, w, h, rel));
         DeckGfx.ring(x, y, size, size, radius, DeckTheme.a(0xFFFFFF, .10));
         return true;
     }

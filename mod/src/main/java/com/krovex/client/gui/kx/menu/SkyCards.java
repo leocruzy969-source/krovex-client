@@ -27,17 +27,11 @@ final class SkyCards {
      */
     static void picture(SkyPreset preset, float x, float y, float w, float h, float r) {
         com.krovex.client.gui.kx.Kx.rectRaw(x, y, w, h, r, gradient(preset));
-        net.minecraft.util.Identifier id = com.krovex.client.sky.SkyPreviews.get(preset);
-        if (id == null) return;
-        float tw = com.krovex.client.sky.SkyPreviews.W, th = com.krovex.client.sky.SkyPreviews.H;
-        float s = Math.max(w / tw, h / th), iw = tw * s, ih = th * s;
-        com.krovex.client.gui.kx.Kx.clip(x + r * .3f, y + r * .3f, w - r * .6f, h - r * .6f);
-        var m = com.krovex.client.gui.kx.Kx.c.getMatrices();
-        m.pushMatrix();
-        m.translate(com.krovex.client.gui.kx.Kx.px(x + (w - iw) / 2), com.krovex.client.gui.kx.Kx.px(y + (h - ih) / 2));
-        m.scale(com.krovex.client.gui.kx.Kx.px(iw) / tw, com.krovex.client.gui.kx.Kx.px(ih) / th);
-        com.krovex.client.gui.kx.Kx.c.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, id, 0, 0, 0f, 0f, (int) tw, (int) th, (int) tw, (int) th, com.krovex.client.gui.kx.Kx.raw(0xFFFFFFFF));
-        m.popMatrix();
-        com.krovex.client.gui.kx.Kx.unclip();
+        int[] rgb = com.krovex.client.sky.SkyPreviews.pixels(preset);
+        if (rgb == null) return;
+        int tw = com.krovex.client.sky.SkyPreviews.W, th = com.krovex.client.sky.SkyPreviews.H;
+        // drawn in one piece with the card's own round corners (a square picture inside a round card left a frame around it)
+        com.krovex.client.gui.kx.KxPaint.picture(com.krovex.client.gui.kx.Kx.c, "sky|" + com.krovex.client.sky.SkyPreviews.id(preset), rgb, tw, th,
+                com.krovex.client.gui.kx.Kx.px(x), com.krovex.client.gui.kx.Kx.px(y), com.krovex.client.gui.kx.Kx.px(w), com.krovex.client.gui.kx.Kx.px(h), com.krovex.client.gui.kx.Kx.px(r));
     }
 }

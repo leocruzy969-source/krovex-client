@@ -376,10 +376,9 @@ public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
             KxPrefs p = KxPrefs.get();
             p.customMenu = false;
             p.save();
-            Kx.toast("Custom menu is off. Turn it on again with the corner switch.");
+            Kx.toast("Custom menu is off. Turn it on again with the Title menu in the top-left corner.");
             KxHost.later(() -> MinecraftClient.getInstance().setScreen(new net.minecraft.client.gui.screen.TitleScreen()));
         }
         Kx.endEnter();
-        KxCorner.draw(this);
     }
 }

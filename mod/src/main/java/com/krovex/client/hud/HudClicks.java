@@ -37,6 +37,7 @@ public final class HudClicks {
 
     /** Runs the action under the GUI point and returns true, or false when no HUD button is there. */
     public static boolean click(double x, double y) {
+        if (covered()) return false;
         List<Area> all = new ArrayList<>(AREAS);
         all.addAll(LAST);
         for (Area a : all) {
@@ -46,6 +47,13 @@ public final class HudClicks {
             }
         }
         return false;
+    }
+
+    /** The HUD is hidden (F1, Spotlight pause) or lies behind the New pause menu: its buttons must not take the click. */
+    private static boolean covered() {
+        var client = net.minecraft.client.MinecraftClient.getInstance();
+        return client.options.hudHidden || client.currentScreen instanceof com.krovex.client.gui.kx.screens.KxPauseScreen
+                && !com.krovex.client.gui.kx.KxPrefs.STYLE_CLASSIC.equals(com.krovex.client.gui.kx.KxPrefs.get().pauseStyle);
     }
 
     /** True when the GUI point is over a HUD button (for the hand cursor / hover). */

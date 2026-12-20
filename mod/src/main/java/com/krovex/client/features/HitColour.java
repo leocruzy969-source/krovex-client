@@ -40,7 +40,8 @@ public final class HitColour {
         int want = VANILLA;
         if (Features.on("hit-colour")) {
             int rgb = colourFor("hit-colour", (int) Math.round(Features.value("hit-colour", "colour", 0)));
-            int a = Math.round((float) Math.clamp(Features.value("hit-colour", "strength", .7), .1, 1) * 255);
+            // the game mixes this the other way round: alpha is how much of the SKIN is left (vanilla 0xB2 = 30% red)
+            int a = Math.round((1f - (float) Math.clamp(Features.value("hit-colour", "strength", .7), .1, 1)) * 255);
             want = a << 24 | rgb;
         }
         if (want == applied) return;

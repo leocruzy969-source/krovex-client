@@ -20,6 +20,7 @@ public class PillGroup extends JPanel {
     private final List<String> icons = new ArrayList<>();
     private String selected;
     private boolean compact;
+    private final Tilt tilt = new Tilt(this).install();
 
     /** @param height 40 for groups, 42 for the header tab bar (items are height - 10 tall) */
     public PillGroup(int height, Consumer<String> listener) {
@@ -100,6 +101,8 @@ public class PillGroup extends JPanel {
             x += w + 3;
         }
     }
+
+    @Override public void paint(Graphics graphics) { tilt.render(graphics, height / 2, super::paint); }
 
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Deck.aa(graphics);

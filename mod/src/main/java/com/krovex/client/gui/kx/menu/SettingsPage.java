@@ -6,6 +6,8 @@ import com.krovex.client.config.PopupPreference;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxBind;
 import com.krovex.client.gui.kx.KxPrefs;
+import com.krovex.client.gui.kx.screens.title.SceneTitle;
+import com.krovex.client.gui.kx.screens.title.TitleStyle;
 import com.krovex.client.gui.kx.KxProfiles;
 import com.krovex.client.gui.kx.KxSnapshot;
 import com.krovex.client.modules.ModuleStateStore;
@@ -49,14 +51,15 @@ final class SettingsPage implements Page {
         new Cat(GENERAL, "General", "Menu key, popup, game screens and updates", SettingsUi.IC_GENERAL),
         new Cat(MENU, "Menu", "How the Krovex menu looks", SettingsUi.IC_MENU),
         new Cat(PAUSE, "Pause", "What you see when you pause the game", SettingsUi.IC_PAUSE),
-        new Cat(ACCESSIBILITY, "Accessibility", "Size, contrast and motion", SettingsUi.IC_ACCESS),
-        new Cat(SHARE, "Share", "Share your setup or keep a backup", SettingsUi.IC_SHARE)
+        new Cat(ACCESSIBILITY, "Accessibility", "Size, contrast and motion", SettingsUi.IC_ACCESS)
     );
     private static final String NOT_AVAILABLE = "Not available right now";
     private static final String SEARCH_ID = "set2-search";
 
     static String share;
     static String shareName = "";
+    private static String shareCode = "";
+    private static List<String> shareChips = List.of();
     static String shareText = "";
     static KxSnapshot.Parsed shareRes;
     static boolean fileError;
@@ -124,7 +127,7 @@ final class SettingsPage implements Page {
         List<Row> l = new ArrayList<>();
         Supplier<String> newMenuOnly = () -> menu.deckShell() ? null : "Only for the new menu style";
         Supplier<String> classicOnly = () -> menu.deckShell() ? "Only for the classic menu style" : null;
-        Supplier<String> newPauseOnly = () -> KxPrefs.pauseChoice() == 0 ? null : "Only for the New pause screen";
+        Supplier<String> newPauseOnly = () -> KxPrefs.pauseChoice() == 0 || KxPrefs.pauseChoice() == 4 ? null : "Only for the New and Dock pause screens";
 
         // General
         l.add(new Row(GENERAL, null, "menu-key", "Menu key", "Opens and closes this menu", "keybind shortcut hotkey open bind",
@@ -187,15 +190,23 @@ final class SettingsPage implements Page {
             pref(p -> p.deckStrongGlass, (p, v) -> p.deckStrongGlass = v), newMenuOnly));
         l.add(new Row(MENU, "Classic menu", "classic-opacity", "Classic menu opacity", "How solid the classic menu background is", "opacity background transparent see-through",
             new Slide(0, 100, 1, "%", () -> KxPrefs.get().backgroundOpacity, v -> KxPrefs.get().backgroundOpacity = v, () -> KxPrefs.get().save()), classicOnly));
+        l.add(new Row(MENU, "Title screen", "title-style", "Title screen", "Scene is a Minecraft landscape you can change, Gateway a stone hall that opens onto your sky, Dock your player with the buttons in a bar. Or the classic Krovex title, or Minecraft's own",
+            "title main menu start screen scene gateway dock bar player hall landscape background vanilla classic",
+            new Choice(TitleStyle.LABELS, TitleStyle::choice, TitleStyle::setChoice),
+            () -> KxPrefs.get().customMenu ? null : "Turn on Krovex screens in General first"));
+        l.add(new Row(MENU, "Title screen", "title-scene", "Edit scene", "A real screenshot or a block world: land, trees, time of day and weather", "scene screenshot photo block world style landscape trees time day night weather sunset background customize",
+            buttons(new Btn(() -> "Open", SettingsUi.Style.NORMAL, SettingsPage::openSceneEditor)),
+            () -> !KxPrefs.get().customMenu || !TitleStyle.landscape() ? "Only for the Scene and Dock title screens"
+                : MinecraftClient.getInstance().world != null ? "Open it from the title screen" : null));
 
         // Pause
-        l.add(new Row(PAUSE, null, "pause-style", "Pause screen", "New, the classic Krovex one, Minecraft's own, or Spotlight", "pause escape menu vanilla spotlight camera custom pause appearance",
-            new Choice(new String[]{"New", "Krovex classic", "Vanilla", "Spotlight"}, KxPrefs::pauseChoice, KxPrefs::setPauseChoice), null));
-        l.add(new Row(PAUSE, "Cards on the new pause screen", "pause-media", "Media card", "The song that is playing, with play, pause and skip", "music spotify song media",
+        l.add(new Row(PAUSE, null, "pause-style", "Pause screen", "New, the classic Krovex one, Minecraft's own, Spotlight or Dock", "pause escape menu vanilla spotlight camera dock bar custom pause appearance",
+            new Choice(com.krovex.client.gui.kx.screens.pause.PauseStyle.LABELS, KxPrefs::pauseChoice, KxPrefs::setPauseChoice), null));
+        l.add(new Row(PAUSE, "Parts of the New and Dock pause screens", "pause-media", "Media card", "The song that is playing, with play, pause and skip", "music spotify song media",
             pref(p -> p.pauseMedia, (p, v) -> p.pauseMedia = v), newPauseOnly));
-        l.add(new Row(PAUSE, "Cards on the new pause screen", "pause-perf", "Performance card", "FPS and CPU use", "fps cpu performance",
+        l.add(new Row(PAUSE, "Parts of the New and Dock pause screens", "pause-perf", "Performance card", "FPS and CPU use", "fps cpu performance",
             pref(p -> p.pausePerf, (p, v) -> p.pausePerf = v), newPauseOnly));
-        l.add(new Row(PAUSE, "Cards on the new pause screen", "pause-player", "Player card", "Your head and name. Click it for your stats", "player skin head stats",
+        l.add(new Row(PAUSE, "Parts of the New and Dock pause screens", "pause-player", "Player card", "Your head and name. Click it for your stats", "player skin head stats",
             pref(p -> p.pausePlayer, (p, v) -> p.pausePlayer = v), newPauseOnly));
 
         // Accessibility
@@ -212,19 +223,6 @@ final class SettingsPage implements Page {
         l.add(new Row(ACCESSIBILITY, null, "reduce-blur", "Reduce blur", "Solid panels instead of glass blur. Better FPS on slower PCs", "blur glass fps performance solid",
             pref(p -> p.reduceBlur, (p, v) -> p.reduceBlur = v), null));
 
-        // Share
-        l.add(new Row(SHARE, null, "share-code", "Share code", "A short code with your modules, keys, sky, theme and HUD", "share code export import discord paste",
-            buttons(
-                new Btn(() -> "Get my code", SettingsUi.Style.PRIMARY, () -> openShare("export", "My setup")),
-                new Btn(() -> "Paste a code", SettingsUi.Style.NORMAL, () -> openShare("import", null))
-            ), null));
-        l.add(new Row(SHARE, null, "backup", "Backup file", "Your setup as krovex-setup.krovex in the game folder", "backup file save open export import",
-            buttons(
-                new Btn(() -> "Save file", SettingsUi.Style.NORMAL, SettingsPage::saveFile),
-                new Btn(() -> "Open file", SettingsUi.Style.NORMAL, SettingsPage::openFile)
-            ), null));
-        l.add(new Row(SHARE, null, "share-note", "", "Codes and files never include your account, sign-ins, worlds or servers. Importing asks first.", "",
-            new Note(), null));
         return l;
     }
 
@@ -278,7 +276,19 @@ final class SettingsPage implements Page {
 
     // ---------------------------------------------------------------- Page
 
+    /** "import" = the paste box; "export" = the settings in use right now, sent under {@code name}. */
     static void openShare(String kind, String name) {
+        openShare(kind, name, "export".equals(kind) ? KxSnapshot.capture(name == null || name.isEmpty() ? "My setup" : name, true) : null);
+    }
+
+    /** Share a config from its card: its own contents, also when it is not the active one. */
+    static void openShareConfig(String name) {
+        openShare("export", name, KxProfiles.shared(name));
+    }
+
+    private static void openShare(String kind, String name, Map<String, Object> snap) {
+        shareCode = snap == null ? "" : KxSnapshot.encode(snap);       // once here: the window is drawn every frame
+        shareChips = snap == null ? List.of() : KxSnapshot.chips(snap);
         share = kind;
         shareName = name == null ? "" : name;
         shareText = "";
@@ -439,7 +449,7 @@ final class SettingsPage implements Page {
             int tc = active ? -1 : SettingsUi.navText();
             Kx.icon(c.icon(), bx + 14.0F, cy + (rh - 16.0F) / 2.0F, 16.0F, 1.8F, tc);
             int weight = active ? 700 : 500;
-            Kx.text(Kx.fit(c.title(), bw - 48.0F, ts, weight), bx + 40.0F, SettingsUi.mid(cy, rh, ts), ts, weight, tc);
+            Kx.textBox(Kx.fit(c.title(), bw - 48.0F, ts, weight), bx + 40.0F, SettingsUi.mid(cy, rh, ts), ts, weight, tc);
             if (Kx.area(id, bx, cy, bw, rh)) {
                 menu.settingsTab = c.id();
                 if (searching) {
@@ -499,11 +509,12 @@ final class SettingsPage implements Page {
                 contentH += it.height();
             }
 
-            float off = Kx.beginScroll(searching ? "set2-list-search" : "set2-list-" + cat, x, ly, w, lh, contentH);
+            // rows use the full column; the scrollbar (x + w + 3) sits in the margin outside it, like the other pages
+            float off = Kx.beginScroll(searching ? "set2-list-search" : "set2-list-" + cat, x, ly, w + 8.0F, lh, contentH);
 
             try {
                 float iy = ly - off;
-                float iw = w - 10.0F;
+                float iw = w;
                 for (Item it : items) {
                     if (it.row() == null) {
                         SettingsUi.section(it.header(), x + 4.0F, iy + it.height() - 19.0F);
@@ -623,7 +634,7 @@ final class SettingsPage implements Page {
         if (r.control() instanceof Note) {
             float ds = Kx.sz(12.0F);
             Kx.icon(SettingsUi.IC_INFO, x + 4.0F, y + (h - 14.0F) / 2.0F, 14.0F, 2.0F, SettingsUi.sectionText());
-            Kx.text(Kx.fit(r.desc(), w - 30.0F, ds, 500), x + 26.0F, SettingsUi.mid(y, h, ds), ds, 500, SettingsUi.descText());
+            Kx.textBox(Kx.fit(r.desc(), w - 30.0F, ds, 500), x + 26.0F, SettingsUi.mid(y, h, ds), ds, 500, SettingsUi.descText());
             return;
         }
 
@@ -641,9 +652,9 @@ final class SettingsPage implements Page {
             float textW = Math.max(40.0F, w - 2.0F * pad - cw - 16.0F);
             float ts = Kx.sz(14.0F);
             float ds = Kx.sz(12.0F);
-            float ty = y + (h - (ts + 5.0F + ds)) / 2.0F - ts * 0.30F;
-            Kx.text(Kx.fit(r.label(), textW, ts, 700), x + pad, ty, ts, 700, -1);
-            Kx.text(Kx.fit(on ? r.desc() : reason, textW, ds, 500), x + pad, ty + ts + 5.0F, ds, 500, SettingsUi.descText());
+            float ty = y + (h - (ts + 5.0F + ds)) / 2.0F;
+            Kx.textBox(Kx.fit(r.label(), textW, ts, 700), x + pad, ty, ts, 700, -1);
+            Kx.textBox(Kx.fit(on ? r.desc() : reason, textW, ds, 500), x + pad, ty + ts + 5.0F, ds, 500, SettingsUi.descText());
             float right = x + w - pad;
             float ch = SettingsUi.CONTROL_H;
             float cy = y + (h - ch) / 2.0F;
@@ -695,7 +706,8 @@ final class SettingsPage implements Page {
                     }
 
                     float vs = Kx.sz(13.0F);
-                    Kx.textR(nv + s.unit(), right, SettingsUi.mid(y, h, vs), vs, 700, -1);
+                    String vt = nv + s.unit();
+                    Kx.textBox(vt, right - Kx.textW(vt, vs, 700), SettingsUi.mid(y, h, vs), vs, 700, -1);
                 }
                 case Buttons b -> {
                     float bx = right;
@@ -771,13 +783,21 @@ final class SettingsPage implements Page {
         Kx.overlay(() -> SettingsUi.dropList(opts, cur, lx, fly, lw, lh, itemH, pad));
     }
 
+    /** Settings > Menu > Edit scene: the Scene title with its editor open. */
+    private static void openSceneEditor() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world != null) return;
+        SceneTitle.editorOpen = true;
+        mc.setScreen(new com.krovex.client.gui.kx.screens.KxTitleScreen());
+    }
+
     // ---------------------------------------------------------------- backup file
 
     static Path backupFile() {
         return MinecraftClient.getInstance().runDirectory.toPath().resolve("krovex-setup.krovex");
     }
 
-    private static void saveFile() {
+    static void saveFile() {
         try {
             KxProfiles.saveCurrent();
             Files.writeString(backupFile(), KxSnapshot.encode(KxSnapshot.capture("My setup", true)), StandardCharsets.UTF_8);
@@ -787,13 +807,13 @@ final class SettingsPage implements Page {
         }
     }
 
-    private static void openFile() {
+    static void openFile() {
         Thread th = new Thread(() -> {
             String path = TinyFileDialogs.tinyfd_openFileDialog("Open a Krovex setup file", backupFile().toString(), null, "Krovex setup (*.krovex)", false);
             if (path != null) {
                 String text;
                 try {
-                    text = Files.readString(Path.of(path), StandardCharsets.UTF_8).strip();
+                    text = KxSnapshot.readFile(Path.of(path)).strip();
                 } catch (Exception e) {
                     text = "";
                 }
@@ -801,7 +821,7 @@ final class SettingsPage implements Page {
                 String code = text;
                 MinecraftClient.getInstance().execute(() -> {
                     openShare("import", null);
-                    shareText = code;
+                    shareText = code.length() > KxSnapshot.MAX_CODE ? "" : code;
                     shareRes = KxSnapshot.parse(code);
                     fileError = !shareRes.ok();
                 });
@@ -819,12 +839,11 @@ final class SettingsPage implements Page {
         float H = Kx.H;
         Kx.rect(32.0F, 32.0F, W - 64.0F, H - 64.0F, 34.0F, -1727528424);
         boolean export = "export".equals(share);
-        Map<String, Object> snap = export ? KxSnapshot.capture(shareName.isEmpty() ? "My setup" : shareName, true) : null;
-        String code = export ? KxSnapshot.encode(snap) : "";
+        String code = shareCode;
         String title = export ? "Share " + (!shareName.isEmpty() && !shareName.equals("My setup") ? shareName : "my setup") : "Paste a share code";
         String sub = export
-            ? "Post this code anywhere. It holds modules, keybinds, sky, theme and HUD layout, and nothing about your account."
-            : "Paste a code from a friend or Discord. It becomes a new profile, so your own settings are never overwritten.";
+            ? "Post this code anywhere. It holds every module, on or off, with its settings, your themes, skies and HUD layout, and nothing about your account."
+            : "Paste a code from a friend or Discord. It becomes a new config, so your own settings are never overwritten.";
         float w = 620.0F;
         float pad = 26.0F;
         List<String> subLines = Kx.wrap(sub, w - 2.0F * pad, Kx.sz(14.0F), 500);
@@ -874,7 +893,7 @@ final class SettingsPage implements Page {
             cy += bh + 12.0F;
             float chx = x + pad;
 
-            for (String c : KxSnapshot.chips(snap)) {
+            for (String c : shareChips) {
                 chx += Kx.chip(c, chx, cy) + 6.0F;
             }
 
@@ -890,9 +909,12 @@ final class SettingsPage implements Page {
             }
         } else {
             String before = shareText;
-            shareText = Kx.field("share-in", shareText, "Paste a code that starts with KRX", x + pad, cy, w - 2.0F * pad, 52.0F, 16.0F, null, 20000);
+            // the box takes one character more than a code may have, so a longer paste is refused instead of silently cut
+            shareText = Kx.field("share-in", shareText, "Paste a code that starts with KRX", x + pad, cy, w - 2.0F * pad, 52.0F, 16.0F, null, KxSnapshot.MAX_CODE + 1);
             if (!shareText.equals(before)) {
-                shareRes = null;
+                boolean tooLong = shareText.length() > KxSnapshot.MAX_CODE;
+                shareRes = tooLong ? KxSnapshot.parse(shareText) : null;
+                if (tooLong) shareText = "";                           // not kept: the box draws its whole text every frame
                 fileError = false;
             }
 
@@ -928,7 +950,7 @@ final class SettingsPage implements Page {
                 }
 
                 Kx.para(
-                    "Importing adds a new profile and switches to it. Your current settings stay saved in your own profile, so nothing is lost. Switch back any time in Profiles.",
+                    "Importing adds a new config and switches to it. Your current settings stay saved in your own config, so nothing is lost. Switch back any time in Configs.",
                     x + pad + 14.0F,
                     cy + 74.0F,
                     w - 2.0F * pad - 28.0F,
@@ -952,14 +974,14 @@ final class SettingsPage implements Page {
 
             boolean ready = shareRes != null && shareRes.ok();
             Kx.pushAlpha(ready ? 1.0F : 0.4F);
-            boolean apply = Ui.whitePill("share-apply", "Import as new profile", x + pad + 2.0F * (bw + 10.0F), cy, bw, 44.0F);
+            boolean apply = Ui.whitePill("share-apply", "Add to my configs", x + pad + 2.0F * (bw + 10.0F), cy, bw, 44.0F);
             Kx.popAlpha();
             if (apply) {
                 KxSnapshot.Parsed r = ready ? shareRes : KxSnapshot.parse(shareText);
                 if (!r.ok()) {
                     shareRes = r;
                 } else if (KxProfiles.full()) {
-                    shareRes = new KxSnapshot.Parsed(false, "Profile limit reached. Delete a profile first, then import again.", null);
+                    shareRes = new KxSnapshot.Parsed(false, "Config limit reached. Delete a config first, then import again.", null);
                 } else {
                     KxProfiles.importSnapshot(r.snap());
                     close = true;

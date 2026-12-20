@@ -674,6 +674,12 @@ public final class DeckGfx {
     /** CSS box-shadow: offset, blur (sigma = blur / 2), following the rounded box. Colour includes the alpha. */
     public static void shadow(float x, float y, float w, float h, float radius, float dx, float dy, float blur, int argb) {
         if (w <= 0 || h <= 0) return;
+        // a coloured glow (accent around a button) is fainter and wider than asked, so it reads as soft light; dark shadows
+        // are drawn as asked. Same rule and numbers as Kx.shadow.
+        if (Math.max(argb >> 16 & 255, Math.max(argb >> 8 & 255, argb & 255)) >= 0x60) {
+            argb = Math.round((argb >>> 24) * .6f) << 24 | argb & 0xFFFFFF;
+            blur *= 1.35f;
+        }
         int pm = pmColour(argb, alpha);
         if (pm == 0) return;
         double sigmaP = Math.max(.01, blur / 2.0 * s);

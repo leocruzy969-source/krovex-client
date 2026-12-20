@@ -303,40 +303,38 @@ public final class KxIntro {
         return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
     }
 
-    /** The K (three polygons of the design SVG: translate(28 0) skewX(-10)), with its gradient and glow. */
+    /** The K (the same solid outline as DeckMenuScreen.K and the launcher), 212 units tall in the 360 x 240 logo box. */
+    private static final double[][] K = {{2, 1}, {9, 1}, {7.5, 12}, {21, 1}, {29, 1}, {15.5, 13}, {26, 27}, {17.5, 27},
+            {9.8, 16.8}, {8.4, 27}, {1.5, 27}};
+    static {
+        double s = 212 / 26.0;
+        for (double[] p : K) { p[0] = 180 + (p[0] - 15.25) * s; p[1] = 14 + (p[1] - 1) * s; }
+    }
+
+    /** The K with its gradient and glow. */
     private static void kLogo(float x, float y, float alphaGlow) {
         boolean night = Kx.night();
-        int ga = Kx.themed(night ? 0xFFC4B5FD : 0xFFF472FF), gb = Kx.themed(night ? 0xFFA78BFA : 0xFFC026D3), glowC = Kx.themed(night ? 0xFFA78BFA : 0xFFE879F9) & 0xFFFFFF, white = Kx.themed(0xFFFFFFFF);
+        int gb = Kx.themed(night ? 0xFFA78BFA : 0xFFC026D3), glowC = Kx.themed(night ? 0xFFA78BFA : 0xFFE879F9) & 0xFFFFFF, white = Kx.themed(0xFFFFFFFF);
         KxPaint.raster(Kx.c, "intro-k" + Kx.themeKey(), Kx.px(x - 40), Kx.px(y - 40), Kx.px(440), Kx.px(320), Kx.col(0xFFFFFFFF) | 0xFFFFFF, (pw, ph) -> (px, py) -> {
             double k = pw / 440.0, ux = px / k - 40, uy = py / k - 40;
-            // undo translate(28,0) skewX(-10): svg x = ux - 28 + tan(10deg) * uy (skewX(-10) maps x -> x - tan10*y)
-            double sxp = ux - 28 + Math.tan(Math.toRadians(10)) * uy, syp = uy;
-            double[][] p1 = {{70, 14}, {138, 14}, {138, 226}, {70, 226}};
-            double[][] p2 = {{138, 112}, {252, 14}, {336, 14}, {212, 122}};
-            double[][] p3 = {{178, 120}, {336, 226}, {250, 226}, {138, 140}};
-            double d1 = sd(p1, sxp, syp), d2 = sd(p2, sxp, syp), d3 = sd(p3, sxp, syp);
-            double dg = Math.min(d1, d3), dmin = Math.min(dg, d2);
-            double tgrad = Math.clamp((sxp + syp) / (360 + 240), 0, 1);
-            int grad = KxPaintBridge.lerp(ga, gb, tgrad);
-            double cw = Math.clamp(.5 - d2 * k, 0, 1), cg = Math.clamp(.5 - dg * k, 0, 1);
-            int col = cw > cg ? white : grad;
-            double cover = Math.max(cw, cg);
-            double halo = Math.exp(-Math.max(0, dmin) / 11.0) * .85;
+            double d = sd(K, ux, uy);
+            int col = KxPaintBridge.lerp(white, gb, Math.clamp((ux + uy - 80) / 420, 0, 1));
+            double cover = Math.clamp(.5 - d * k, 0, 1);
+            double halo = Math.exp(-Math.max(0, d) / 11.0) * .85;
             if (cover <= 0) return (int) Math.round(halo * 255) << 24 | glowC;
             int base = (int) Math.round(Math.max(cover, halo) * 255);
             return base << 24 | (cover > .5 ? col & 0xFFFFFF : glowC);
         });
     }
 
-    /** Signed distance to a convex quad (negative inside). */
+    /** Signed distance to a closed outline (negative inside). */
     private static double sd(double[][] p, double x, double y) {
         double best = 9e9;
-        boolean inside = true;
-        for (int i = 0; i < p.length; i++) {
-            double[] a = p[i], b = p[(i + 1) % p.length];
+        boolean inside = false;
+        for (int i = 0, j = p.length - 1; i < p.length; j = i++) {
+            double[] a = p[i], b = p[j];
             best = Math.min(best, seg(x, y, a[0], a[1], b[0], b[1]));
-            double cross = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
-            if (cross < 0) inside = false;
+            if (a[1] > y != b[1] > y && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
         }
         return inside ? -best : best;
     }

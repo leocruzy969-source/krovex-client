@@ -28,8 +28,18 @@ public final class AccountManager {
         return this.accountStore.active();
     }
 
+    /** Picks up accounts that were added, switched or removed in the game; true when something is different now. */
+    public boolean reloadIfChanged() {
+        return this.accountStore.reloadIfChanged();
+    }
+
     public void setActive(MicrosoftAccount account) {
         this.accountStore.setActive(account);
+    }
+
+    /** Saves a change of an account that is still in the list (its new skin). */
+    public void update(MicrosoftAccount account) {
+        this.accountStore.updateExisting(account);
     }
 
     public boolean canSignInWithMicrosoft() {
@@ -53,7 +63,11 @@ public final class AccountManager {
             return account;
         }
         MicrosoftAccount refreshed = this.authFlow.refresh(account);
-        this.accountStore.addOrUpdate(refreshed);
+        if (!this.accountStore.updateExisting(refreshed)) {
+            // removed in the game while this was running: it stays signed out
+            try { this.credentialStore.deleteRefreshToken(refreshed.accountId()); } catch (java.io.IOException ignored) { }
+            throw new MicrosoftAuthFlow.AuthException("This account was removed. Add it again to play with it.");
+        }
         return refreshed;
     }
 

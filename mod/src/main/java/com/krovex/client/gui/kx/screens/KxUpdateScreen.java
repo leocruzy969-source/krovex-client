@@ -11,6 +11,7 @@ import net.minecraft.text.Text;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -125,11 +126,26 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
     @Override
     protected void drawBackdrop(net.minecraft.client.gui.DrawContext context, int mouseX, int mouseY, float delta) { }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> changelog() {
+    private static volatile Map<String, Object> changelog;   // null until it was read once
+    private static volatile long changelogRetryAt;            // after a failed read: System.nanoTime() of the next try
+
+    /**
+     * The change log bundled in the mod, read once (it cannot change while the game runs; screens ask every frame) and
+     * shared: the map and its lists are read-only. A failed read gives an empty map and is tried again after 5 seconds.
+     */
+    public static Map<String, Object> changelog() {
+        Map<String, Object> log = changelog;
+        if (log != null) return log;
+        long retryAt = changelogRetryAt;
+        if (retryAt != 0 && System.nanoTime() - retryAt < 0) return Map.of();
         try (InputStream in = KxUpdateScreen.class.getResourceAsStream("/assets/krovex-client/changelog.json")) {
-            if (in != null) return Json.parseObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            if (in != null) {
+                log = Json.parseObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                log.replaceAll((k, v) -> v instanceof List<?> l ? Collections.unmodifiableList(l) : v);
+                return changelog = Collections.unmodifiableMap(log);
+            }
         } catch (Exception ignored) { }
+        changelogRetryAt = System.nanoTime() + 5_000_000_000L;
         return Map.of();
     }
 
@@ -141,13 +157,12 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
         switch (state) {
             case UPDATED -> updated(t, ver, prev);
             case DOWNLOADING -> card(t, "Update", 0, "Updating Krovex", "Version " + ver + " is downloading. You can keep playing.",
-                    new String[] {"Settings are not touched", "Backup saved first", "Profiles kept"}, true, new String[] {"Keep playing"});
+                    new String[] {"Settings are not touched", "Backup saved first", "Configs kept"}, true, new String[] {"Keep playing"});
             case READY -> card(t, "Update ready", 0, "Version " + ver + " is ready", "It installs by itself the next time you start the game. Nothing to do.",
-                    new String[] {"Settings are not touched", "Backup saved first", "Profiles kept"}, false, new String[] {"Got it", "Install on next launch only"});
+                    new String[] {"Settings are not touched", "Backup saved first", "Configs kept"}, false, new String[] {"Got it", "Install on next launch only"});
             case FAILED -> card(t, "Update failed", 0xFF991B1B, "Could not update", "You are still on " + ver + " and nothing changed. Krovex will try again next launch.",
                     new String[] {"Settings are not touched", "Old version still works", "The launcher could not reach the update"}, false, new String[] {"Try again", "Close"});
         }
-        KxCorner.draw(this);
     }
 
     private void card(float t, String chip, int chipBg, String title, String sub, String[] chips, boolean bar, String[] buttons) {
@@ -222,7 +237,7 @@ public final class KxUpdateScreen extends KxScreen implements KxSwap.Custom {
         Kx.text("Updated by itself from " + prev + ".", x, y, 14, 500, 0xFFD6CCF7);
         y += 20 + 14;
         float cx = x;
-        for (String c : new String[] {"Settings kept", "Profiles kept", "Keybinds kept"}) { Kx.chip(c, cx, y); cx += Kx.chipW(c, 11) + 8; }
+        for (String c : new String[] {"Settings kept", "Configs kept", "Keybinds kept"}) { Kx.chip(c, cx, y); cx += Kx.chipW(c, 11) + 8; }
         y += 26 + 14;
         if (!items.isEmpty()) {
             Kx.glass(x, y, w, viewH, 20);

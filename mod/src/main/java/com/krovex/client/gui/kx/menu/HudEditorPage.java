@@ -32,9 +32,28 @@ final class HudEditorPage implements Page {
         boolean on = switch (id) {
             case "music-widget" -> music != null && music.enabled();
             case "hud-lyrics" -> music != null && music.enabled() && music.hudLyricsEnabled();
-            default -> KrovexClientMod.moduleStateStore().stateFor(id).enabled();
+            default -> KrovexClientMod.moduleStateStore().stateFor(id).switchedOn();
         };
         return on && com.krovex.client.hud.HudPreview.size(id) != null;
+    }
+
+    /** Where module {@code id} sits on the stage ({x, y, w, h} in stage units), or null when it is not shown. */
+    private static int[] stageRect(HudElementLayout l, String id, float sw, int W, int H) {
+        if (!l.visible() || !shown(id)) return null;
+        float[] real = com.krovex.client.hud.HudPreview.size(id);
+        if (real == null) return null;
+        float ps = com.krovex.client.hud.HudPreview.stageScale(sw, l.scale());
+        int w = Math.round(real[0] * ps), h = Math.round(real[1] * ps);
+        int[] p = l.resolvePixelPosition(W, H, w, h);
+        return new int[] {p[0], p[1], w, h};
+    }
+
+    /** The vanilla hotbar on the stage (stage units, bottom middle). */
+    private static int[] stageHotbar(float sw, int W, int H) {
+        int guiW = Math.max(1, MinecraftClient.getInstance().getWindow().getScaledWidth());
+        int[] hb = HudElementLayout.hotbarArea(guiW, 0, sw / guiW);
+        hb[1] = H - hb[3];
+        return hb;
     }
 
     @Override
@@ -107,6 +126,13 @@ final class HudEditorPage implements Page {
             float cw = real == null ? (Kx.textW(e[1], 13, 700) + 24) * l.scale() : real[0] * ps;
             float chh = real == null ? 33 * l.scale() : real[1] * ps;
             int[] pos = l.resolvePixelPosition(W, H, Math.round(cw), Math.round(chh));
+            if (e[0].equals("cps-counter") && !e[0].equals(dragging)) {
+                // same rule as the real HUD: the CPS chip never covers the keystrokes, it docks beside them
+                int[] keys = stageRect(profile.layoutFor("keystrokes"), "keystrokes", sw, W, H);
+                int[] at = keys == null ? null : HudElementLayout.dockBeside(new int[] {pos[0], pos[1], Math.round(cw), Math.round(chh)},
+                        keys, W, H, Math.max(2, Math.round(14 * ps)), stageHotbar(sw, W, H));
+                if (at != null) pos = at;
+            }
             float px = sx + pos[0], py = cy + pos[1];
             String id = "hud-chip-" + e[0];
             boolean over = Kx.hover(id, px, py, cw, chh);
@@ -160,6 +186,6 @@ final class HudEditorPage implements Page {
             if (Kx.consumeKey(333) || Kx.consumeKey(45)) { l.setScale(Math.max(.5f, l.scale() - .1f)); store.save(); }
             if (Kx.consumeKey(334) || Kx.consumeKey(61)) { l.setScale(Math.min(3f, l.scale() + .1f)); store.save(); }
         }
-        Kx.text("Drag to move. Drag the corner, scroll or use − / + to resize (50% to 300%). Layouts save per profile.", sx, y + h - 18, Kx.sz(13), 500, Kx.SUB);
+        Kx.text("Drag to move. Drag the corner, scroll or use − / + to resize (50% to 300%). Layouts save per config.", sx, y + h - 18, Kx.sz(13), 500, Kx.SUB);
     }
 }

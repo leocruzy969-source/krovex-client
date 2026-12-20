@@ -37,7 +37,7 @@ extends JFrame {
     private DeckShell shell;
     private AccountPill accountPill;
     /** The accounts panel's floating holder (a solid deck card under the title bar's pill). */
-    private JPanel accountsPopup;
+    private AccountsPopup accountsPopup;
     private float veil;
     private javax.swing.Timer veilTimer;
     private final LauncherPreferences preferences;
@@ -54,10 +54,15 @@ extends JFrame {
         super("Krovex Launcher");
         this.krovexHome = krovexHome;
         this.preferences = new LauncherPreferences(krovexHome);
+        com.krovex.launcher.ui.deck.Tilt.setEnabled(preferences.flag(LauncherSettings.TILT, true));
         this.installationStore = installationStore;
         this.accountStore = accountStore;
         this.themeStore = themeStore;
         this.accountManager = new AccountManager(krovexHome, com.krovex.launcher.auth.MicrosoftRegistration.clientId(krovexHome));
+        // The running game adds, switches and removes accounts in the same files: look once a second.
+        new javax.swing.Timer(1000, event -> { if (accountManager.reloadIfChanged()) accountsChangedOutside(); }).start();
+        try { java.nio.file.Files.deleteIfExists(krovexHome.resolve("game-link.json")); }   // from 0.1.263-0.1.269
+        catch (java.io.IOException ignored) { }
         // Closing the window must not cancel a launch that is still downloading/preparing: hide and finish it first.
         this.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
         this.addWindowListener(new java.awt.event.WindowAdapter() {
@@ -77,12 +82,12 @@ extends JFrame {
             }
         });
         Glass.onChange(this::appearanceChanged);
-        setIconImages(java.util.stream.IntStream.of(16, 24, 32, 48, 64, 128, 256)
+        setIconImages(java.util.stream.IntStream.of(16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 96, 128, 256)
                 .mapToObj(size -> {
                     var image = new java.awt.image.BufferedImage(size, size,
                             java.awt.image.BufferedImage.TYPE_INT_ARGB);
                     var graphics = image.createGraphics();
-                    MockupChrome.icon("brandPurple", size).paintIcon(this, graphics, 0, 0);   // window / taskbar icon: always purple
+                    com.krovex.launcher.ui.deck.DeckIcons.appIcon(graphics, size);   // window / taskbar icon: same in every theme
                     graphics.dispose();
                     return (java.awt.Image) image;
                 }).toList());
@@ -90,7 +95,10 @@ extends JFrame {
         java.util.List<java.awt.Image> brandIcons = getIconImages();
         java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
             if (event.getID() == java.awt.event.WindowEvent.WINDOW_OPENED && event.getSource() instanceof java.awt.Window window
-                    && window != this) window.setIconImages(brandIcons);
+                    && window != this) {
+                window.setIconImages(brandIcons);
+                WindowChrome.windowColours(window);         // dialogs with a Windows caption: dark, not white
+            }
         }, java.awt.AWTEvent.WINDOW_EVENT_MASK);
         this.setSize(1380, 865);
         this.setMinimumSize(new Dimension(960, 640));
@@ -99,7 +107,7 @@ extends JFrame {
         this.setLayout(new BorderLayout());
         this.accountSidebar = new AccountSidebarPanel(theme, this.accountManager, this::onAccountChanged);
         this.accountPill = new AccountPill(() -> accountManager.activeAccount().orElse(null), this::toggleAccounts);
-        JComponent chrome = WindowChrome.install(this, accountPill);
+        JComponent chrome = WindowChrome.install(this, accountPill, preferences.flag("window.themedTitleBar", true));
         this.add((Component)chrome, "North");
         this.centerContainer = new JPanel(new BorderLayout()) {
             @Override protected void paintChildren(java.awt.Graphics graphics) {
@@ -120,6 +128,13 @@ extends JFrame {
         this.showLibrary();
     }
 
+    /** The native window now exists (not shown yet): the themed caption goes on before the first frame is drawn. */
+    @Override public void addNotify() {
+        super.addNotify();
+        WindowChrome.attached(this);
+        AppIdentity.attached(this);             // the current logo for older installs (shortcuts, taskbar)
+    }
+
     /** "beta 1.0 · v0.1.x": the bundled build's label and version (the launcher ships with the same number). */
     private static String versionLine() {
         String label = "beta";
@@ -138,6 +153,7 @@ extends JFrame {
             case "home" -> showLibrary();
             case "instances" -> showInstances(null);
             case "explore" -> showExplore();
+            case "skins" -> showSkins();
             case "settings" -> showAppearance();
             default -> { }
         }
@@ -146,64 +162,64 @@ extends JFrame {
     private void selectTab(String tab) {
         activeTab = tab;
         shell.selectTab(tab);
-        shell.setTools(!"instances".equals(tab));
+        shell.setTools(!"instances".equals(tab) && !"skins".equals(tab));
     }
 
     // ------------------------------------------------------------------ accounts panel (floats under the pill)
 
     private void toggleAccounts() {
         javax.swing.JLayeredPane layers = getLayeredPane();
-        if (accountsPopup.getParent() == layers && accountsPopup.isVisible()) { hideAccounts(); return; }
+        if (accountsPopup.getParent() == layers && accountsPopup.isOpen()) { hideAccounts(); return; }
         accountSidebar.rebuild();
         if (accountsPopup.getParent() != layers) layers.add(accountsPopup, javax.swing.JLayeredPane.POPUP_LAYER);
         placeAccounts();
-        accountsPopup.setVisible(true);
-        layers.revalidate();
-        layers.repaint();
+        accountsPopup.open();
+        accountPill.setOpen(true);
+        if (com.krovex.launcher.ui.deck.Focus.keyboard()) accountSidebar.focusActive();
     }
 
     private void hideAccounts() {
-        accountsPopup.setVisible(false);
-        getLayeredPane().repaint();
+        boolean inside = javax.swing.SwingUtilities.findFocusOwner(accountsPopup) != null;
+        accountsPopup.close();
+        accountPill.setOpen(false);
+        if (inside) accountPill.requestFocusInWindow();
     }
 
     private void placeAccounts() {
         javax.swing.JLayeredPane layers = getLayeredPane();
         accountSidebar.setPreferredSize(null);
         Dimension wanted = accountSidebar.getPreferredSize();
-        int width = 300, height = Math.min(Math.max(200, wanted.height + 4), layers.getHeight() - WindowChrome.BAR - 20);
+        int width = 300, height = Math.min(wanted.height + 4, layers.getHeight() - WindowChrome.BAR - 20);
         java.awt.Point pill = javax.swing.SwingUtilities.convertPoint(accountPill, 0, 0, layers);
         int x = Math.min(layers.getWidth() - width - 8, pill.x + accountPill.getWidth() - width + 8);
         accountsPopup.setBounds(Math.max(8, x), WindowChrome.BAR + 2, width, height);
         accountsPopup.validate();
     }
 
-    /** Clicks outside the accounts panel (and outside the pill) close it; so does a window resize. */
+    /** A click outside the accounts panel (and outside the pill), Esc and moving the window close it. */
     private void installAccountsPopup() {
-        accountsPopup = new JPanel(new BorderLayout()) {
-            @Override protected void paintComponent(java.awt.Graphics graphics) {
-                var g = Glass.aa(graphics);
-                g.setColor(Glass.c(0xFF100C1E));
-                g.fill(com.krovex.launcher.ui.deck.Deck.round(0, 0, getWidth(), getHeight(), 18));
-                com.krovex.launcher.ui.deck.Deck.card(g, 0, 0, getWidth(), getHeight(), 18, false);
-                g.dispose();
-            }
-        };
-        accountsPopup.setOpaque(false);
-        accountsPopup.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        accountsPopup.add(accountSidebar, BorderLayout.CENTER);
-        accountsPopup.setVisible(false);
+        accountsPopup = new AccountsPopup(accountSidebar);
         java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
             if (event.getID() != java.awt.event.MouseEvent.MOUSE_PRESSED || !accountsPopup.isShowing()) return;
+            if (getGlassPane().isVisible()) return;                 // the "Remove account?" question is on top of it
             if (!(event.getSource() instanceof Component source)) return;
             if (javax.swing.SwingUtilities.getWindowAncestor(source) != this) return;
             if (javax.swing.SwingUtilities.isDescendingFrom(source, accountsPopup)
                     || javax.swing.SwingUtilities.isDescendingFrom(source, accountPill)) return;
             hideAccounts();
         }, java.awt.AWTEvent.MOUSE_EVENT_MASK);
+        java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(event -> {
+            if (event.getID() != java.awt.event.KeyEvent.KEY_PRESSED || event.getKeyCode() != java.awt.event.KeyEvent.VK_ESCAPE
+                    || !accountsPopup.isOpen() || !isFocused() || getGlassPane().isVisible()) return false;
+            hideAccounts();
+            return true;
+        });
         addComponentListener(new java.awt.event.ComponentAdapter() {
             @Override public void componentResized(java.awt.event.ComponentEvent e) {
                 if (accountsPopup.isShowing()) placeAccounts();
+            }
+            @Override public void componentMoved(java.awt.event.ComponentEvent e) {
+                if (accountsPopup.isOpen()) hideAccounts();
             }
         });
     }
@@ -224,7 +240,7 @@ extends JFrame {
     }
 
     /**
-     * Theme (Krovex Purple, Nightfall, Krovex Green, Black) and font, from launcher-theme.txt / launcher-font.txt. The old accent
+     * Theme (one of Glass.LOOKS: Nightfall, Krovex Purple, Midnight, Ocean, ...) and font, from launcher-theme.txt / launcher-font.txt. The old accent
      * file (launcher-accent.txt) is ignored on purpose; no file = Nightfall.
      */
     private void loadAppearance() {
@@ -264,6 +280,7 @@ extends JFrame {
     /** Theme or font changed: restyle everything live and keep the user where they were. */
     private void appearanceChanged() {
         LauncherStyle.install();
+        WindowChrome.themeChanged(this);
         settingsChanged = true;
         if (!WindowChrome.NATIVE && !WindowChrome.maximized(this)) getRootPane().setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(Glass.c(0xFF2A1658)), BorderFactory.createEmptyBorder(5, 5, 5, 5)));
@@ -313,10 +330,18 @@ extends JFrame {
     /** Another account was chosen, added or removed: new name in the pill, and the page (Home's hint, Friends) again. */
     private void onAccountChanged() {
         accountPill.refresh();
+        if (accountsPopup != null && accountsPopup.isShowing()) placeAccounts();
         if (activeInstallation == null && centerContainer.getComponentCount() > 0
                 && !(centerContainer.getComponent(0) instanceof LauncherSettings)) {
-            if ("instances".equals(activeTab)) showInstances(null); else showLibrary();
+            if ("instances".equals(activeTab)) showInstances(null); else if ("skins".equals(activeTab)) showSkins(); else showLibrary();
         }
+    }
+
+    /** The game changed the accounts: pill, accounts panel and the page that shows them, without leaving the page. */
+    private void accountsChangedOutside() {
+        accountPill.refresh();
+        if (accountsPopup.isShowing()) { accountSidebar.rebuild(); placeAccounts(); }
+        refreshLibraryIfShown();
     }
 
     private com.krovex.launcher.model.MicrosoftAccount account() { return this.accountManager.activeAccount().orElse(null); }
@@ -367,6 +392,19 @@ extends JFrame {
         setCenter(LauncherInstances.explorePicker(installationStore.all(), primaryInstanceId,
                 i -> { instanceReturn = "explore"; openInstanceAction(i, "explore"); selectTab("explore"); },
                 this::openCreateInstanceDialog));
+    }
+
+    /** The Skins tab: change the active account's skin and cape. */
+    private String skinsFor;          // the account the Skins tab was opened for
+    private void showSkins() {
+        this.activeInstallation = null;
+        this.activeInstancePage = null;
+        selectTab("skins");
+        skinsFor = account() == null ? null : account().accountId();
+        this.setCenter(new SkinPage(krovexHome, this::account, this::freshMinecraftToken, account -> {
+            accountManager.update(account);
+            accountPill.refresh();
+        }));
     }
 
     /** Opens an instance page and then one of its tools (settings, export, delete, explore). */
@@ -440,6 +478,7 @@ extends JFrame {
         if (this.activeInstallation == null) {
             if ("instances".equals(activeTab)) showInstances(instancesPage == null ? null : instancesPage.query());
             else if ("home".equals(activeTab)) this.showLibrary();
+            else if ("skins".equals(activeTab) && !java.util.Objects.equals(skinsFor, account() == null ? null : account().accountId())) showSkins();
         }
     }
 

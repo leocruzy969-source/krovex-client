@@ -35,6 +35,8 @@ public final class Zoom {
     /** How many times closer the view is right now (1 = no zoom). Eases toward the target in real time. */
     public static float factor() {
         float target = held() ? Math.clamp(level() * extra, 1.2f, 50f) : 1f;
+        // the settings preview: the real zoom, 1.5 s out and 2.5 s in
+        if ("zoom".equals(Stage.id())) target = System.nanoTime() / 1_000_000 % 4000 < 1500 ? 1f : level();
         long now = System.nanoTime();
         float dt = lastNanos == 0 ? 1f : Math.min(1f, (now - lastNanos) / 1e9f);
         lastNanos = now;

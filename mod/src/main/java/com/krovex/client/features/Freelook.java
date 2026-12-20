@@ -19,7 +19,7 @@ public final class Freelook {
     public static final String ID = "freelook";
     public static KeyBinding KEY;
 
-    private static boolean active, toggled, wasDown;
+    private static boolean active, toggled, wasDown, preview;
     private static float yaw, pitch;
     private static Perspective before;
 
@@ -27,7 +27,16 @@ public final class Freelook {
         KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.krovex-client.freelook", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, category));
     }
 
-    public static boolean active() { return active; }
+    public static boolean active() { return active || preview; }
+
+    /** The settings preview: the camera looks this way, with no key held. */
+    public static void preview(float cameraYaw, float cameraPitch) {
+        preview = true;
+        yaw = cameraYaw;
+        pitch = cameraPitch;
+    }
+
+    public static void previewEnd() { preview = false; }
     public static float yaw() { return yaw; }
     public static float pitch() { return pitch; }
 

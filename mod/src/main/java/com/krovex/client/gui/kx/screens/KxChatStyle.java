@@ -28,7 +28,13 @@ public final class KxChatStyle {
 
     /** Called before vanilla draws one chat line at {@code y} (chat units); returns the text to draw instead. */
     public static OrderedText line(DrawContext context, Matrix3x2fc pose, int y, float opacity, OrderedText text) {
-        if (!active() || text == null) return text;
+        if (text == null) return null;
+        OrderedText out = active() ? styled(context, pose, y, opacity, text) : text;
+        com.krovex.client.features.ChatView.marks(context, pose, y, opacity, text, out);
+        return out;
+    }
+
+    private static OrderedText styled(DrawContext context, Matrix3x2fc pose, int y, float opacity, OrderedText text) {
         String plain = plain(text);
         Style font = fontStyle(plain);
         OrderedText styled = font == null ? text : restyle(text, font);

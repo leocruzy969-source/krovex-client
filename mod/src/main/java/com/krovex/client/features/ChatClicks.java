@@ -20,6 +20,7 @@ public final class ChatClicks {
     private ChatClicks() {}
 
     public static void register() {
+        ChatView.register();
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
             if (!(screen instanceof ChatScreen)) return;
             ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
@@ -34,6 +35,7 @@ public final class ChatClicks {
 
     private static boolean handle(double x, double y, int button) {
         MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.currentScreen instanceof com.krovex.client.gui.kx.screens.KxChatScreen k && k.overPanel()) return false;
         ChatHud hud = mc.inGameHud.getChatHud();
         if (button == 1 && ChatPlus.copy()) {
             ChatHudAccess acc = (ChatHudAccess) hud;

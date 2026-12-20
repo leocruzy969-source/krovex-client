@@ -28,7 +28,7 @@ final class GradingPage implements Page {
         float px = x + lw - 18;
         for (int i = PRESETS.length - 1; i >= 0; i--) {
             String n = (String) PRESETS[i][0];
-            float bw = Kx.textW(n, 13, 700) + 24;
+            float bw = Ui.pillW(n);          // the width tabPill draws: less made the pills overlap
             px -= bw;
             if (Ui.tabPill("cg-p-" + n, n, px, y + 16, 36, false)) {
                 cg.setSaturation((Integer) PRESETS[i][1] / 100f);
@@ -103,7 +103,7 @@ final class GradingPage implements Page {
         if (Kx.pill("cg-reset", "", rx, y + h - 44, rw, 44, Kx.Pill.GLASS)) {
             Kx.confirmReset("Color Grading goes back to neutral.", () -> { cg.resetNeutral(); cg.save(); Kx.toast("Reset to default"); });
         }
-        Kx.textC("Reset to default", rx + rw / 2, y + h - 44 + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC("Reset to default", rx + rw / 2, y + h - 44 + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
         Kx.endEnter();
     }
 

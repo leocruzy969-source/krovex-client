@@ -6,6 +6,8 @@ import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
+import net.minecraft.client.render.entity.model.EntityModelLayers;
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
@@ -13,14 +15,17 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.RotationAxis;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Krovex wings and hats (Cosmetics page). Built from small coloured boxes in model space and drawn from the cape
- * feature renderer (KrovexWavyCapeMixin calls {@link #render} first), so they follow the player's body and head exactly.
+ * Krovex wings and hats (Cosmetics page). Built from small coloured boxes in model space and drawn by
+ * a player layer of their own ({@link OutfitFeature}), so they follow the player's body and head exactly.
  * Your own come from the "capes" module values "wings" / "hat"; other Krovex players' come from the cape server (CapeSync).
  */
 public final class Outfits {
@@ -39,10 +44,10 @@ public final class Outfits {
      * Pets and trails: index 0 = "none"; your own are the "capes" module values "pet" / "trail" (indexes into these lists).
      * Emotes have no "none": every entry is an emote.
      */
-    public static final String[] PET_KEYS = {"none", "slime", "cat", "bird", "ghost", "robot", "minik", "dragon", "bee", "fox", "penguin"};
+    public static final String[] PET_KEYS = {"none", "slime", "cat", "bird", "ghost", "robot", "minik", "dragon", "bee", "fox", "penguin", "duck"};
     public static final String[] TRAIL_KEYS = {"none", "sparks", "hearts", "flames", "notes", "stars", "snow", "bubbles", "petals", "sparkle", "smoke"};
     public static final String[] EMOTE_KEYS = {"wave", "clap", "dab", "salute", "cheer", "facepalm", "point", "shrug",
-            "tpose", "bow", "think", "flex", "laugh", "jacks"};
+            "tpose", "bow", "think", "flex", "laugh", "jacks", "twerk"};
 
     public static int myPet() { return (int) Math.clamp(Math.round(Features.value("capes", "pet", 0)), 0, PET_KEYS.length - 1); }
     public static int myTrail() { return (int) Math.clamp(Math.round(Features.value("capes", "trail", 0)), 0, TRAIL_KEYS.length - 1); }
@@ -77,8 +82,60 @@ public final class Outfits {
         try { return worn(state)[0] > 0; } catch (RuntimeException e) { return false; }
     }
 
+    /**
+     * A normal (not Krovex) cape is hidden while Krovex wings are worn. Set on the render state, so cape mods that draw the
+     * cape themselves (WaveyCapes) leave it out too.
+     */
+    public static void hideCape(PlayerEntityRenderState state) {
+        if (!state.capeVisible || state.skinTextures == null || state.skinTextures.cape() == null) return;
+        if (!"krovex-client".equals(state.skinTextures.cape().texturePath().getNamespace()) && wearsWings(state)) state.capeVisible = false;
+    }
+
+    // ------------------------------------------------------------------ the menu figure (Dock title / pause look)
+
+    private static WeakReference<PlayerEntityRenderState> figure = new WeakReference<>(null);
+    private static PlayerEntityRenderState figureDone;
+    private static PlayerEntityModel figureModel;
+
+    /**
+     * Marks {@code state} as the menu figure of your own player (PauseModel.drawFigure): it wears your own wings, hat and
+     * pet, whatever its entity id, also with no world loaded. By identity, so no other render state is touched.
+     */
+    public static void markFigure(PlayerEntityRenderState state) {
+        figure = new WeakReference<>(state);
+        figureDone = null;
+        white();                                             // made here, not in the middle of a render pass
+    }
+
+    /** True for the render state marked with {@link #markFigure}. */
+    public static boolean isFigure(PlayerEntityRenderState state) { return state != null && figure.get() == state; }
+
+    /** True when the figure's wings, hat and pet were already drawn by {@link #renderFigure} (the cape hook then skips them). */
+    public static boolean figureDrawn(PlayerEntityRenderState state) { return state != null && figureDone == state; }
+
+    /**
+     * Draws the figure's wings, hat and pet without the cape renderer (some cape mods, e.g. WaveyCapes, take that renderer
+     * off the player). {@code gui} = the matrices the GUI entity renderer gets; the steps below are the ones vanilla then
+     * does for an upright player facing the viewer (EntityGuiElementRenderer, LivingEntityRenderer, PlayerEntityRenderer).
+     */
+    public static void renderFigure(PlayerEntityRenderState state, Vector3f translation, Quaternionf rotation, MatrixStack gui,
+                                    OrderedRenderCommandQueue queue) {
+        if (figureModel == null)
+            figureModel = new PlayerEntityModel(MinecraftClient.getInstance().getLoadedEntityModels().getModelPart(EntityModelLayers.PLAYER), false);
+        MatrixStack m = new MatrixStack();
+        m.peek().copy(gui.peek());
+        m.translate(translation.x, translation.y, translation.z);
+        m.multiply(rotation);
+        m.scale(-1, -1, 1);
+        m.scale(.9375f, .9375f, .9375f);
+        m.translate(0f, -1.501f, 0f);
+        render(m, queue, state.light, state, figureModel, false);
+        figureDone = state;
+    }
+
     /** Wings / hat this player wears ({wings, hat}, 0 = none). */
     private static int[] worn(PlayerEntityRenderState state) {
+        if (isFigure(state)) return new int[] {myWings(), myHat()};
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player != null && state.id == mc.player.getId()) return new int[] {myWings(), myHat()};
         if (mc.world == null) return new int[] {0, 0};

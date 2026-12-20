@@ -82,6 +82,7 @@ public final class KrovexClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        com.krovex.client.features.OutfitFeature.register();
         // first-launch setup: an instance that already had a Krovex config before this version counts as set up (updates
         // never show the setup); only a brand-new instance shows it, once
         boolean hadConfig = java.nio.file.Files.exists(KrovexConfigPaths.configDir().resolve("modules.json"));
@@ -142,8 +143,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.ShulkerPreview.register();
         com.krovex.client.features.FriendChat.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
-        com.krovex.client.gui.kx.screens.KxVanillaCorner.add(net.minecraft.client.gui.screen.TitleScreen.class);
-        com.krovex.client.gui.kx.screens.KxVanillaCorner.register();
+        // no corner "Custom menu" switch on any screen: the "Title:" drop-down (VanillaTitleHook) is the way back
         com.krovex.client.visuals.SmallHeldItems.register();
 
         ClientTickEvents.END_CLIENT_TICK.register(this::onEndClientTick);
@@ -167,9 +167,18 @@ public final class KrovexClientMod implements ClientModInitializer {
                                         })))));
         com.krovex.client.hud.PlayerPingTracker.register();
         com.krovex.client.features.CombatHud.register();
+        com.krovex.client.features.AttackIndicator.register();
+        com.krovex.client.features.TierTagger.register();
+        com.krovex.client.features.InventoryTools.register();
+        com.krovex.client.features.HeartColours.register();
+        com.krovex.client.features.TntTimer.register();
+        com.krovex.client.features.CobwebOutline.register();
+        com.krovex.client.features.ClearGlass.register();
+        com.krovex.client.features.StreamerMode.register();
     }
 
     private void onEndClientTick(MinecraftClient client) {
+        com.krovex.client.gui.kx.screens.title.SceneRenderer.tick();
         // KeyBinding.wasPressed() is edge-triggered and consumes the press, which this
         // dispatch logic needs to do manually instead, because "already open -> Right
         // Shift closes it" requires checking the binding's raw down-state against the
@@ -205,12 +214,22 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.Friends.tick(client);
         com.krovex.client.features.Borderless.tick(client);
         com.krovex.client.features.CursorGuard.tick(client);
+        com.krovex.client.features.LoadGuard.tick(client);
         com.krovex.client.features.ToggleSprint.tick(client);
         com.krovex.client.features.HitColour.tick(client);
         com.krovex.client.features.GlintColour.tick(client);
         com.krovex.client.features.ProjectileTrails.tick(client);
         com.krovex.client.features.KillEffects.tick(client);
         com.krovex.client.features.ScreenshotTools.tick(client);
+        com.krovex.client.features.Stage.tick(client);
+        com.krovex.client.features.AttackIndicator.tick(client);
+        com.krovex.client.features.TierTagger.tick(client);
+        com.krovex.client.features.InventoryTools.tick(client);
+        com.krovex.client.features.HeartColours.tick(client);
+        com.krovex.client.features.TntTimer.tick(client);
+        com.krovex.client.features.CobwebOutline.tick(client);
+        com.krovex.client.features.ClearGlass.tick(client);
+        com.krovex.client.features.StreamerMode.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();
         if (musicPreferences.enabled() && spotifyAuthFlow.isConnected()) {

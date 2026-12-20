@@ -27,7 +27,6 @@ public final class ModuleState {
             Map.entry("motion-controls", new Preset(false, 100, Map.of())),
             Map.entry("weather-audio", new Preset(false, 100, Map.of())),
             Map.entry("dynamic-hud", new Preset(false, 100, Map.of())),
-            Map.entry("keybind-conflicts", new Preset(true, 100, Map.of())),
             Map.entry("background-fps", new Preset(true, 100, Map.of())),
             Map.entry("small-held-items", new Preset(false, 100, Map.of())),
             Map.entry("discord-rpc", new Preset(true, 100, Map.of())),
@@ -73,6 +72,14 @@ public final class ModuleState {
             Map.entry("hit-particles", new Preset(false, 100, Map.of())),
             Map.entry("block-overlay", new Preset(false, 100, Map.of())),
             Map.entry("item-physics", new Preset(false, 100, Map.of())),
+            Map.entry("attack-indicator", new Preset(false, 100, Map.of())),
+            Map.entry("tier-tagger", new Preset(false, 100, Map.of())),
+            Map.entry("inventory-tools", new Preset(false, 100, Map.of())),
+            Map.entry("heart-hunger", new Preset(false, 100, Map.of())),
+            Map.entry("tnt-timer", new Preset(false, 100, Map.of())),
+            Map.entry("cobweb-outline", new Preset(false, 100, Map.of())),
+            Map.entry("clear-glass", new Preset(false, 100, Map.of())),
+            Map.entry("streamer-mode", new Preset(false, 100, Map.of())),
             Map.entry("puddles", new Preset(false, 100, Map.ofEntries(
                     Map.entry("reflect", 1.0), Map.entry("rain", 0.0), Map.entry("always", 1.0),
                     Map.entry("glow", 0.6609195402298851), Map.entry("grade", 1.0),
@@ -110,14 +117,21 @@ public final class ModuleState {
                 "low-fire", "shield-size", "totem-size", "hitboxes", "clock", "saturation",
                 "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "hit-particles", "block-overlay", "item-physics",
                 "time-changer", "boss-titles", "kill-effects", "glint-colour", "motion-blur",
-                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads", "crosshair-indicator", "clear-view").contains(moduleId);
+                "weather-changer", "projectile-trails", "custom-hotbar", "chat-heads", "crosshair-indicator", "clear-view",
+                "attack-indicator", "tier-tagger", "inventory-tools", "heart-hunger", "tnt-timer", "cobweb-outline", "clear-glass", "streamer-mode").contains(moduleId);
         s.backgroundOpacity = 100;
         s.values.clear();
         return s;
     }
 
     public String moduleId() { return moduleId; }
-    public boolean enabled() { return enabled; }
+    /** A module a settings preview has switched on for as long as it is on screen; never saved. */
+    public static volatile String previewForced;
+
+    /** On for the game: the player's switch, or a preview showing it. */
+    public boolean enabled() { return enabled || moduleId.equals(previewForced); }
+    /** The player's own switch (what menus show). */
+    public boolean switchedOn() { return enabled; }
     public void setEnabled(boolean v) { this.enabled = v; }
     public boolean favorite() { return favorite; }
     public void setFavorite(boolean v) { this.favorite = v; }
@@ -133,7 +147,7 @@ public final class ModuleState {
     /** Extra named settings for modules with more than one (sliders, toggles stored as 0/1). */
     public double value(String key, double fallback) { Double v = values.get(key); return v == null ? fallback : v; }
     public boolean flag(String key, boolean fallback) { return value(key, fallback ? 1 : 0) >= .5; }
-    public void setValue(String key, double v) { values.put(key, v); }
+    public void setValue(String key, double v) { if (Double.isFinite(v)) values.put(key, v); }
     public void setFlag(String key, boolean v) { values.put(key, v ? 1.0 : 0.0); }
 
     public int setting(int fallback) { return setting == null ? fallback : setting; }
@@ -164,7 +178,7 @@ public final class ModuleState {
         else if (m.get("transparent") instanceof Boolean t && t) s.backgroundOpacity = 0;   // saved by the old Solid/Transparent switch
         s.customKeyCode = m.get("customKeyCode") instanceof Number n ? n.intValue() : null;
         if (m.get("values") instanceof Map<?, ?> saved) {
-            for (var e : saved.entrySet()) if (e.getKey() instanceof String k && e.getValue() instanceof Number n) s.values.put(k, n.doubleValue());
+            for (var e : saved.entrySet()) if (e.getKey() instanceof String k && e.getValue() instanceof Number n) s.setValue(k, n.doubleValue());
         }
         return s;
     }

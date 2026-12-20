@@ -10,6 +10,8 @@ import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.player.PlayerEntity;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.HashMap;
@@ -17,8 +19,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Krovex emotes: short arm / head animations on the player model, picked from the emote wheel (hold the emote key,
- * default Y). Picture only: an emote changes the angles of the drawn model (KrovexEmotePoseMixin) and nothing else;
+ * Krovex emotes: full-body animations on the player model ({@link EmotePoses}), picked from the emote wheel (hold the emote key,
+ * default Y). Picture only: an emote moves the parts of the drawn model (KrovexEmotePoseMixin) and nothing else;
  * the player's position, hitbox, look direction, camera and everything sent to the game server stay untouched.
  * Your own emote is visible in F5; other Krovex players see it through the cape server (CapeSync.sendEmote / emoteOf).
  * Moving, attacking or being hit cancels your own emote.
@@ -31,11 +33,7 @@ public final class Emotes {
 
     /** Display names, same order as {@link Outfits#EMOTE_KEYS}. */
     public static final String[] NAMES = {"Wave", "Clap", "Dab", "Salute", "Cheer", "Facepalm", "Point", "Shrug",
-            "T-pose", "Bow", "Think", "Flex", "Laugh", "Jumping jacks"};
-    /** Length of each emote in seconds. */
-    private static final float[] SECONDS = {2.6f, 2.6f, 2.4f, 2.4f, 3.0f, 3.0f, 2.4f, 2.4f,
-            2.6f, 2.8f, 3.0f, 2.8f, 3.0f, 3.2f};
-
+            "T-pose", "Bow", "Think", "Flex", "Laugh", "Jumping jacks", "Twerk"};
     public static KeyBinding KEY;
 
     /** One running emote: which one and when it started on this PC's clock. */
@@ -56,7 +54,7 @@ public final class Emotes {
 
     public static int count() { return Math.min(NAMES.length, Outfits.EMOTE_KEYS.length); }
 
-    public static float seconds(int index) { return index >= 0 && index < SECONDS.length ? SECONDS[index] : 2.5f; }
+    public static float seconds(int index) { return index >= 0 && index < EmotePoses.SECONDS.length ? EmotePoses.SECONDS[index] : 2.5f; }
 
     /** Starts emote {@code index} for yourself (game thread). */
     public static void play(int index) {
@@ -166,128 +164,42 @@ public final class Emotes {
     /** The state the Cosmetics page is drawing this frame (null when the page is not showing). */
     public static void previewState(PlayerEntityRenderState state) { previewState = state; }
 
-    /** Bends head and arms of a biped model that was just posed for {@code state}, when that player is doing an emote. */
+    private static final EmotePoses.Rig RIG = new EmotePoses.Rig();          // render thread only
+    private static final Quaternionf TURN = new Quaternionf();
+    private static final Vector3f ANGLES = new Vector3f();
+
+    /** Moves the parts of a biped model that was just posed for {@code state}, when that player is doing an emote. */
     public static void pose(BipedEntityModel<?> model, BipedEntityRenderState state) {
         if (!(state instanceof PlayerEntityRenderState ps)) return;
         boolean isPreview = ps == previewState;
         if (!isPreview && ACTIVE.isEmpty()) return;
         Run run = isPreview ? previewRun : ACTIVE.get(ps.id);
         if (run == null) return;
-        float len = seconds(run.index);
         float t = (System.nanoTime() - run.start) / 1e9f;
-        if (t < 0 || t >= len) return;
         if (state.isGliding || state.isSwimming || state.hasVehicle || state.sleepingDirection != null) return;
-        float w = Math.min(1f, Math.min(t / .18f, (len - t) / .25f));
-        w = w * w * (3 - 2 * w);
-        ModelPart head = model.head, ra = model.rightArm, la = model.leftArm, body = model.body;
-        float pi = (float) Math.PI;
-        switch (run.index) {
-            case 0 -> {          // wave: right arm up and out, swinging from the shoulder
-                float s = (float) Math.sin(t * 11);
-                set(ra, 0, 0, 2.45f + s * .32f, w);
-                head.roll = lerp(head.roll, s * .06f, w);
-            }
-            case 1 -> {          // clap: both arms forward, hands meeting
-                float c = .5f + .5f * (float) Math.sin(t * 17);
-                set(ra, -1.3f, -(.30f + c * .26f), 0, w);
-                set(la, -1.3f, .30f + c * .26f, 0, w);
-            }
-            case 2 -> {          // dab: face into the right arm, left arm stretched up and out
-                set(ra, -1.95f, -.95f, 0, w);
-                set(la, 0, 0, -2.2f, w);
-                head.pitch = lerp(head.pitch, .5f, w);
-                head.yaw = lerp(head.yaw, .35f, w);
-                body.roll = lerp(body.roll, .05f, w);
-            }
-            case 3 -> {          // salute: right hand to the forehead
-                set(ra, -2.4f, -.5f, 0, w);
-                head.pitch = lerp(head.pitch, -.05f, w);
-                head.yaw = lerp(head.yaw, 0, w);
-            }
-            case 4 -> {          // cheer: both arms up, pumping
-                float s = (float) Math.sin(t * 10);
-                set(ra, -pi + .25f + s * .22f, 0, -.32f, w);
-                set(la, -pi + .25f - s * .22f, 0, .32f, w);
-                head.pitch = lerp(head.pitch, -.3f, w);
-            }
-            case 5 -> {          // facepalm: right hand over the face, head down and shaking slowly
-                set(ra, -2.0f, -.75f, 0, w);
-                head.pitch = lerp(head.pitch, .45f, w);
-                head.yaw = lerp(head.yaw, (float) Math.sin(t * 4.5f) * .12f, w);
-            }
-            case 6 -> {          // point: right arm straight where you look, a small jab at the start
-                float jab = (float) Math.exp(-t * 3) * (float) Math.sin(t * 14) * .15f;
-                float pitch = -pi / 2 + state.pitch * pi / 180f * .8f + jab;
-                set(ra, pitch, Math.clamp(state.relativeHeadYaw * pi / 180f, -.6f, .6f) * .6f, 0, w);
-            }
-            case 7 -> {          // shrug: both arms a little out and forward, twice, head tilted
-                float up = (float) Math.pow(Math.max(0, Math.sin(t / len * pi * 2)), .6);
-                set(ra, -.45f * up, .5f * up, .55f * up, w);
-                set(la, -.45f * up, -.5f * up, -.55f * up, w);
-                head.roll = lerp(head.roll, .16f * up, w);
-            }
-            case 8 -> {          // T-pose: arms straight out, head level
-                set(ra, 0, 0, pi / 2, w);
-                set(la, 0, 0, -pi / 2, w);
-                head.pitch = lerp(head.pitch, 0, w);
-                head.yaw = lerp(head.yaw, 0, w);
-            }
-            case 9 -> {          // bow: the upper body leans forward like vanilla's sneak pose (same offsets), head down
-                float down = Math.min(1f, Math.min(t / .5f, (len - t) / .5f));
-                down = down * down * (3 - 2 * down);
-                if (!state.isInSneakingPose) {
-                    body.pitch += .5f * down;
-                    body.originY += 3.2f * down;
-                    head.originY += 4.2f * down;
-                    ra.originY += 3.2f * down;
-                    la.originY += 3.2f * down;
-                    model.rightLeg.originZ += 4f * down;
-                    model.leftLeg.originZ += 4f * down;
-                    model.rightLeg.originY += .2f * down;
-                    model.leftLeg.originY += .2f * down;
-                }
-                set(ra, .35f, 0, .08f, w * down);
-                set(la, .35f, 0, -.08f, w * down);
-                head.pitch = lerp(head.pitch, .85f, w * down);
-                head.yaw = lerp(head.yaw, 0, w * down);
-            }
-            case 10 -> {         // think: right hand toward the chin, left arm across, head tilted and slowly turning
-                set(ra, -1.75f, -.7f, 0, w);
-                set(la, -.6f, .6f, 0, w);
-                head.roll = lerp(head.roll, .15f, w);
-                head.pitch = lerp(head.pitch, -.1f, w);
-                head.yaw = lerp(head.yaw, (float) Math.sin(t * 1.5f) * .15f, w);
-            }
-            case 11 -> {         // flex: both arms out and up, pumping, looking from one arm to the other
-                float s = (float) Math.sin(t * 8) * .12f;
-                set(ra, 0, 0, 2.0f + s, w);
-                set(la, 0, 0, -2.0f - s, w);
-                head.yaw = lerp(head.yaw, (float) Math.sin(t * 2.5f) * .5f, w);
-                head.pitch = lerp(head.pitch, 0, w);
-            }
-            case 12 -> {         // laugh: hands on the belly, head back, everything shaking
-                float s = (float) Math.sin(t * 16);
-                set(ra, -.75f + s * .06f, -.55f, 0, w);
-                set(la, -.75f - s * .06f, .55f, 0, w);
-                head.pitch = lerp(head.pitch, -.35f + s * .08f, w);
-                body.pitch += s * .02f * w;
-            }
-            default -> {         // jumping jacks: arms from the sides to overhead and back, legs out and in (no real jump)
-                float open = .5f - .5f * (float) Math.cos(t * pi * 2 * 1.5f);
-                set(ra, 0, 0, .15f + 2.75f * open, w);
-                set(la, 0, 0, -.15f - 2.75f * open, w);
-                model.rightLeg.pitch = lerp(model.rightLeg.pitch, 0, w);
-                model.leftLeg.pitch = lerp(model.leftLeg.pitch, 0, w);
-                model.rightLeg.roll = lerp(model.rightLeg.roll, .3f * open, w);
-                model.leftLeg.roll = lerp(model.leftLeg.roll, -.3f * open, w);
-            }
-        }
+        float w = EmotePoses.weight(run.index, t);
+        if (w <= 0) return;
+        float rad = (float) Math.PI / 180f;
+        EmotePoses.pose(RIG, run.index, t, state.pitch * rad, state.relativeHeadYaw * rad);
+        put(model.body, EmotePoses.BODY, w);
+        put(model.head, EmotePoses.HEAD, w);
+        put(model.rightArm, EmotePoses.RIGHT_ARM, w);
+        put(model.leftArm, EmotePoses.LEFT_ARM, w);
+        put(model.rightLeg, EmotePoses.RIGHT_LEG, w);
+        put(model.leftLeg, EmotePoses.LEFT_LEG, w);
     }
 
-    private static void set(ModelPart part, float pitch, float yaw, float roll, float w) {
-        part.pitch = lerp(part.pitch, pitch, w);
-        part.yaw = lerp(part.yaw, yaw, w);
-        part.roll = lerp(part.roll, roll, w);
+    /** One part from the pose it has now toward the emote's, by {@code w}. */
+    private static void put(ModelPart part, int i, float w) {
+        Vector3f at = RIG.at[i];
+        part.originX = lerp(part.originX, at.x, w);
+        part.originY = lerp(part.originY, at.y, w);
+        part.originZ = lerp(part.originZ, at.z, w);
+        TURN.rotationZYX(part.roll, part.yaw, part.pitch).slerp(RIG.turn[i], w).getEulerAnglesZYX(ANGLES);
+        part.pitch = ANGLES.x;
+        part.yaw = ANGLES.y;
+        part.roll = ANGLES.z;
+        part.yScale *= lerp(1, RIG.length[i], w);
     }
 
     private static float lerp(float a, float b, float w) { return a + (b - a) * w; }

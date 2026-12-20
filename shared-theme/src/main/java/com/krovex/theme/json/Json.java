@@ -188,7 +188,12 @@ public final class Json {
             if (numStr.isEmpty() || numStr.equals("-")) {
                 throw new JsonException("Invalid number at offset " + start);
             }
-            return isDouble ? (Object) Double.parseDouble(numStr) : (Object) Long.parseLong(numStr);
+            if (isDouble) return Double.parseDouble(numStr);
+            try {
+                return Long.parseLong(numStr);
+            } catch (NumberFormatException tooBig) {       // more digits than a long holds: still a number, not a broken file
+                return Double.parseDouble(numStr);
+            }
         }
     }
 
@@ -210,7 +215,9 @@ public final class Json {
             sb.append(b.toString());
         } else if (value instanceof Number n) {
             if (n instanceof Double || n instanceof Float) {
-                sb.append(n.doubleValue());
+                // JSON has no NaN or Infinity: written as they are, the file could not be read back
+                if (Double.isFinite(n.doubleValue())) sb.append(n.doubleValue());
+                else sb.append("null");
             } else {
                 sb.append(n.longValue());
             }

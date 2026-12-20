@@ -22,7 +22,7 @@ import java.util.function.UnaryOperator;
  * Off until the player turns it on (setting "friends.launcher", also in Settings &gt; Privacy); nothing is sent
  * before that. While the card is on screen the list is read again every 60 s; all network runs off the event thread.
  */
-final class FriendsCard extends JPanel {
+final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
     static final String KEY = "friends.launcher";
     private static final int REFRESH_MS = 60_000, MAX_ROWS = 6, MAX_REQUESTS = 4;
 
@@ -54,6 +54,7 @@ final class FriendsCard extends JPanel {
      */
     FriendsCard(LauncherPreferences prefs, Supplier<MicrosoftAccount> account, UnaryOperator<MicrosoftAccount> freshToken,
                 Installation instance, Consumer<Installation> play) {
+        super(null);
         this.prefs = prefs;
         this.account = account;
         this.freshToken = freshToken;
@@ -111,12 +112,6 @@ final class FriendsCard extends JPanel {
     private boolean on() { return prefs.flag(KEY, false); }
 
     @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
-
-    @Override protected void paintComponent(Graphics graphics) {
-        Graphics2D g = Deck.aa(graphics);
-        Deck.card(g, 0, 0, getWidth(), getHeight(), Deck.CARD_R, false);
-        g.dispose();
-    }
 
     /** Asks the server (off the event thread) unless a request is running or the last one is younger than a minute. */
     private void refresh(boolean force) {

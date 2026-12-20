@@ -1,10 +1,10 @@
 package com.krovex.client.visuals;
 
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -93,6 +93,33 @@ public final class ColorGradeStore {
         return true;
     }
 
+    /** The player's own looks, for a config. */
+    public List<Object> savedLooks() {
+        List<Object> list = new ArrayList<>();
+        for (Look look : saved) list.add(toMap(look));
+        return list;
+    }
+
+    /** Looks from a config: new names are added, a look this PC already has under that name is never changed. */
+    public void addLooks(List<?> looks) {
+        for (Object o : looks) {
+            if (saved.size() >= 100) return;             // a hand-made code must not fill the file
+            if (!(o instanceof Map<?, ?> p) || !(p.get("name") instanceof String raw)) continue;
+            String name = raw.strip();
+            if (name.isEmpty() || name.length() > 60 || presets().stream().anyMatch(l -> l.name().equalsIgnoreCase(name))) continue;
+            saved.add(new Look(name, Math.clamp(number(p, "saturation", 1f), 0f, 2f), Math.clamp(number(p, "contrast", 1f), .5f, 1.5f),
+                    Math.clamp(number(p, "warmth", 0f), -1f, 1f), Math.clamp(number(p, "shadows", 0f), -1f, 1f)));
+        }
+    }
+
+    /** Shows {@code name} as the look in use, if the sliders really are that look. */
+    public void markPreset(String name) {
+        for (Look l : presets()) {
+            if (l.name().equals(name) && Math.abs(l.saturation() - saturation) < .002f && Math.abs(l.contrast() - contrast) < .002f
+                    && Math.abs(l.warmth() - warmth) < .002f && Math.abs(l.shadows() - shadows) < .002f) { activePreset = name; return; }
+        }
+    }
+
     public boolean delete(String name) {
         boolean removed = saved.removeIf(l -> l.name().equalsIgnoreCase(name));
         if (removed) save();
@@ -110,24 +137,20 @@ public final class ColorGradeStore {
     }
 
     public void save() {
-        try {
-            var file = KrovexConfigPaths.configDir().resolve("color-grade.json");
-            Files.createDirectories(file.getParent());
-            Map<String, Object> root = new LinkedHashMap<>();
-            root.put("enabled", enabled);
-            root.put("saturation", (double) saturation);
-            root.put("contrast", (double) contrast);
-            root.put("warmth", (double) warmth);
-            root.put("shadows", (double) shadows);
-            root.put("brightness", (double) brightness);
-            root.put("tintHue", (double) tintHue);
-            root.put("tint", (double) tint);
-            root.put("activePreset", activePreset);
-            List<Object> list = new ArrayList<>();
-            for (Look look : saved) list.add(toMap(look));
-            root.put("presets", list);
-            Files.writeString(file, Json.write(root, true), StandardCharsets.UTF_8);
-        } catch (IOException ignored) { /* losing a colour setting is not worth a crash */ }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("enabled", enabled);
+        root.put("saturation", (double) saturation);
+        root.put("contrast", (double) contrast);
+        root.put("warmth", (double) warmth);
+        root.put("shadows", (double) shadows);
+        root.put("brightness", (double) brightness);
+        root.put("tintHue", (double) tintHue);
+        root.put("tint", (double) tint);
+        root.put("activePreset", activePreset);
+        List<Object> list = new ArrayList<>();
+        for (Look look : saved) list.add(toMap(look));
+        root.put("presets", list);
+        ConfigFiles.save(KrovexConfigPaths.configDir().resolve("color-grade.json"), Json.write(root, true));
     }
 
     private static float number(Map<?, ?> m, String key, float fallback) {
@@ -139,7 +162,7 @@ public final class ColorGradeStore {
         var file = KrovexConfigPaths.configDir().resolve("color-grade.json");
         if (!Files.exists(file)) return store;
         try {
-            Map<String, Object> m = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Map<String, Object> m = Json.parseObject(ConfigFiles.readText(file));
             store.enabled = Boolean.TRUE.equals(m.get("enabled"));
             store.saturation = Math.clamp(number(m, "saturation", 1f), 0f, 2f);
             store.contrast = Math.clamp(number(m, "contrast", 1f), .5f, 1.5f);
@@ -156,7 +179,10 @@ public final class ColorGradeStore {
                     }
                 }
             }
-        } catch (IOException | RuntimeException ignored) { /* keep defaults */ }
+        } catch (IOException | RuntimeException e) {   // unreadable file: the defaults
+            ConfigFiles.keepBroken(file, e);
+            return new ColorGradeStore();
+        }
         return store;
     }
 }

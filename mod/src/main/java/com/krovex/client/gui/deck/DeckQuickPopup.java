@@ -60,7 +60,7 @@ public final class DeckQuickPopup {
             knob = "qp:fav:" + id + ":k";
             press = () -> {
                 var store = KrovexClientMod.moduleStateStore();
-                Pages.setModule(id, !store.stateFor(id).enabled());
+                Pages.setModule(id, !store.stateFor(id).switchedOn());
             };
         }
     }
@@ -206,7 +206,7 @@ public final class DeckQuickPopup {
         for (int i = 0; i < n; i++) {
             ModuleDefinition d = favs[i];
             favs[i] = null;
-            favCard(d, store.stateFor(d.id()).enabled(), x + (i % 2) * (cw + FAV_GAP), y + (i / 2) * (FAV_H + FAV_GAP), cw);
+            favCard(d, store.stateFor(d.id()).switchedOn(), x + (i % 2) * (cw + FAV_GAP), y + (i / 2) * (FAV_H + FAV_GAP), cw);
         }
     }
 

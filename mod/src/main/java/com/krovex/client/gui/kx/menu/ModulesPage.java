@@ -97,7 +97,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         float hv = Kx.fade(id + "#h", over, .15f);
         Kx.box(x, y, w, 44, 22, bg, 1, 0x40FFFFFF);
         if (hv > 0) Kx.rect(x, y, w, 44, 22, (Math.round(hv * 0x2E) << 24) | 0xFFFFFF);
-        Kx.textC(label, x + w / 2, y + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC(label, x + w / 2, y + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
         return Kx.area(id, x, y, w, 44);
     }
 
@@ -115,8 +115,8 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         if (lift > 0) Kx.rect(x, y, w, h, 22, (Math.round(lift * 0x1E) << 24) | 0xFFFFFF);
         Kx.text(Kx.fit(d.displayName(), w - 32 - 60, 15, 800), x + 16, y + 10, 15, 800, 0xFFFFFFFF);
         Kx.text(ModuleSpecs.category(d), x + 16, y + 30, Kx.sz(12), 500, Kx.SUB);
-        boolean nv = Kx.toggle("mod-tg-" + d.id(), x + w - 16 - 56, y + 6, s.enabled());
-        if (nv != s.enabled()) { Pages.setModule(d.id(), nv); Kx.toast(d.displayName() + (nv ? " on" : " off")); }
+        boolean nv = Kx.toggle("mod-tg-" + d.id(), x + w - 16 - 56, y + 6, s.switchedOn());
+        if (nv != s.switchedOn()) { Pages.setModule(d.id(), nv); Kx.toast(d.displayName() + (nv ? " on" : " off")); }
         List<String> desc = Kx.wrap(d.description(), w - 32, Kx.sz(13), 500);
         float dy = y + 52;
         for (int i = 0; i < Math.min(2, desc.size()); i++) {
@@ -126,7 +126,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         float by = y + h - 10 - 32;
         float sw = Kx.textW("Settings", 12, 700) + 24;
         if (Kx.pill("mod-set-" + d.id(), "", x + 16, by, sw, 32, Pill.GLASS, 10, true)) openModule(d.id());
-        Kx.textC("Settings", x + 16 + sw / 2, by + (32 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC("Settings", x + 16 + sw / 2, by + (32 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
         float star = x + w - 16 - 32;
         String key = Pages.keyName(d.id());
         float kw = Kx.chipW(key, 11);
@@ -153,6 +153,9 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
 
     // ------------------------------------------------------------------ settings page
 
+    /** Modules whose settings show no preview at all. */
+    public static boolean noPreview(String id) { return LivePreview.none(id); }
+
     private void settings(ModuleDefinition d, float x, float y, float w, float h) {
         var store = KrovexClientMod.moduleStateStore();
         ModuleState s = store.stateFor(d.id());
@@ -164,16 +167,18 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         Kx.head(d.displayName(), lx, ly, 22, 500, 0xFFFFFFFF);
         Kx.text(Kx.fit(ModuleSpecs.category(d) + " module · " + d.description(), lw - 200, Kx.sz(13), 500), lx, ly + 32, Kx.sz(13), 500, Kx.SUB);
         float backW = Kx.textW("Back to modules", 14, 700) + 36;
-        if (Kx.pill("mod-back", "Back to modules", lx + lw - backW, ly, backW, 44, Pill.GLASS)) { open = null; KxBind.cancel(); }
+        if (Kx.pill("mod-back", "Back to modules", lx + lw - backW, ly, backW, 44, Pill.GLASS)) { if (!menu.leaveModule()) open = null; KxBind.cancel(); }
         // live preview on the active sky (a picture of the world: raw colours)
         float pvY = ly + 56, note = ModuleSpecs.note(d.id()).isEmpty() ? 0 : 30, pvH = y + h - 20 - note - pvY;
-        var skies = KrovexClientMod.skyPresetStore();
-        Kx.rectRaw(lx, pvY, lw, pvH, 20, SkyCards.gradient(skies == null || !skies.enabled() ? null : skies.active()));
-        Kx.outline(lx, pvY, lw, pvH, 20, 1, 0x40FFFFFF);
-        Kx.chip("Live preview", lx + 10, pvY + 10);
-        previewMaxW = lw - 40;
-        previewMaxH = pvH - 60;
-        preview(d, s, lx + lw / 2, pvY + pvH / 2 + 12);
+        if (hasRealPreview(d.id())) {
+            var skies = KrovexClientMod.skyPresetStore();
+            Kx.rectRaw(lx, pvY, lw, pvH, 20, SkyCards.gradient(skies == null || !skies.enabled() ? null : skies.active()));
+            Kx.outline(lx, pvY, lw, pvH, 20, 1, 0x40FFFFFF);
+            Kx.chip("Live preview", lx + 10, pvY + 10);
+            previewMaxW = lw - 40;
+            previewMaxH = pvH - 60;
+            preview(d, s, lx + lw / 2, pvY + pvH / 2 + 12);
+        }
         if (note > 0) Kx.text(ModuleSpecs.note(d.id()), lx, y + h - 20 - 18, Kx.sz(13), 500, Kx.SUB);
 
         // right column
@@ -186,14 +191,14 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         float cy = ry - off;
         // Enabled
         row(rx, cy, rw, 60);
-        Kx.text("Enabled", rx + 14, cy + 22, 14, 800, 0xFFFFFFFF);
-        boolean nv = Kx.toggle("cfg-on-" + d.id(), rx + rw - 14 - 56, cy + 8, s.enabled());
-        if (nv != s.enabled()) Pages.setModule(d.id(), nv);
+        Kx.textBox("Enabled", rx + 14, cy + (60 - 14) / 2, 14, 800, 0xFFFFFFFF);
+        boolean nv = Kx.toggle("cfg-on-" + d.id(), rx + rw - 14 - 56, cy + 8, s.switchedOn());
+        if (nv != s.switchedOn()) Pages.setModule(d.id(), nv);
         cy += 70;
         // Keybind
         row(rx, cy, rw, 60);
-        Kx.text("Keybind", rx + 14, cy + 12, 14, 800, 0xFFFFFFFF);
-        Kx.text("Click, then press a key. Esc clears it.", rx + 14, cy + 32, Kx.sz(12), 500, Kx.SUB);
+        Kx.textBox("Keybind", rx + 14, cy + 12, 14, 800, 0xFFFFFFFF);
+        Kx.textBox("Click, then press a key. Esc clears it.", rx + 14, cy + 32, Kx.sz(12), 500, Kx.SUB);
         var binding = KxKeys.binding(d.id());
         boolean listening = binding != null && KxBind.capturing(binding);
         String keyLabel = listening ? "Press a key…" : KxBind.name(binding);
@@ -204,7 +209,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         Gradient kbg = listening ? Kx.on() : shared ? Kx.solid(0xFFB45309) : Kx.solid(0x1AFFFFFF);
         Kx.box(kx, cy + 8, kw, 44, 22, kbg, 1, 0x66FFFFFF);
         String shownKey = (shared && !listening && com.krovex.client.gui.kx.KxPrefs.get().colourBlind ? "⚠ " : "") + keyLabel;
-        Kx.textC(shownKey, kx + kw / 2, cy + 8 + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC(shownKey, kx + kw / 2, cy + 8 + (44 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
         if (binding != null && Kx.area("cfg-key-" + d.id(), kx, cy + 8, kw, 44)) KxBind.start(binding, d.displayName());
         cy += 70;
         for (ModuleSpecs.Control c : controls) {
@@ -265,7 +270,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             }
             case ModuleSpecs.Setting st when st.onOff() -> {
                 row(x, y, w, h);
-                Kx.text(st.label(), x + 14, y + 22, 14, 800, 0xFFFFFFFF);
+                Kx.textBox(st.label(), x + 14, y + (60 - 14) / 2, 14, 800, 0xFFFFFFFF);
                 boolean on = s.setting(st.def()) == 1;
                 boolean nv = Kx.toggle(id + "set", x + w - 14 - 56, y + 8, on);
                 if (nv != on) { s.setSetting(nv ? 1 : 0); store.save(); }
@@ -292,7 +297,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             }
             case ModuleSpecs.Choice ch -> {
                 row(x, y, w, h);
-                Kx.text(ch.label(), x + 14, y + 22, 14, 800, 0xFFFFFFFF);
+                Kx.textBox(ch.label(), x + 14, y + (60 - 14) / 2, 14, 800, 0xFFFFFFFF);
                 int cur = (int) Math.round(s.value(ch.key(), 0));
                 float bx = x + w - 14;
                 for (int i = ch.options().length - 1; i >= 0; i--) {
@@ -316,7 +321,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             }
             case ModuleSpecs.Flag f -> {
                 row(x, y, w, h);
-                Kx.text(f.label(), x + 14, y + 22, 14, 800, 0xFFFFFFFF);
+                Kx.textBox(f.label(), x + 14, y + (60 - 14) / 2, 14, 800, 0xFFFFFFFF);
                 boolean on = s.flag(f.key(), f.def());
                 boolean nv = Kx.toggle(id + f.key(), x + w - 14 - 56, y + 8, on);
                 if (nv != on) { s.setFlag(f.key(), nv); store.save(); }
@@ -399,7 +404,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             String nv = Kx.field(fid, cur, "Name", x + 14 + dot + 10, ry + 2, fw, 40, 20, null, 32);
             if (Kx.focused(fid)) wpNames.put(i, nv);
             else if (wpNames.containsKey(i)) { com.krovex.client.features.Waypoints.rename(i, wpNames.remove(i)); }
-            String where = p.x() + " " + p.y() + " " + p.z();
+            String where = com.krovex.client.features.StreamerMode.coords(p.x() + " " + p.y() + " " + p.z());
             Kx.text(Kx.fit(where, 116, Kx.sz(11), 500), x + w - 14 - 44 - 120 + 6, ry + 15, Kx.sz(11), 500, Kx.SUB);
             if (Kx.pill("wp-del-" + i, "✕", x + w - 14 - 40, ry + 4, 40, 36, Pill.GLASS)) {
                 wpNames.clear();
@@ -437,7 +442,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
     /** A glass slider row: label + value chip, then the range input. */
     static float sliderRow(String id, String label, String value, float x, float y, float w, float min, float max, float step, float v) {
         row(x, y, w, 78);
-        Kx.text(label, x + 14, y + 12, 14, 800, 0xFFFFFFFF);
+        Kx.textBox(label, x + 14, y + 12, 14, 800, 0xFFFFFFFF);
         float cw = Kx.chipW(value, 11);
         Kx.chip(value, x + w - 14 - cw, y + 9);
         return Kx.slider(id, x + 14, y + 36, w - 28, 36, min, max, step, v);
@@ -455,9 +460,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
      * {@link VisualPreviews}); the other modules only get the classic page's text chip. Used by the new menu's aside.
      */
     public static boolean hasRealPreview(String id) {
-        // every module has one now: its HUD widget, the crosshair, VisualPreviews, a ModulePreviews sketch, or (for the
-        // few with nothing to show) ModulePreviews' generic icon + description
-        return id != null;
+        return id != null && LivePreview.has(id);
     }
 
     /** Bridge for the new menu: the module's real live preview, centred on (cx, cy) in Kx units, inside maxW x maxH. */
@@ -468,6 +471,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
     }
 
     private static boolean drawRealPreview(String id, ModuleState s, float cx, float cy, float previewMaxW, float previewMaxH) {
+        if (LivePreview.draw(id, s, cx, cy, previewMaxW, previewMaxH)) return true;     // made of the real game
         if (ModuleSpecs.HUD.contains(id)) {          // the real redesigned module, at its HUD scale (fitted)
             float[] sz = com.krovex.client.hud.HudPreview.size(id);
             if (sz != null) {
@@ -477,6 +481,8 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
                 return true;
             }
         }
+        if (id.equals(com.krovex.client.features.Crosshair.INDICATOR) || id.equals(com.krovex.client.features.Crosshair.ID))
+            com.krovex.client.visuals.GameView.fill(cx - previewMaxW / 2, cy - previewMaxH / 2, previewMaxW, previewMaxH, 4f);   // over your real view
         if (id.equals(com.krovex.client.features.Crosshair.INDICATOR)) {      // the indicator crosshair, enlarged
             var cm = com.krovex.client.features.Crosshair.indicatorMask();
             int pixel = com.krovex.client.features.Crosshair.indicatorPixel();
@@ -508,8 +514,7 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             m.popMatrix();
             return true;
         }
-        if (VisualPreviews.draw(id, s, cx, cy, previewMaxW, previewMaxH)) return true;
-        return ModulePreviews.draw(id, s, cx, cy, previewMaxW, previewMaxH);       // a sketch, or the icon fallback
+        return false;
     }
 
     /** The classic page's text chip for modules without a real preview (unchanged from before the split). */

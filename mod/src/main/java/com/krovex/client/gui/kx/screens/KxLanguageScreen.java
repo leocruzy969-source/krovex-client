@@ -53,7 +53,8 @@ public final class KxLanguageScreen extends LanguageOptionsScreen implements KxS
         float t = (System.nanoTime() - openedAt) / 1e9f;
         if (client.world != null) { Kx.rect(0, 0, Kx.W, Kx.H, 0, 0xCC12072B); Kx.blob(Kx.W / 2, Kx.H / 2 - 40, 420, 90, 0x59E879F9); }
         else KxHost.background(.45f);
-        float px = 340 + KxHost.ox(), py = 64, pw = 760, ph = 732, pad = 26;
+        float[] pr = KxHost.fitPanel(760, 732);
+        float px = pr[0], py = pr[1], pw = pr[2], ph = pr[3], pad = 26;   // recentred / shrunk at every Menu size
         Kx.enter(t, .5f, 12, .97f, px + pw / 2, py + ph / 2);
         KxHost.panel(px, py, pw, ph);
         float x = px + pad, y = py + pad, w = pw - 2 * pad;
@@ -79,20 +80,21 @@ public final class KxLanguageScreen extends LanguageOptionsScreen implements KxS
         }
         Object selected = list == null ? null : list.getSelectedOrNull();
         float off = Kx.beginScroll("lang-list", x, y, w, listH, rows.size() * 54f);
+        float rowW = rows.size() * 54f > listH ? w - 8 : w;   // room for the scrollbar only when the list scrolls
         for (int i = 0; i < rows.size(); i++) {
             Object e = rows.get(i)[0];
             String n = (String) rows.get(i)[1];
             float ry = y + i * 54 - off;
             if (ry + 46 < y || ry > y + listH) continue;
             String id = "lang-" + i + n;
-            boolean sel = e == selected, over = Kx.hover(id, x, ry, w - 8, 46);
-            Kx.glass(x, ry, w - 8, 46, 14);
-            if (Kx.fade(id + "#h", over, .15f) > 0 && !sel) Kx.rect(x, ry, w - 8, 46, 14, 0x14FFFFFF);
-            if (sel) { Kx.shadow(x, ry, w - 8, 46, 14, 0, 14, 0x8CA78BFA); Kx.outline(x, ry, w - 8, 46, 14, 1, 0xFFC4B5FD); }
+            boolean sel = e == selected, over = Kx.hover(id, x, ry, rowW, 46);
+            Kx.glass(x, ry, rowW, 46, 14);
+            if (Kx.fade(id + "#h", over, .15f) > 0 && !sel) Kx.rect(x, ry, rowW, 46, 14, 0x14FFFFFF);
+            if (sel) { Kx.shadow(x, ry, rowW, 46, 14, 0, 14, 0x8CA78BFA); Kx.outline(x, ry, rowW, 46, 14, 1, 0xFFC4B5FD); }
             // language names are in their own script: Minecraft's font covers them (KrovexFontRegistry falls back by itself)
-            Kx.textFit(n, x + 14, ry + 14, w - 8 - 28 - (sel ? 90 : 0), 14, 700, 0xFFFFFFFF, false);
-            if (sel) Kx.chip("Selected", x + w - 8 - 14 - Kx.chipW("Selected", 11), ry + 12);
-            if (Kx.area(id, x, ry, w - 8, 46)) {
+            Kx.textFit(n, x + 14, ry + 14, rowW - 28 - (sel ? 90 : 0), 14, 700, 0xFFFFFFFF, false);
+            if (sel) Kx.chip("Selected", x + rowW - 14 - Kx.chipW("Selected", 11), ry + 12);
+            if (Kx.area(id, x, ry, rowW, 46)) {
                 long now = System.currentTimeMillis();
                 boolean dbl = e == lastClicked && now - lastClickAt < 350;
                 lastClicked = e;
@@ -111,7 +113,6 @@ public final class KxLanguageScreen extends LanguageOptionsScreen implements KxS
         }
         Kx.textFit(Text.translatable("options.languageAccuracyWarning").getString(), x, fy + 58 + 10, w, 12, 500, 0xFFD6CCF7, false);
         Kx.endEnter();
-        KxCorner.draw(this);
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) { return KxHost.click(click); }

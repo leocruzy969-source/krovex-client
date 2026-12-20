@@ -21,6 +21,7 @@ public final class KxSizePreviewScreen extends Screen {
     private final String id;
     private final boolean popOnOpen;
     private final long openedAt = System.nanoTime();
+    private net.minecraft.client.option.Perspective wasView;     // your F5 view, put back on close
 
     public KxSizePreviewScreen(Screen back, String id, boolean popOnOpen) {
         super(Text.literal(CombatVisuals.SHIELD.equals(id) ? "Shield size" : "Totem size"));
@@ -31,6 +32,9 @@ public final class KxSizePreviewScreen extends Screen {
 
     @Override
     protected void init() {
+        com.krovex.client.features.Stage.end(client);
+        if (wasView == null) wasView = client.options.getPerspective();
+        client.options.setPerspective(net.minecraft.client.option.Perspective.FIRST_PERSON);     // the size is about your hands
         CombatVisuals.preview = id;
         if (popOnOpen && System.nanoTime() - openedAt < 1_000_000_000L) CombatVisuals.testPop();
     }
@@ -90,6 +94,8 @@ public final class KxSizePreviewScreen extends Screen {
     public void removed() {
         CombatVisuals.preview = null;
         CombatVisuals.previewBlocking = false;
+        if (wasView != null) client.options.setPerspective(wasView);
+        wasView = null;
     }
 
     @Override public void close() { if (client != null) client.setScreen(back); }

@@ -234,7 +234,7 @@ extends JDialog {
         boolean primary = title.equals("Custom setup");
         boolean[] hover = {false};
         final int inset = 6;
-        JPanel row = new JPanel(new BorderLayout(16, 0)) {
+        com.krovex.launcher.ui.deck.TiltPanel row = new com.krovex.launcher.ui.deck.TiltPanel(new BorderLayout(16, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
                 float x = inset, y = inset, w = getWidth() - 2 * inset, h = getHeight() - 2 * inset;
@@ -246,6 +246,7 @@ extends JDialog {
                 g.dispose();
             }
         };
+        row.tiltShape(inset, Deck.CARD_R);
         row.setOpaque(false);
         row.setBorder(BorderFactory.createEmptyBorder(16 + inset, 16 + inset, 16 + inset, 20 + inset));
         row.setAlignmentX(LEFT_ALIGNMENT);
@@ -285,7 +286,7 @@ extends JDialog {
         button.setFont(Deck.sans(500, 16, -.02f));
         button.addActionListener(event -> onClick.run());
         button.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override public void focusGained(java.awt.event.FocusEvent event) { hover[0] = true; row.repaint(); }
+            @Override public void focusGained(java.awt.event.FocusEvent event) { hover[0] = com.krovex.launcher.ui.deck.Focus.keyboard(); row.repaint(); }
             @Override public void focusLost(java.awt.event.FocusEvent event) { hover[0] = false; row.repaint(); }
         });
         words.add(button);
@@ -484,7 +485,7 @@ extends JDialog {
         panel.add(loaderRow);
         addDivider(panel);
         panel.add(this.sectionLabel("Game version"));
-        this.versionCombo = new JComboBox<>();
+        this.versionCombo = new com.krovex.launcher.ui.deck.DeckComboBox<>();
         this.styleField(this.versionCombo);
         panel.add(Box.createVerticalStrut(8));
         panel.add(this.versionCombo);
@@ -690,7 +691,7 @@ extends JDialog {
                 int w = getWidth(), h = getHeight();
                 Deck.pill(g, 0, 0, w, h, -1, isSelected() ? Deck.Look.ACTIVE : Deck.Look.NORMAL,
                         hover[0] && !isSelected() ? 1f : 0f, true);
-                if (isFocusOwner()) {
+                if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                     g.setColor(Deck.c(0xCCC4B5FD));
                     g.setStroke(new BasicStroke(1.5f));
                     g.draw(Deck.round(1, 1, w - 2, h - 2, h / 2f - 1));
@@ -762,7 +763,7 @@ extends JDialog {
                 } else {
                     g.setColor(Deck.c(Deck.INPUT));
                     g.fill(Deck.round(0, 0, 20, 20, 6));
-                    g.setColor(owner.isFocusOwner() || owner.getModel().isRollover() ? Deck.c(0xB3C4B5FD) : Deck.line2());
+                    g.setColor(com.krovex.launcher.ui.deck.Focus.ring(owner) || owner.getModel().isRollover() ? Deck.c(0xB3C4B5FD) : Deck.line2());
                     g.draw(Deck.round(.5f, .5f, 19, 19, 5.5f));
                 }
                 g.dispose();
@@ -794,7 +795,7 @@ extends JDialog {
                     Graphics2D g = Glass.aa(graphics);
                     float x = 5, y = 5, s = getWidth() - 10;
                     Color colour = swatchColors[index];
-                    if (isSelected()) Glass.shadow(g, x, y, s, s, 14, 0, 12, 0x99C4B5FD);
+                    if (isSelected()) Glass.shadow(g, x, y, s, s, 14, 0, 5, 0x99C4B5FD);
                     g.setColor(colour);
                     g.fill(new RoundRectangle2D.Float(x, y, s, s, 28, 28));
                     Glass.gloss(g, x, y, s, s, 14);
@@ -811,7 +812,7 @@ extends JDialog {
                         g.draw(new RoundRectangle2D.Float(x + .5f, y + .5f, s - 1, s - 1, 27, 27));
                         Glass.hover(g, x, y, s, s, 14, hover[0] ? 1f : 0f);
                     }
-                    if (isFocusOwner()) {
+                    if (com.krovex.launcher.ui.deck.Focus.ring(this)) {
                         g.setColor(Glass.c(0xCCC4B5FD));
                         g.setStroke(new BasicStroke(1.5f));
                         g.draw(new RoundRectangle2D.Float(1, 1, getWidth() - 2, getHeight() - 2, 34, 34));

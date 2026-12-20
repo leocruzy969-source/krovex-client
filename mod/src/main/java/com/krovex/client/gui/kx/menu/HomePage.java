@@ -24,7 +24,7 @@ final class HomePage implements Page {
         List<ModuleDefinition> favs = new ArrayList<>();
         for (ModuleDefinition d : all) {
             ModuleState s = store.stateFor(d.id());
-            if (s.enabled()) on++;
+            if (s.switchedOn()) on++;
             if (s.favorite() && favs.size() < 6) favs.add(d);
         }
 
@@ -96,9 +96,9 @@ final class HomePage implements Page {
         Kx.glass(x, by, favW, bh, 22);
         Kx.head("Favourites", x + 18, by + 16, 15, 500, 0xFFFFFFFF);
         Kx.text(favs.isEmpty() ? "Star a module in Modules to pin it here" : "Your starred modules, one click away", x + 18, by + 38, Kx.sz(13), 500, Kx.SUB);
-        float amW = Kx.textW("All modules", 13, 700) + 28;
+        float amW = Kx.textW("All modules", Kx.sz(13), 700) + 28;
         if (Kx.pill("home-allmods", "", x + favW - 18 - amW, by + 16, amW, 36, Pill.GLASS, 12, true)) menu.go("Modules");
-        Kx.textC("All modules", x + favW - 18 - amW / 2, by + 16 + 11, Kx.sz(13), 700, 0xFFFFFFFF, Kx.Font.BODY);
+        Kx.textBoxC("All modules", x + favW - 18 - amW / 2, by + 16 + (36 - Kx.sz(13)) / 2, Kx.sz(13), 700, 0xFFFFFFFF);
         float gy = by + 16 + 44 + 12, gh = by + bh - 16 - gy, cw = (favW - 36 - 20) / 3, chh = (gh - 10) / 2;
         if (favs.isEmpty()) {
             Kx.outline(x + 18, gy, favW - 36, gh, 16, 1, 0x59FFFFFF);
@@ -112,8 +112,8 @@ final class HomePage implements Page {
             Kx.text(Kx.fit(d.displayName(), cw - 90, 15, 800), cx + 14, cy + chh / 2 - 17, 15, 800, 0xFFFFFFFF);
             Kx.text(Pages.keyName(d.id()), cx + 14, cy + chh / 2 + 3, Kx.sz(12), 500, Kx.SUB);
             if (Kx.rightClickOn("home-fav-ctx-" + d.id(), cx, cy, cw, chh)) menu.jump("Modules", () -> Pages.openModule(menu, d.id()));
-            boolean nv = Kx.toggle("home-fav-" + d.id(), cx + cw - 14 - 56, cy + (chh - 44) / 2, s.enabled());
-            if (nv != s.enabled()) Pages.setModule(d.id(), nv);
+            boolean nv = Kx.toggle("home-fav-" + d.id(), cx + cw - 14 - 56, cy + (chh - 44) / 2, s.switchedOn());
+            if (nv != s.switchedOn()) Pages.setModule(d.id(), nv);
         }
         Kx.endEnter();
 
@@ -123,7 +123,7 @@ final class HomePage implements Page {
         if (musicCard(cx, by, sideW, musicH)) menu.go("Music");
         Kx.endEnter();
         Kx.enter(t - .21f, .5f, 12, .97f, cx + sideW / 2, by + musicH + 14 + profH / 2);
-        if (sideCard("home-profile", cx, by + musicH + 14, sideW, profH, "HUD profile", Pages.activeProfileName(), "Click to switch profile"))
+        if (sideCard("home-profile", cx, by + musicH + 14, sideW, profH, "Config", Pages.activeProfileName(), "Click to switch config"))
             Pages.cycleProfile();
         Kx.endEnter();
     }
@@ -194,9 +194,11 @@ final class HomePage implements Page {
         Kx.glass(x, y, w, h, 22);
         Kx.gloss(x, y, w, h, 22);
         if (lift > 0) Kx.rect(x, y, w, h, 22, (Math.round(lift * 0x1E) << 24) | 0xFFFFFF);
-        Kx.chip(chip, x + 18, y + 16);
-        Kx.text(Kx.fit(title, w - 36, 16, 800), x + 18, y + h - 16 - 18 - 22, 16, 800, 0xFFFFFFFF);
-        Kx.text(Kx.fit(sub, w - 36, Kx.sz(13), 500), x + 18, y + h - 16 - 18, Kx.sz(13), 500, Kx.SUB);
+        Kx.chip(chip, x + 18, y + 14);
+        // the title keeps a clear gap under the chip, even when the card is short (it touched the chip on 1080p)
+        float ty = Math.max(y + h - 16 - 18 - 22, y + 14 + Kx.sz(11) + 10 + 10);
+        Kx.text(Kx.fit(title, w - 36, 16, 800), x + 18, ty, 16, 800, 0xFFFFFFFF);
+        Kx.text(Kx.fit(sub, w - 36, Kx.sz(13), 500), x + 18, ty + 22, Kx.sz(13), 500, Kx.SUB);
         m.popMatrix();
         return Kx.area(id, x, y, w, h);
     }

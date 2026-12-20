@@ -1,6 +1,7 @@
 package com.krovex.client.features;
 
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.client.visuals.Puddles;
 import com.krovex.theme.json.Json;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -11,7 +12,7 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -71,7 +72,8 @@ public final class Waypoints {
         all = new LinkedHashMap<>();
         try {
             if (Files.exists(file())) {
-                Map<String, Object> raw = Json.parseObject(Files.readString(file(), StandardCharsets.UTF_8));
+                Map<String, Object> raw = Json.parseObject(ConfigFiles.readText(file()));
+                boolean skipped = false;
                 for (var e : raw.entrySet()) {
                     List<Point> list = new ArrayList<>();
                     if (e.getValue() instanceof List<?> l) for (Object o : l) if (o instanceof Map<?, ?> m) {
@@ -79,10 +81,15 @@ public final class Waypoints {
                         list.add(new Point(String.valueOf(p.getOrDefault("name", "Waypoint")), num(p, "x"), num(p, "y"), num(p, "z"),
                                 String.valueOf(p.getOrDefault("dim", "minecraft:overworld")), Boolean.TRUE.equals(p.get("death")), num(p, "colour")));
                     }
+                    if (!(e.getValue() instanceof List<?> l) || l.size() != list.size()) skipped = true;
                     all.put(e.getKey(), list);
                 }
+                if (skipped) ConfigFiles.keepBroken(file(), new IllegalArgumentException("some waypoints in it are not readable"));
             }
-        } catch (Exception ignored) { all = new LinkedHashMap<>(); }
+        } catch (IOException | RuntimeException e) {   // unreadable file: none for now, the file itself is kept
+            ConfigFiles.keepBroken(file(), e);
+            all = new LinkedHashMap<>();
+        }
         return all;
     }
 
@@ -101,13 +108,7 @@ public final class Waypoints {
             }
             out.put(e.getKey(), l);
         }
-        String json = Json.write(out, true);
-        Thread t = new Thread(() -> {
-            try { Files.createDirectories(file().getParent()); Files.writeString(file(), json, StandardCharsets.UTF_8); }
-            catch (Exception ignored) { }
-        }, "krovex-waypoints");
-        t.setDaemon(true);
-        t.start();
+        ConfigFiles.save(file(), Json.write(out, true));      // a small file, written at once: two quick saves stay in order
     }
 
     /** The waypoints of the world you are in (all dimensions). */
@@ -129,7 +130,7 @@ public final class Waypoints {
         var pos = mc.player.getBlockPos();
         list.add(new Point(name, pos.getX(), pos.getY(), pos.getZ(), dim(), death));
         save();
-        if (!death) mc.inGameHud.setOverlayMessage(Text.literal("Added " + name + " at " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
+        if (!death) mc.inGameHud.setOverlayMessage(Text.literal("Added " + name + (StreamerMode.hidesCoords() ? "" : " at " + pos.getX() + " " + pos.getY() + " " + pos.getZ())), false);
     }
 
     /** Renames the i-th waypoint of this world (blank names are kept as they were). */
@@ -191,6 +192,18 @@ public final class Waypoints {
         wasDead = dead;
     }
 
+    /** A waypoint's marker: the diamond with its name and distance under it, at screen point x, y. */
+    public static void marker(DrawContext ctx, int x, int y, String label, int colour) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        int tw = mc.textRenderer.getWidth(label);
+        for (int i = 0; i < 4; i++) ctx.fill(x - i, y - 7 + i, x + i + 1, y - 6 + i, 0xFF000000 | colour);
+        for (int i = 0; i < 3; i++) ctx.fill(x - (2 - i), y - 3 + i, x + (2 - i) + 1, y - 2 + i, 0xFF000000 | colour);
+        int bx = x - tw / 2 - 3, by = y + 1;
+        ctx.fill(bx, by, bx + tw + 6, by + 11, 0xA0000000);
+        ctx.fill(bx, by + 10, bx + tw + 6, by + 11, 0xFF000000 | colour);
+        ctx.drawText(mc.textRenderer, label, bx + 3, by + 1, 0xFFFFFFFF, false);
+    }
+
     /** Draws the markers (from the HUD overlay, GUI coordinates). */
     public static void render(DrawContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -215,15 +228,7 @@ public final class Waypoints {
             int x = Math.round(s[0] * sw), y = Math.round(s[1] * sh);
             if (x < -50 || y < -20 || x > sw + 50 || y > sh + 20) continue;
             String label = p.name() + (showDist ? "  " + (dist < 1000 ? Math.round(dist) + "m" : String.format(java.util.Locale.ROOT, "%.1fkm", dist / 1000)) : "");
-            int tw = mc.textRenderer.getWidth(label);
-            int colour = colourOf(p);
-            // diamond marker
-            for (int i = 0; i < 4; i++) ctx.fill(x - i, y - 7 + i, x + i + 1, y - 6 + i, 0xFF000000 | colour);
-            for (int i = 0; i < 3; i++) ctx.fill(x - (2 - i), y - 3 + i, x + (2 - i) + 1, y - 2 + i, 0xFF000000 | colour);
-            int bx = x - tw / 2 - 3, by = y + 1;
-            ctx.fill(bx, by, bx + tw + 6, by + 11, 0xA0000000);
-            ctx.fill(bx, by + 10, bx + tw + 6, by + 11, 0xFF000000 | colour);
-            ctx.drawText(mc.textRenderer, label, bx + 3, by + 1, 0xFFFFFFFF, false);
+            marker(ctx, x, y, label, colourOf(p));
         }
     }
 }

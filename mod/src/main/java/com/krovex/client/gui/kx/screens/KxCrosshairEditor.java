@@ -22,6 +22,8 @@ import java.util.Deque;
 public final class KxCrosshairEditor extends Screen {
     private static final int N = Crosshair.GRID;
     private final Screen back;
+    private final String module;           // Custom Crosshair or Crosshair Indicator: each has its own drawing
+    private final boolean indicator;
     private final long openedAt = System.nanoTime();
     private final boolean[] grid;
     private final Deque<boolean[]> undo = new ArrayDeque<>();
@@ -29,18 +31,22 @@ public final class KxCrosshairEditor extends Screen {
     private int held = -1;                 // mouse button held over the grid (0 paint, 1 erase), -1 none
     private float gridX, gridY, cell;
     private int mouseX, mouseY;
+    private int press = -1;                // a click waiting to be painted by the next frame (0 paint, 1 erase)
+    private int pressAtX, pressAtY;
+    private boolean down, dragging;        // the button is still down / the pointer has really moved since the press
 
-    public KxCrosshairEditor(Screen back) {
+    public KxCrosshairEditor(Screen back, String module) {
         super(Text.literal("Draw your crosshair"));
         this.back = back;
-        this.grid = Crosshair.drawnGrid();
+        this.module = module;
+        this.indicator = Crosshair.INDICATOR.equals(module);
+        this.grid = Crosshair.drawnGrid(module);
     }
 
     @Override
     public void render(DrawContext context, int mx, int my, float delta) {
         mouseX = mx;
         mouseY = my;
-        if (held >= 0) paintAt(mx, my, held == 0);
         if (client != null && client.world != null && !com.krovex.client.gui.kx.KxPrefs.get().reduceBlur) context.applyBlur();
         KxHost.render(this, context, mx, my, 900f, () -> ui(context));
     }
@@ -64,7 +70,21 @@ public final class KxCrosshairEditor extends Screen {
         gridY = y;
         float gw = cell * N;
         Kx.rect(gridX - 8, gridY - 8, gw + 16, gw + 16, 18, 0x66000000);
-        int rgb = Crosshair.colour();
+        // Painting happens only here: the grid's place and the units are right only while this frame is being drawn.
+        // (Outside it the HUD can leave another scale behind, which lit a second square somewhere else.)
+        if (press >= 0) {
+            if (cellAt(pressAtX, pressAtY) != null) {
+                remember();
+                paintAt(pressAtX, pressAtY, press == 0);
+                held = down ? press : -1;
+            }
+            press = -1;
+        } else if (held >= 0) {
+            // a shaky click near an edge is not a drag: the pointer has to travel half a square first
+            if (!dragging) dragging = Math.hypot(mouseX - pressAtX, mouseY - pressAtY) * Kx.guiScale() / Kx.u > cell * .5f;
+            if (dragging) paintAt(mouseX, mouseY, held == 0);
+        }
+        int rgb = indicator ? Crosshair.indicatorColour() : Crosshair.colour();
         for (int gy = 0; gy < N; gy++) for (int gx = 0; gx < N; gx++) {
             float cx = gridX + gx * cell, cy = gridY + gy * cell;
             boolean lit = grid[gy * N + gx];
@@ -85,17 +105,20 @@ public final class KxCrosshairEditor extends Screen {
         Kx.text("Preview", rx, ry, 14, 800, 0xFFFFFFFF);
         ry += 26;
         float pvH = 210;
-        Kx.rectRaw(rx, ry, rw, pvH, 16, Kx.grad(180, 0xFF6FA8DC, 0xFFB7D7F0));
-        Kx.rectRaw(rx, ry + pvH * .62f, rw, pvH * .38f, 0, 0xFF5D8C3A);
-        Kx.outline(rx, ry, rw, pvH, 16, 1, 0x40FFFFFF);
-        int pixel = (int) Math.clamp(Math.round(Features.value(Crosshair.ID, "pixel", 2)), 1, 6);
+        // your real view, like the other previews; the drawn sky and grass only where there is no world
+        if (!com.krovex.client.visuals.GameView.fill(rx, ry, rw, pvH, 2f)) {
+            Kx.rectRaw(rx, ry, rw, pvH, 0, Kx.grad(180, 0xFF6FA8DC, 0xFFB7D7F0));
+            Kx.rectRaw(rx, ry + pvH * .62f, rw, pvH * .38f, 0, 0xFF5D8C3A);
+        }
+        Kx.outline(rx, ry, rw, pvH, 6, 1, 0x40FFFFFF);
+        int pixel = Crosshair.drawnPixel(module);
         Crosshair.Mask mask = new Crosshair.Mask(N, grid.clone());
-        boolean outline = Features.flag(Crosshair.ID, "outline", true);
-        float opacity = (float) Features.value(Crosshair.ID, "opacity", 1);
+        boolean outline = Features.flag(module, "outline", true);
+        float opacity = (float) Features.value(module, "opacity", 1);
         preview(context, mask, rx + rw * .3f, ry + pvH / 2, pixel, rgb, opacity, outline);
         preview(context, mask, rx + rw * .72f, ry + pvH / 2, pixel * 4, rgb, opacity, outline);
-        Kx.text("Real size", rx + rw * .3f - Kx.textW("Real size", 11, 700) / 2, ry + pvH - 22, 11, 700, 0xFFFFFFFF);
-        Kx.text("4x", rx + rw * .72f - Kx.textW("4x", 11, 700) / 2, ry + pvH - 22, 11, 700, 0xFFFFFFFF);
+        label("Real size", rx + rw * .3f, ry + pvH - 24);
+        label("4x", rx + rw * .72f, ry + pvH - 24);
         ry += pvH + 16;
 
         // mirror switch
@@ -112,7 +135,7 @@ public final class KxCrosshairEditor extends Screen {
         float nv = Kx.slider("xh-pixel", rx + 14, ry + 36, rw - 28, 36, 1, 6, 1, pixel);
         if (Math.round(nv) != pixel) {
             var store = KrovexClientMod.moduleStateStore();
-            store.stateFor(Crosshair.ID).setValue("pixel", Math.round(nv));
+            store.stateFor(module).setValue("pixel", Math.round(nv));
             store.save();
         }
         ry += 88;
@@ -131,6 +154,13 @@ public final class KxCrosshairEditor extends Screen {
         if (KxHost.btn("xh-cancel", "Cancel", rx, by, half, 48, false, true)) close();
         if (KxHost.btn("xh-save", "Save & use", rx + half + 8, by, half, 48, true, true)) save();
         Kx.endEnter();
+    }
+
+    /** A preview caption on its own dark tag, so it reads over bright scenery. */
+    private static void label(String text, float cx, float y) {
+        float w = Kx.textW(text, 11, 700) + 16;
+        Kx.rectRaw(cx - w / 2, y - 2, w, 18, 6, 0xC0000000);
+        Kx.text(text, cx - (w - 16) / 2, y + 1, 11, 700, 0xFFFFFFFF);
     }
 
     /** Draws the mask centred on (cx, cy) in design units, each mask pixel {@code pixel} real screen pixels. */
@@ -166,9 +196,15 @@ public final class KxCrosshairEditor extends Screen {
     }
 
     private void fromShape() {
-        int style = Crosshair.style() == Crosshair.DRAWN ? 0 : Crosshair.style();
-        Crosshair.Mask m = Crosshair.build(style, (int) Math.round(Features.value(Crosshair.ID, "size", 6)),
-                (int) Math.round(Features.value(Crosshair.ID, "thickness", 2)), (int) Math.round(Features.value(Crosshair.ID, "gap", 3)), null);
+        Crosshair.Mask m;
+        if (indicator) {
+            Crosshair.Mask now = Crosshair.indicatorMask();
+            m = now;
+        } else {
+            int style = Crosshair.style() == Crosshair.DRAWN ? 0 : Crosshair.style();
+            m = Crosshair.build(style, (int) Math.round(Features.value(module, "size", 6)),
+                    (int) Math.round(Features.value(module, "thickness", 2)), (int) Math.round(Features.value(module, "gap", 3)), null);
+        }
         remember();
         java.util.Arrays.fill(grid, false);
         int off = (m.n() - N) / 2;                           // centre crop / centre pad into 15 x 15
@@ -176,13 +212,16 @@ public final class KxCrosshairEditor extends Screen {
     }
 
     private void save() {
-        Crosshair.saveGrid(grid);
+        Crosshair.saveGrid(module, grid);
         var store = KrovexClientMod.moduleStateStore();
-        var s = store.stateFor(Crosshair.ID);
-        s.setValue("style", Crosshair.DRAWN);
+        var s = store.stateFor(module);
+        String key = indicator ? "shape" : "style";
+        int drawn = indicator ? Crosshair.IND_SHAPES.length - 1 : Crosshair.DRAWN;
+        if ((int) Math.round(s.value(key, 0)) != drawn) s.setValue("lastshape", s.value(key, 0));
+        s.setValue(key, drawn);
         s.setEnabled(true);
         store.save();
-        Kx.toast("Your crosshair is saved and in use");
+        Kx.toast(indicator ? "Your indicator is saved and in use" : "Your crosshair is saved and in use");
         close();
     }
 
@@ -190,18 +229,23 @@ public final class KxCrosshairEditor extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
-        if (cellAt(click.x(), click.y()) != null && (click.button() == 0 || click.button() == 1)) {
-            remember();
-            held = click.button();
-            paintAt(click.x(), click.y(), held == 0);
-            return true;
+        // Only noted here; the next frame paints it. The spot is the pointer as drawn, never click.x/y: some mod packs
+        // report a click somewhere else than the frame's pointer.
+        if (click.button() == 0 || click.button() == 1) {
+            press = click.button();
+            pressAtX = mouseX;
+            pressAtY = mouseY;
+            down = true;
+            dragging = false;
+            held = -1;
         }
         return KxHost.click(click);
     }
 
     @Override
     public boolean mouseReleased(Click click) {
-        if (held >= 0) { held = -1; return true; }
+        down = false;
+        held = -1;
         return KxHost.release(click);
     }
 

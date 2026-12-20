@@ -1,10 +1,9 @@
 package com.krovex.client.modules;
 
+import com.krovex.client.config.ConfigFiles;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,8 +22,8 @@ public final class ModuleStateStore {
     }
 
     public void initializeIfNeeded() {
-        boolean freshInstall = !Files.exists(file);      // no modules.json yet: the shipped defaults apply
         load();
+        boolean freshInstall = states.isEmpty();         // no modules.json yet, or nothing usable in it: the shipped defaults apply
         for (ModuleDefinition def : ModuleRegistry.all()) {
             states.computeIfAbsent(def.id(), freshInstall ? ModuleState::new : ModuleState::forExistingInstall);
         }
@@ -36,32 +35,28 @@ public final class ModuleStateStore {
         states.clear();
         if (!Files.exists(file)) return;
         try {
-            Map<String, Object> root = Json.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Map<String, Object> root = Json.parseObject(ConfigFiles.readText(file));
             Object list = root.get("modules");
             if (list instanceof List<?> l) {
                 for (Object o : l) {
-                    if (o instanceof Map<?, ?> m) {
+                    if (o instanceof Map<?, ?> m && m.get("moduleId") instanceof String) {
                         ModuleState s = ModuleState.fromMap((Map<String, Object>) m);
                         states.put(s.moduleId(), s);
                     }
                 }
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | RuntimeException e) {   // unreadable file: defaults, never a crash at start-up
+            states.clear();
+            ConfigFiles.keepBroken(file, e);
         }
     }
 
     public void save() {
-        try {
-            Files.createDirectories(file.getParent());
-            Map<String, Object> root = new LinkedHashMap<>();
-            List<Object> list = new ArrayList<>();
-            for (ModuleState s : states.values()) list.add(s.toMap());
-            root.put("modules", list);
-            Files.writeString(file, Json.write(root, true), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        List<Object> list = new ArrayList<>();
+        for (ModuleState s : states.values()) list.add(s.toMap());
+        root.put("modules", list);
+        ConfigFiles.save(file, Json.write(root, true));
     }
 
     public ModuleState stateFor(String moduleId) {

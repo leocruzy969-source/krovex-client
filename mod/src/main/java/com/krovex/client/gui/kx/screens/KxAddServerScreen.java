@@ -78,7 +78,6 @@ public final class KxAddServerScreen extends AddServerScreen implements KxSwap.C
         if (KxHost.btn("add-done", "Done", x, y, bw, 52, true, KxHost.active(done))) KxHost.press(done);
         if (KxHost.btn("add-cancel", "Cancel", x + bw + 10, y, bw, 52, false, KxHost.active(cancel))) KxHost.press(cancel);
         Kx.endEnter();
-        KxCorner.draw(this);
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) { return KxHost.click(click); }

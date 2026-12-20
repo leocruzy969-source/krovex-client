@@ -9,10 +9,9 @@ import javax.swing.plaf.basic.BasicComboPopup;
 import javax.swing.plaf.basic.ComboPopup;
 
 public final class LauncherComboBoxUI extends BasicComboBoxUI {
-    // the design's .inp dropdown: dark glass field, light rim; popup = dark glass list, selected row = accent tint
-    private static Color outline() { return Glass.c(0x38FFFFFF); }
-    private static Color row() { return Glass.c(0xFF1A0B3D); }
-    private static Color on() { return Glass.c(0xFF3B1E7A); }
+    // the deck drop-down: a pill-ish dark field like the search boxes; the list opens as a bubbly glass card (same as
+    // DeckMenu) with pill rows, a violet highlight and a tick on the chosen one, and it leans toward the mouse
+    private static final int M = com.krovex.launcher.ui.deck.DeckMenu.M, PAD = 6, RADIUS = 20;
 
     public static ComponentUI createUI(JComponent component) { return new LauncherComboBoxUI(); }
 
@@ -20,50 +19,122 @@ public final class LauncherComboBoxUI extends BasicComboBoxUI {
         super.installUI(component);
         comboBox.setOpaque(false);
         comboBox.setBorder(BorderFactory.createEmptyBorder(3, 3, 3, 3));
-        comboBox.setRenderer(new DefaultListCellRenderer() {
-            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                                     boolean selected, boolean focused) {
-                String text = value instanceof MinecraftVersion version ? version.id() : java.util.Objects.toString(value, "");
-                boolean current = index >= 0 && index == comboBox.getSelectedIndex();
-                super.getListCellRendererComponent(list, text, index, selected, focused);
-                putClientProperty("html.disable", true);
-                setForeground(LauncherStyle.INK);
-                setFont(Glass.body(index < 0 || current, 13));
-                setBackground(current ? on() : index < 0 ? row() : selected ? Glass.c(0xFF2A1458) : row());
-                setOpaque(index >= 0);
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, 0, index < 0 ? 0 : 1, 0, Glass.c(0x1AFFFFFF)),
-                        BorderFactory.createEmptyBorder(7, 10, 7, 10)));
-                setIconTextGap(10);
-                setIcon(index < 0 ? null : current ? checkIcon() : null);
-                setHorizontalTextPosition(SwingConstants.LEFT);
-                return this;
-            }
-        });
+        comboBox.setRenderer(new Row());
     }
 
-    @Override protected ComboPopup createPopup() {
-        var popup = new BasicComboPopup(comboBox);
-        popup.setBorder(BorderFactory.createLineBorder(Glass.c(0x40FFFFFF)));
-        popup.setBackground(row());
-        popup.getList().setBackground(row());
-        popup.getList().setSelectionBackground(Glass.c(0xFF2A1458));
-        popup.setLightWeightPopupEnabled(true);
-        return popup;
+    /** One list row (and the value shown in the field, index -1). */
+    private final class Row extends DefaultListCellRenderer {
+        private boolean pill, current, hot;
+
+        @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                                 boolean selected, boolean focused) {
+            String text = value instanceof MinecraftVersion version ? version.id() : java.util.Objects.toString(value, "");
+            super.getListCellRendererComponent(list, text, index, false, false);
+            pill = index >= 0;
+            current = pill && index == comboBox.getSelectedIndex();
+            hot = pill && selected;
+            putClientProperty("html.disable", true);
+            setOpaque(false);
+            setForeground(Color.WHITE);
+            setFont(com.krovex.launcher.ui.deck.Deck.sans(current ? 600 : 500, 13.5f));
+            setBorder(BorderFactory.createEmptyBorder(pill ? 9 : 5, pill ? 18 : 12, pill ? 9 : 5, pill ? 16 : 8));
+            setIconTextGap(10);
+            setIcon(current ? checkIcon() : null);
+            setHorizontalTextPosition(SwingConstants.LEFT);
+            return this;
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            if (pill && (current || hot)) {
+                Graphics2D g = com.krovex.launcher.ui.deck.Deck.aa(graphics);
+                float w = getWidth() - 2, h = getHeight() - 2;
+                g.setColor(com.krovex.launcher.ui.deck.Deck.c(hot ? 0x59A78BFA : 0x33A78BFA));
+                g.fill(com.krovex.launcher.ui.deck.Deck.round(1, 1, w, h, h / 2f));
+                if (hot) {
+                    g.setColor(com.krovex.launcher.ui.deck.Deck.c(0x8CC4B5FD));
+                    g.draw(com.krovex.launcher.ui.deck.Deck.round(1.5f, 1.5f, w - 1, h - 1, h / 2f - .5f));
+                }
+                g.dispose();
+            }
+            super.paintComponent(graphics);
+        }
+    }
+
+    @Override protected ComboPopup createPopup() { return new Popup(comboBox); }
+
+    /** The glass card the list opens in: rounded, shadowed, popping in, tilting. */
+    private static final class Popup extends BasicComboPopup {
+        private final com.krovex.launcher.ui.deck.Tilt tilt = new com.krovex.launcher.ui.deck.Tilt(this).shape(M);
+        private long shownAt;
+        private final Timer pop = new FrameTimer(e -> {
+            repaint();
+            if (progress() >= 1) ((Timer) e.getSource()).stop();
+        });
+
+        Popup(JComboBox<Object> box) {
+            super(box);
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(M + PAD, M + PAD, M + PAD, M + PAD));
+            setLightWeightPopupEnabled(true);
+            scroller.setOpaque(false);
+            scroller.setBorder(BorderFactory.createEmptyBorder());
+            scroller.getViewport().setOpaque(false);
+            list.setOpaque(false);
+            list.setBackground(new Color(0, 0, 0, 0));
+            tilt.install();
+        }
+
+        private float progress() { return (float) Math.min(1, (System.nanoTime() - shownAt) / 1e9 / .2); }
+
+        @Override public void show() {
+            shownAt = System.nanoTime();
+            super.show();
+            pop.start();
+        }
+
+        /** The scroll area is as wide as the field; the card (and its shadow room) wraps it. */
+        @Override protected Rectangle computePopupBounds(int px, int py, int pw, int ph) {
+            return super.computePopupBounds(px - M - PAD, py - M + 6, pw + 2 * (M + PAD), ph);
+        }
+
+        @Override public void paint(Graphics graphics) {
+            float t = progress();
+            if (t >= 1) { tilt.render(graphics, RADIUS, super::paint); return; }
+            Graphics2D g = (Graphics2D) graphics.create();
+            float u = t - 1, s = .9f + .1f * (1 + 2.9f * u * u * u + 1.9f * u * u);
+            g.translate(getWidth() / 2f, M + 4f);
+            g.scale(s, s);
+            g.translate(-getWidth() / 2f, -(M + 4f));
+            g.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, t * 2.2f)));
+            tilt.render(g, RADIUS, super::paint);
+            g.dispose();
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = com.krovex.launcher.ui.deck.Deck.aa(graphics);
+            com.krovex.launcher.ui.deck.Deck.card(g, M, M, getWidth() - 2 * M, getHeight() - 2 * M, RADIUS, false);
+            g.dispose();
+        }
     }
 
     @Override protected JButton createArrowButton() {
         JButton arrow = new JButton(chevron());
         arrow.setContentAreaFilled(false);
+        arrow.setOpaque(false);
         arrow.setFocusPainted(false);
-        arrow.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 8));
+        arrow.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 10));
         arrow.setFocusable(false);
         return arrow;
     }
 
     @Override public void paint(Graphics graphics, JComponent component) {
         Graphics2D g = Glass.aa(graphics);
-        Glass.input(g, 0, 0, component.getWidth(), component.getHeight(), 12, comboBox.isPopupVisible() || comboBox.hasFocus());
+        float w = component.getWidth(), h = component.getHeight(), r = Math.min(14f, h / 2f);
+        boolean on = comboBox.isPopupVisible() || com.krovex.launcher.ui.deck.Focus.ring(comboBox);
+        g.setColor(com.krovex.launcher.ui.deck.Deck.c(com.krovex.launcher.ui.deck.Deck.INPUT));
+        g.fill(com.krovex.launcher.ui.deck.Deck.round(0, 0, w, h, r));
+        g.setColor(on ? com.krovex.launcher.ui.deck.Deck.c(0xCCC4B5FD) : com.krovex.launcher.ui.deck.Deck.line2());
+        g.draw(com.krovex.launcher.ui.deck.Deck.round(.5f, .5f, w - 1, h - 1, r - .5f));
         g.dispose();
         super.paint(graphics, component);
     }

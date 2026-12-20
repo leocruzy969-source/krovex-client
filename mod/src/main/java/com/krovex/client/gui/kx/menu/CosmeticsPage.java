@@ -8,6 +8,7 @@ import com.krovex.client.features.Outfits;
 import com.krovex.client.features.Pets;
 import com.krovex.client.features.Trails;
 import com.krovex.client.gui.kx.Kx;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.util.Identifier;
 
@@ -19,6 +20,21 @@ import net.minecraft.util.Identifier;
  * Emotes: the card explains the emote wheel key; flag "emotecam" (default on) = show your own emote from behind.
  */
 final class CosmeticsPage implements Page {
+    /** A slider or the colour picker changed a value that is not in the file yet: saved when the mouse lets go. */
+    private boolean unsaved;
+
+    private void changed(KxMenuScreen menu) {
+        if (unsaved) return;
+        unsaved = true;
+        ScreenEvents.remove(menu).register(s -> saveChanges());      // the menu was closed in the middle of a drag
+    }
+
+    private void saveChanges() {
+        if (!unsaved) return;
+        unsaved = false;
+        KrovexClientMod.moduleStateStore().save();
+    }
+
     @Override
     public void draw(KxMenuScreen menu, float x, float y, float w, float h, float t) {
         var store = KrovexClientMod.moduleStateStore();
@@ -50,11 +66,11 @@ final class CosmeticsPage implements Page {
         boolean picking = s.enabled() && cur == Capes.CUSTOM;          // the colour picker card shows under the cards
         float pickH = picking ? 14 + 52 + Kx.PICKER_H + 18 : 0;
         float pickBlock = picking ? pickH + 14 : 0;
-        float total = 236 + 16 + cardsH + pickBlock + 18 + 186 + 16 + petsH + 16 + emotesH + 16 + 60 + (note.isEmpty() ? 0 : 44);
+        float total = 250 + 16 + cardsH + pickBlock + 18 + 186 + 16 + petsH + 16 + emotesH + 16 + 60 + (note.isEmpty() ? 0 : 44);
         float scroll = Kx.beginScroll("cos-scroll", x - 4, y - 4, w + 8, h + 8, total);
         y -= scroll;
         Kx.enter(t, .5f, 12, .97f, x + w / 2, y + 60);
-        float top = 236;
+        float top = 250;
         Kx.glass(x, y, w, top, 22);
         Kx.head("Capes", x + 22, y + 20, 15, 500, 0xFFFFFFFF);
         ConnChip.draw("cos-conn", x + w - 22, y + 12);
@@ -76,24 +92,24 @@ final class CosmeticsPage implements Page {
                 store.save();
                 Kx.toast("Reset to default");
             });
-        Kx.text("Wear a Krovex cape", x + 22, y + 52, Kx.sz(13), 600, 0xFFFFFFFF);
-        boolean on = Kx.toggle("cos-capes", x + w - 22 - 56, y + 40, s.enabled());
+        Kx.text("Wear a Krovex cape", x + 22, y + 66, Kx.sz(13), 600, 0xFFFFFFFF);
+        boolean on = Kx.toggle("cos-capes", x + w - 22 - 56, y + 54, s.enabled());
         if (on != s.enabled()) { s.setEnabled(on); store.save(); }
-        Kx.text("Share my cape and see other Krovex players' capes", x + 22, y + 92, Kx.sz(13), 600, 0xFFFFFFFF);
-        boolean share = Kx.toggle("cos-share", x + w - 22 - 56, y + 80, s.flag("online", true));
+        Kx.text("Share my cape and see other Krovex players' capes", x + 22, y + 106, Kx.sz(13), 600, 0xFFFFFFFF);
+        boolean share = Kx.toggle("cos-share", x + w - 22 - 56, y + 94, s.flag("online", true));
         if (share != s.flag("online", true)) { s.setFlag("online", share); store.save(); }
-        Kx.text("Wavy cape", x + 22, y + 132, Kx.sz(13), 600, 0xFFFFFFFF);
-        boolean wavy = Kx.toggle("cos-wavy", x + w - 22 - 56, y + 120, s.flag("wavy", true));
+        Kx.text("Wavy cape", x + 22, y + 146, Kx.sz(13), 600, 0xFFFFFFFF);
+        boolean wavy = Kx.toggle("cos-wavy", x + w - 22 - 56, y + 134, s.flag("wavy", true));
         if (wavy != s.flag("wavy", true)) { s.setFlag("wavy", wavy); store.save(); }
         float wave = (float) s.value("wave", 1);
-        Kx.text("Wave strength", x + 22, y + 176, Kx.sz(13), 600, wavy ? 0xFFFFFFFF : Kx.SUB);
+        Kx.text("Wave strength", x + 22, y + 190, Kx.sz(13), 600, wavy ? 0xFFFFFFFF : Kx.SUB);
         String pct = Math.round(wave * 100) + "%";
-        Kx.text(pct, x + w - 22 - Kx.textW(pct, 13, 700), y + 176, Kx.sz(13), 700, Kx.SUB);
+        Kx.text(pct, x + w - 22 - Kx.textW(pct, 13, 700), y + 190, Kx.sz(13), 700, Kx.SUB);
         float sx = x + 22 + Kx.textW("Wave strength", 13, 600) + 24, sw = x + w - 22 - Kx.textW("200%", 13, 700) - 18 - sx;
-        float nw = Kx.slider("cos-wave", sx, y + 168, sw, 32, 0, 2, .05f, wave);
-        if (Math.abs(nw - wave) > 1e-4) { s.setValue("wave", nw); store.save(); }
-        Kx.text("Less wavy", sx, y + 202, Kx.sz(11), 500, Kx.SUB2);
-        Kx.textR("More wavy", sx + sw, y + 202, Kx.sz(11), 500, Kx.SUB2);
+        float nw = Kx.slider("cos-wave", sx, y + 182, sw, 32, 0, 2, .05f, wave);
+        if (Math.abs(nw - wave) > 1e-4) { s.setValue("wave", nw); changed(menu); }
+        Kx.text("Less wavy", sx, y + 216, Kx.sz(11), 500, Kx.SUB2);
+        Kx.textR("More wavy", sx + sw, y + 216, Kx.sz(11), 500, Kx.SUB2);
         Kx.endEnter();
 
         // cape cards: the back of each cape (what other players see), click to wear it
@@ -123,8 +139,9 @@ final class CosmeticsPage implements Page {
             Kx.text("Custom cape colour", x + 22, gy + 26, Kx.sz(13), 600, 0xFFFFFFFF);
             Kx.textR(String.format("#%06X", colour), x + w - 22, gy + 26, Kx.sz(13), 700, Kx.SUB);
             int picked = Kx.colourPicker("cos-capecolour", colour, x + 22, gy + 14 + 52, w - 44);
-            if (picked != colour) { s.setValue("capecolour", picked); store.save(); }
+            if (picked != colour) { s.setValue("capecolour", picked); changed(menu); }
         }
+        if (!Kx.dragging("cos-wave") && !Kx.dragging("cos-capecolour-hue") && !Kx.dragging("cos-capecolour-shade")) saveChanges();
         Kx.endEnter();
 
         // wings and hats: chip rows, picked index stored as module values "wings" / "hat"

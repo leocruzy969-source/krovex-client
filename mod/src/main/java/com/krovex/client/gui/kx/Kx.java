@@ -101,7 +101,7 @@ public final class Kx {
         // theme switched (not the RGB wave, which steps on its own): rebuild every cached shape so no picture of the old
         // theme can survive anywhere (a screen must never show a mix of two themes)
         KxPrefs tp = KxPrefs.get();
-        String themeNow = tp.theme + "/" + tp.hue + "/" + tp.highContrast + "/" + tp.reduceBlur + "/" + KxTheme.bubbly();
+        String themeNow = tp.theme + "/" + tp.hue + "/" + tp.base + "/" + tp.accentSat + "/" + tp.accentBright + "/" + tp.highContrast + "/" + tp.reduceBlur + "/" + KxTheme.bubbly();
         if (!themeNow.equals(lastThemeState)) {
             if (lastThemeState != null) KxPaint.clearAll();
             lastThemeState = themeNow;
@@ -405,95 +405,129 @@ public final class Kx {
 
     // ------------------------------------------------------------------ theme colours
 
-    private static float lastHue = -999;
-    private static float[] hueMatrix = identity();
+    private static final float[][] HUE_MATS = new float[120][];
     private static volatile float[] rotateCache = {1, 0, 0, 0, 1, 0, 0, 0, 1, Float.NaN};
 
-    // ---- Menu theme table -------------------------------------------------------------------
-    // The single source of truth for every menu theme (KxPrefs.theme). Kx.hue/black, DeckTheme,
-    // Features.themeAccent, KxPrefs.validTheme and the Theme page all read it. Index order is the
-    // card order on the Theme page; themeIndex() maps a saved name to its row in O(1).
+    // ---- Menu theme: a BASE + an ACCENT -------------------------------------------------------
+    // A menu look is two choices (Theme page). The BASE colours the surfaces: panels, cards, glass tint and text
+    // contrast. The ACCENT colours what is highlighted: switches, active tabs, buttons and glows. Every screen is
+    // still drawn in the purple base design and recoloured by col(): the accent is the design's purples hue-rotated
+    // (CSS hue-rotate, so inlined purple literals in untouched classes still recolour), then desaturated / brightened;
+    // the base decides what the dark colours (strongest channel below 0xB4) and the pale text become.
     //
-    // Hue themes are the purple base design rotated by a fixed angle through rotate()/col(), so
-    // inlined purple literals in untouched classes still recolour. Hues are multiples of 3 because
-    // hue() rounds to 3 degrees. Resulting accents (#7C3AED / #A78BFA ->):
-    //   Ocean 291 #0072B0/#43AEC9, Emerald 246 #00863B/#3BB87E, Mint 267 #008074/#37B5A2,
-    //   Sunset 123 #BF4100/#E38A58, Gold 144 #8F5300/#C79442, Crimson 90 #ED2C2E/#FA7E8B,
-    //   Rose 57 #EA2487/#F27AC2, Midnight 318 #0C5DE0/#62A1EA, Obsidian Red 96 #E82F1E/#F87F81.
-    private static final String[] THEME_NAMES = {
-        KxPrefs.PURPLE, KxPrefs.NIGHTFALL, KxPrefs.OCEAN, KxPrefs.EMERALD, KxPrefs.MINT, KxPrefs.SUNSET, KxPrefs.GOLD, KxPrefs.CRIMSON,
-        KxPrefs.ROSE, KxPrefs.MIDNIGHT, KxPrefs.OBSIDIAN_RED, KxPrefs.BLACK, KxPrefs.MONO, KxPrefs.CUSTOM
-    };
-    /** Fixed accent rotation per theme; Custom uses KxPrefs.hue instead (see themeHue). */
-    private static final int[] THEME_HUES = {0, 0, 291, 246, 267, 123, 144, 90, 57, 318, 96, 0, 0, 0};
-    /** Black glass surfaces (DeckTheme.setBlack, Kx.blacken) instead of the purple-tinted glass. */
-    private static final boolean[] THEME_BLACK = {false, true, false, false, false, false, false, false, false, true, true, true, false, false};
-    private static final String[] THEME_DESCRIPTIONS = {
-        "Default",
-        "Deep navy with soft violet",
-        "Cool cyan glass",
-        "Deep green glass",
-        "Fresh teal glass",
-        "Warm orange glass",
-        "Rich amber glass",
-        "Bold red glass",
-        "Soft pink glass",
-        "Black glass with blue accents",
-        "Black glass with red accents",
-        "Black glass with purple accents",
-        "Greyscale look",
-        "Pick an accent colour to make it yours"
-    };
-    // Card preview gradients in base-purple space; rotated by the theme hue in themePreview().
-    private static final int[] PREVIEW_GLASS = {-3885571, -8635667, -12906609};
-    private static final int[] PREVIEW_BLACK = {-5796870, -15264481, -16448249};
-    private static final int[] PREVIEW_NIGHT = {0xFFA78BFA, 0xFF1B1D32, 0xFF07080E};
-    private static final int[] PREVIEW_MONO = {-1710101, -9735552, -15656921};
+    // KxPrefs.theme is a PRESET name (a fixed base + accent, the table below) or Custom (the player's own mix:
+    // KxPrefs.base, hue, accentSat, accentBright). The 13 menu themes of 0.1.251 are presets with exactly the colours
+    // they had (Purple Glass = Glass + Violet, Ocean = Glass + hue 291, Midnight = OLED Black + hue 318, Nightfall =
+    // Nightfall + Violet, Monochrome = Graphite + Silver ...), so saved names load and look the same. A saved name
+    // must never be renamed. Hues are multiples of 3 because hue() rounds to 3 degrees.
 
-    /** Number of menu themes in the table. */
-    public static int themeCount() {
-        return THEME_NAMES.length;
+    /** How a base treats the dark colours: accent-tinted glass, the website's navy, true black, or a fixed tone. */
+    public static final int GLASS = 0, NIGHT = 1, OLED = 2, GREY = 3, TINT = 4;
+    private static final String[] BASE_IDS = {"glass", "nightfall", "oled", "graphite", "slate", "navy", "warm", "forest", "wine"};
+    private static final String[] BASE_NAMES = {"Glass", "Nightfall", "OLED Black", "Graphite", "Slate", "Midnight Blue", "Warm", "Forest", "Wine"};
+    private static final String[] BASE_DESCRIPTIONS = {
+        "Glass tinted by your accent", "Deep navy, like the website", "True black glass", "Neutral greys",
+        "Cool blue-grey", "Deep rich blue", "Dark coffee brown", "Deep woodland green", "Dark burgundy"
+    };
+    private static final int[] BASE_KIND = {GLASS, NIGHT, OLED, GREY, TINT, TINT, TINT, TINT, TINT};
+    /** Tone (RGB) a GREY / TINT base gives its surfaces, and how much of the design's brightness they keep. */
+    private static final int[] BASE_TONE = {0, 0, 0, 0x808080, 0x64748B, 0x1E3A8A, 0x8A6A50, 0x3E7A52, 0x8C2E4A};
+    private static final float[] BASE_KEEP = {1, 1, 1, 1, 1.2f, 1.15f, 1.1f, 1.1f, 1f};
+
+    // Accent palette (Theme page): hue rotation of the purple design and saturation in percent. Resulting accents
+    // (#7C3AED -> ...): Indigo #4B48F2, Blue #0C5DE0, Ocean #0072B0, Mint #008074, Emerald #00863B, Gold #8F5300,
+    // Sunset #BF4100, Crimson #ED2C2E, Rose #EA2487, Magenta #BD2ACB, Silver = greyscale.
+    private static final String[] ACCENT_NAMES = {"Violet", "Indigo", "Blue", "Ocean", "Mint", "Emerald", "Gold", "Sunset", "Crimson", "Rose", "Magenta", "Silver"};
+    private static final int[] ACCENT_HUES = {0, 342, 318, 291, 267, 246, 144, 123, 90, 57, 27, 0};
+    private static final int[] ACCENT_SATS = {100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 0};
+
+    /** Preview backdrops of the Theme page cards (ThemePreviews): a day, sunset or night picture of the game. */
+    public static final int SCENE_DAY = 0, SCENE_SUNSET = 1, SCENE_NIGHT = 2;
+
+    /** A resolved menu look: base row, accent hue rotation (degrees), saturation and brightness (percent). */
+    public record Look(int base, int hue, int sat, int bright) {
+        public int kind() { return BASE_KIND[base]; }
+        /** A short key of the look (cache keys). */
+        public String key() { return base + ":" + hue + ":" + sat + ":" + bright; }
+        /** Same base and the same accent. */
+        public boolean same(Look o) { return o != null && base == o.base && Math.floorMod(hue - o.hue, 360) == 0 && sat == o.sat && bright == o.bright; }
     }
+
+    private record Preset(String name, Look look, String description, int scene) {}
+
+    private static Preset preset(String name, int base, int hue, int sat, String description, int scene) {
+        return new Preset(name, new Look(base, hue, sat, 100), description, scene);
+    }
+
+    // The single source of truth for every menu theme (KxPrefs.theme). Kx.hue/black, DeckTheme, Features.themeAccent,
+    // KxPrefs.validTheme and the Theme page all read it. Index order is the card order on the Theme page.
+    // Base rows: 0 Glass, 1 Nightfall, 2 OLED Black, 3 Graphite, 4 Slate, 5 Midnight Blue, 6 Warm, 7 Forest, 8 Wine.
+    private static final Preset[] PRESETS = {
+        preset(KxPrefs.PURPLE, 0, 0, 100, "Classic purple glass", SCENE_DAY),
+        preset(KxPrefs.NIGHTFALL, 1, 0, 100, "Deep navy with soft violet", SCENE_NIGHT),
+        preset("Aurora", 1, 267, 100, "Navy with northern-light teal", SCENE_NIGHT),
+        preset("Twilight", 1, 57, 100, "Navy with a rose glow", SCENE_SUNSET),
+        preset(KxPrefs.OCEAN, 0, 291, 100, "Cool cyan glass", SCENE_DAY),
+        preset(KxPrefs.EMERALD, 0, 246, 100, "Deep green glass", SCENE_DAY),
+        preset(KxPrefs.MINT, 0, 267, 100, "Fresh teal glass", SCENE_DAY),
+        preset(KxPrefs.SUNSET, 0, 123, 100, "Warm orange glass", SCENE_SUNSET),
+        preset(KxPrefs.GOLD, 0, 144, 100, "Rich amber glass", SCENE_SUNSET),
+        preset(KxPrefs.CRIMSON, 0, 90, 100, "Bold red glass", SCENE_SUNSET),
+        preset(KxPrefs.ROSE, 0, 57, 100, "Soft pink glass", SCENE_SUNSET),
+        preset(KxPrefs.MIDNIGHT, 2, 318, 100, "Black glass with blue accents", SCENE_NIGHT),
+        preset(KxPrefs.OBSIDIAN_RED, 2, 96, 100, "Black glass with red accents", SCENE_NIGHT),
+        preset(KxPrefs.BLACK, 2, 0, 100, "Black glass with purple accents", SCENE_NIGHT),
+        preset("Stealth", 2, 0, 0, "True black and silver", SCENE_NIGHT),
+        preset("Neon", 2, 27, 100, "Black with neon magenta", SCENE_NIGHT),
+        preset(KxPrefs.MONO, 3, 0, 0, "Greyscale look", SCENE_DAY),
+        preset("Carbon", 3, 90, 100, "Graphite with a red edge", SCENE_NIGHT),
+        preset("Arctic", 4, 291, 100, "Cool slate with icy blue", SCENE_DAY),
+        preset("Storm", 4, 342, 100, "Slate grey with indigo", SCENE_DAY),
+        preset("Royal", 5, 144, 100, "Midnight blue and gold", SCENE_NIGHT),
+        preset("Deep Sea", 5, 267, 100, "Deep blue with teal", SCENE_DAY),
+        preset("Ember", 6, 123, 100, "Dark warmth with orange embers", SCENE_SUNSET),
+        preset("Espresso", 6, 144, 100, "Coffee brown and gold", SCENE_SUNSET),
+        preset("Evergreen", 7, 246, 100, "Deep forest green", SCENE_DAY),
+        preset("Moss", 7, 144, 100, "Forest with golden light", SCENE_SUNSET),
+        preset("Sakura", 8, 57, 100, "Dark wine with cherry pink", SCENE_SUNSET),
+        // Custom stays last: the player's own base + accent (not a card in the presets grid)
+        preset(KxPrefs.CUSTOM, 0, 0, 100, "Your own base and accent", SCENE_DAY)
+    };
+    private static final java.util.Map<String, Integer> PRESET_INDEX = new java.util.HashMap<>();
+    static { for (int i = 0; i < PRESETS.length; i++) PRESET_INDEX.put(PRESETS[i].name(), i); }
+
+    /** Number of menu themes (presets + Custom) in the table. */
+    public static int themeCount() { return PRESETS.length; }
 
     /** Saved name (KxPrefs.theme value) of table row i, in Theme page card order. */
-    public static String themeName(int i) {
-        return THEME_NAMES[i];
-    }
+    public static String themeName(int i) { return PRESETS[i].name(); }
 
     /** Short card description of table row i. */
-    public static String themeDescription(int i) {
-        return THEME_DESCRIPTIONS[i];
-    }
+    public static String themeDescription(int i) { return PRESETS[i].description(); }
+
+    /** The base + accent of table row i (Custom: the default Glass + Violet; use {@link #look()} for the live one). */
+    public static Look themeLook(int i) { return PRESETS[i].look(); }
+
+    /** The preview backdrop of table row i (SCENE_DAY / SCENE_SUNSET / SCENE_NIGHT). */
+    public static int themeScene(int i) { return PRESETS[i].scene(); }
 
     /** Row of a saved theme name in the table, or -1 if it is not a known theme. */
     public static int themeIndex(String theme) {
-        if (theme == null) {
-            return -1;
-        }
+        if (theme == null) return -1;
+        Integer i = PRESET_INDEX.get(theme);
+        return i == null ? -1 : i;
+    }
 
-        return switch (theme) {
-            case KxPrefs.PURPLE -> 0;
-            case KxPrefs.NIGHTFALL -> 1;
-            case KxPrefs.OCEAN -> 2;
-            case KxPrefs.EMERALD -> 3;
-            case KxPrefs.MINT -> 4;
-            case KxPrefs.SUNSET -> 5;
-            case KxPrefs.GOLD -> 6;
-            case KxPrefs.CRIMSON -> 7;
-            case KxPrefs.ROSE -> 8;
-            case KxPrefs.MIDNIGHT -> 9;
-            case KxPrefs.OBSIDIAN_RED -> 10;
-            case KxPrefs.BLACK -> 11;
-            case KxPrefs.MONO -> 12;
-            case KxPrefs.CUSTOM -> 13;
-            default -> -1;
-        };
+    /** The preset with exactly this base + accent, or Custom when none has it. */
+    public static String presetFor(Look l) {
+        for (int i = 0; i < PRESETS.length - 1; i++) if (PRESETS[i].look().same(l)) return PRESETS[i].name();
+        return KxPrefs.CUSTOM;
     }
 
     /** Fixed accent hue of a theme (0 for Purple Glass, Black, Monochrome, Custom and unknown names). */
     public static int themeBaseHue(String theme) {
         int i = themeIndex(theme);
-        return i < 0 ? 0 : THEME_HUES[i];
+        return i < 0 ? 0 : PRESETS[i].look().hue();
     }
 
     /** Accent hue a theme applies: the user's hue for Custom, otherwise the theme's fixed hue. */
@@ -501,49 +535,132 @@ public final class Kx {
         return KxPrefs.CUSTOM.equals(theme) ? customHue : themeBaseHue(theme);
     }
 
-    /** True for themes drawn on black glass surfaces (Black, Midnight, Obsidian Red). */
+    /** True for themes on dark non-glass surfaces (Nightfall, the OLED Black and tinted bases). */
     public static boolean themeBlack(String theme) {
         int i = themeIndex(theme);
-        return i >= 0 && THEME_BLACK[i];
+        return i >= 0 && dark(KxPrefs.CUSTOM.equals(theme) ? look().kind() : PRESETS[i].look().kind());
     }
 
-    /** Three-stop card preview gradient (ARGB, already rotated) for a theme. Returns a new array. */
-    public static int[] themePreview(String theme, int customHue) {
-        if (KxPrefs.MONO.equals(theme)) {
-            return PREVIEW_MONO.clone();
-        }
+    private static boolean dark(int kind) { return kind == NIGHT || kind == OLED || kind == TINT; }
 
-        if (KxPrefs.NIGHTFALL.equals(theme)) {
-            return PREVIEW_NIGHT.clone();
-        }
+    // ---- bases and accents (Theme page rows)
 
-        int[] cols = (themeBlack(theme) ? PREVIEW_BLACK : PREVIEW_GLASS).clone();
-        int h = themeHue(theme, customHue);
-        for (int k = 0; k < cols.length; k++) {
-            cols[k] = rotate(cols[k], h);
-        }
+    public static int baseCount() { return BASE_IDS.length; }
+    public static String baseId(int i) { return BASE_IDS[i]; }
+    public static String baseName(int i) { return BASE_NAMES[i]; }
+    public static String baseDescription(int i) { return BASE_DESCRIPTIONS[i]; }
 
-        return cols;
+    /** Row of a saved base id, or -1. */
+    public static int baseIndex(String id) {
+        for (int i = 0; i < BASE_IDS.length; i++) if (BASE_IDS[i].equals(id)) return i;
+        return -1;
     }
 
-    /** The accent hue rotation in degrees for this frame (Custom theme, or the RGB wave). */
-    public static float hue() {
+    public static int accentCount() { return ACCENT_NAMES.length; }
+    public static String accentName(int i) { return ACCENT_NAMES[i]; }
+    public static int accentHue(int i) { return ACCENT_HUES[i]; }
+    public static int accentSat(int i) { return ACCENT_SATS[i]; }
+
+    /** The palette accent a look uses (same hue and saturation, full brightness), or -1 for a custom colour. */
+    public static int accentIndex(Look l) {
+        for (int i = 0; i < ACCENT_NAMES.length; i++) {
+            if (l.bright() != 100) return -1;
+            if (ACCENT_SATS[i] == 0 ? l.sat() == 0 : l.sat() == ACCENT_SATS[i] && Math.floorMod(l.hue() - ACCENT_HUES[i], 360) == 0) return i;
+        }
+        return -1;
+    }
+
+    /** The colour that stands for a look's accent (swatches, the HUD): the design's mid violet after the accent. */
+    public static int accentSwatch(Look l) {
+        return accentMap(0xFF8B5CF6, l.hue(), l.sat(), l.bright());
+    }
+
+    /** The surface colour that stands for a base under an accent (base tiles): the design's panel purple after both. */
+    public static int baseSwatch(Look l) {
+        return colFor(l, 0xFF2A1460);
+    }
+
+    /**
+     * A picked colour (0xRRGGBB) as an accent {hue, sat, bright}: the hue rotation whose violet lands nearest the picked
+     * hue, the picked saturation relative to that violet's, and its brightness relative to the violet's (50..180%).
+     */
+    public static int[] accentFromRgb(int rgb) {
+        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
+        float[] t = java.awt.Color.RGBtoHSB(r, g, b, null);
+        if (t[1] < .08f || t[2] < .06f) return new int[] {0, 0, 100};
+        int best = 0;
+        float bestD = 9;
+        for (int h = 0; h < 360; h += 3) {
+            int a = rotate(ACC, h);
+            float ah = java.awt.Color.RGBtoHSB(a >> 16 & 255, a >> 8 & 255, a & 255, null)[0];
+            float d = Math.abs(ah - t[0]);
+            d = Math.min(d, 1 - d);
+            if (d < bestD) { bestD = d; best = h; }
+        }
+        int a = rotate(ACC, best);
+        float[] ah = java.awt.Color.RGBtoHSB(a >> 16 & 255, a >> 8 & 255, a & 255, null);
+        int sat = Math.clamp(Math.round(t[1] / Math.max(.05f, ah[1]) * 100), 0, 100);
+        double ly = .2126 * r + .7152 * g + .0722 * b;
+        int s = accentMap(ACC, best, sat, 100);
+        double ay = .2126 * (s >> 16 & 255) + .7152 * (s >> 8 & 255) + .0722 * (s & 255);
+        int bright = Math.clamp((int) Math.round(ly / Math.max(1, ay) * 100), 50, 180);
+        return new int[] {best, sat, bright};
+    }
+
+    // ---- the active look
+
+    private static Object lookPrefs, lookTheme, lookBase;
+    private static int lookHue = Integer.MIN_VALUE, lookSat, lookBright;
+    private static Look look = PRESETS[0].look();
+
+    /** The base + accent in use now (the preset's, or the player's own mix for Custom). Cheap: cached until prefs change. */
+    public static Look look() {
         KxPrefs p = KxPrefs.get();
-        float h = themeHue(p.theme, p.hue);
+        if (p != lookPrefs || p.theme != lookTheme || p.base != lookBase || p.hue != lookHue || p.accentSat != lookSat || p.accentBright != lookBright) {
+            lookPrefs = p;
+            lookTheme = p.theme;
+            lookBase = p.base;
+            lookHue = p.hue;
+            lookSat = p.accentSat;
+            lookBright = p.accentBright;
+            look = lookOf(p.theme, p.base, p.hue, p.accentSat, p.accentBright);
+        }
+        return look;
+    }
+
+    /** The look a saved theme name stands for; Custom takes the base id, hue, saturation and brightness given. */
+    public static Look lookOf(String theme, String base, int hue, int sat, int bright) {
+        int i = themeIndex(theme);
+        if (i >= 0 && !KxPrefs.CUSTOM.equals(theme)) return PRESETS[i].look();
+        return new Look(Math.max(0, baseIndex(base)), Math.floorMod(hue, 360), Math.clamp(sat, 0, 100), Math.clamp(bright, 50, 180));
+    }
+
+    /** The accent hue rotation in degrees for this frame (the look's accent, or the RGB wave). */
+    public static float hue() {
+        float h = look().hue();
         if (KxTheme.rainbow()) h = (float) ((now() / 1e9 % (9.0 / KxTheme.rainbowSpeed())) / (9.0 / KxTheme.rainbowSpeed()) * 360.0);
         return Math.round(h / 3f) * 3f;      // 120 steps per lap so cached shapes are reused
     }
 
-    public static boolean mono() { return KxPrefs.get().theme.equals(KxPrefs.MONO); }
+    /** The accent is Silver (greyscale), e.g. Monochrome. */
+    public static boolean mono() { return look().sat() == 0; }
 
-    /** The Black theme: dark fills go to near-black, bright accent colours (and white glass) stay as they are. */
-    public static boolean black() { return themeBlack(KxPrefs.get().theme); }
+    /** Dark non-glass surfaces (Nightfall, OLED Black, Slate, Warm ...): fills go dark, accents keep their colour. */
+    public static boolean black() { return dark(look().kind()); }
+
+    /** The base drawn this frame: the RGB wave turns Nightfall's navy into black glass (as before). */
+    private static int kindNow(Look l) {
+        int k = l.kind();
+        return k == NIGHT && KxTheme.rainbow() ? OLED : k;
+    }
 
     /**
      * Black theme colour step: the darker a colour is (strongest channel below ~0xA8), the more it is pulled to a
      * near-black with only a hint of its own hue; accents (strongest channel 0xB4 and up) and whites are untouched.
      */
-    public static int blacken(int argb) {
+    public static int blacken(int argb) { return blacken(argb, look().kind() == NIGHT); }
+
+    private static int blacken(int argb, boolean navy) {
         int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
         int mx = Math.max(r, Math.max(g, b));
         if (mx >= 0xB4) return argb;
@@ -551,57 +668,172 @@ public final class Kx {
         float y = .2126f * r + .7152f * g + .0722f * b;
         float k = .42f;                                                     // keep 42% of the brightness
         float nr = (y + (r - y) * .30f) * k, ng = (y + (g - y) * .30f) * k, nb = (y + (b - y) * .30f) * k + 2;
-        if (KxPrefs.NIGHTFALL.equals(KxPrefs.get().theme)) { ng += 2; nb += 10; }   // navy instead of neutral black
+        if (navy) { ng += 2; nb += 10; }                                    // Nightfall: navy instead of neutral black
         int or = Math.clamp(Math.round(r + (nr - r) * t), 0, 255);
         int og = Math.clamp(Math.round(g + (ng - g) * t), 0, 255);
         int ob = Math.clamp(Math.round(b + (nb - b) * t), 0, 255);
         return argb & 0xFF000000 | or << 16 | og << 8 | ob;
     }
 
+    /** {@link #blacken} of {@code mapped}, deciding how dark it goes from the design colour {@code argb} it came from. */
+    private static int blackenAs(int argb, int mapped) {
+        int mx = Math.max(argb >> 16 & 255, Math.max(argb >> 8 & 255, argb & 255));
+        if (mx >= 0xB4) return mapped;
+        float t = mx <= 0x78 ? 1f : (0xB4 - mx) / (float) (0xB4 - 0x78);     // 1 = fully blackened
+        int r = mapped >> 16 & 255, g = mapped >> 8 & 255, b = mapped & 255;
+        float y = .2126f * r + .7152f * g + .0722f * b, k = .42f;
+        float nr = (y + (r - y) * .30f) * k, ng = (y + (g - y) * .30f) * k, nb = (y + (b - y) * .30f) * k + 2;
+        int or = Math.clamp(Math.round(r + (nr - r) * t), 0, 255);
+        int og = Math.clamp(Math.round(g + (ng - g) * t), 0, 255);
+        int ob = Math.clamp(Math.round(b + (nb - b) * t), 0, 255);
+        return mapped & 0xFF000000 | or << 16 | og << 8 | ob;
+    }
+
     /**
-     * Interface colour after the theme: hue-rotated for Custom / RGB wave (CSS hue-rotate), greyscale for Monochrome.
-     * Pictures of the game world (sky previews, skins, Color Grading preview, textures) never go through here.
+     * Interface colour after the theme (base + accent, or the RGB wave). Pictures of the game world (sky previews,
+     * skins, Color Grading preview, textures) never go through here.
      */
     public static int col(int argb) {
-        if (mono()) {
-            int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        Look l = look();
+        return colour(argb, l, hue(), kindNow(l));
+    }
+
+    /** {@link #col} for any look (Theme page previews of looks that are not active). Never the RGB wave. */
+    public static int colFor(Look l, int argb) {
+        return colour(argb, l, Math.round(l.hue() / 3f) * 3f, l.kind());
+    }
+
+    private static int colour(int argb, Look l, float h, int kind) {
+        if (warningRed(argb)) return argb;                  // red always means "careful": a theme never turns it blue or purple
+        return switch (kind) {
+            case GLASS -> accentMap(argb, h, l.sat(), l.bright());
+            // a Silver accent greys the design's violets below the "accent" line: judge them by their own colour
+            case OLED -> l.sat() == 0 ? blackenAs(argb, accentMap(argb, h, 0, 100)) : blacken(accentMap(argb, h, l.sat(), l.bright()), false);
+            case NIGHT -> nightfall(argb, false, l, h);
+            default -> tinted(argb, l, h);
+        };
+        // no fade here: cached pictures must not change with the fade (applied as a draw tint instead)
+    }
+
+    /** A clear red (hue within about 10 degrees of pure red): Reset / Delete buttons, errors, "Not connected". */
+    private static boolean warningRed(int argb) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255, mn = Math.min(g, b);
+        return r > g && r > b && Math.abs(g - b) * 6 <= r - mn && (r - mn) * 10 >= r * 3;
+    }
+
+    /**
+     * Only the accent part of the theme (hue rotation, saturation, brightness) for this frame: for violets that a
+     * dark base keeps as they are (Nightfall's switches and sliders) and must still follow the accent.
+     */
+    public static int accentOnly(int argb) {
+        Look l = look();
+        return accentMap(argb, hue(), l.sat(), l.bright());
+    }
+
+    /** The accent transform: hue-rotate by {@code h} (CSS hue-rotate), then saturation and brightness in percent. */
+    public static int accentMap(int argb, float h, int sat, int bright) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        if (sat <= 0) {                                                      // Silver: plain greyscale (Monochrome)
             int y = (int) Math.round(.2126 * r + .7152 * g + .0722 * b);
             return argb & 0xFF000000 | y << 16 | y << 8 | y;
         }
-        float h = hue();
         if (h != 0) {
-            if (h != lastHue) { hueMatrix = hueRotate(h); lastHue = h; }
-            float[] m = hueMatrix;
-            int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+            float[] m = hueMatrix(h);
             int nr = Math.clamp(Math.round(m[0] * r + m[1] * g + m[2] * b), 0, 255);
             int ng = Math.clamp(Math.round(m[3] * r + m[4] * g + m[5] * b), 0, 255);
             int nb = Math.clamp(Math.round(m[6] * r + m[7] * g + m[8] * b), 0, 255);
-            argb = argb & 0xFF000000 | nr << 16 | ng << 8 | nb;
+            r = nr; g = ng; b = nb;
         }
-        if (night()) return nightfall(argb, false);
-        if (black()) argb = blacken(argb);
-        return argb;      // no fade here: cached pictures must not change with the fade (applied as a draw tint instead)
+        if (sat < 100) {
+            double y = .2126 * r + .7152 * g + .0722 * b, s = sat / 100.0;
+            r = Math.clamp(Math.round(y + (r - y) * s), 0, 255);
+            g = Math.clamp(Math.round(y + (g - y) * s), 0, 255);
+            b = Math.clamp(Math.round(y + (b - y) * s), 0, 255);
+        }
+        if (bright != 100) {
+            int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+            if (mx > 0) {
+                // only coloured parts change brightness: whites and greys (text, glass) stay as they are
+                double f = 1 + (bright / 100.0 - 1) * (mx - mn) / mx;
+                r = Math.clamp(Math.round(r * f), 0, 255);
+                g = Math.clamp(Math.round(g * f), 0, 255);
+                b = Math.clamp(Math.round(b * f), 0, 255);
+            }
+        }
+        return argb & 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    /** Hue-rotate matrix for a multiple of 3 degrees (cached; any other angle is rounded to one). */
+    private static float[] hueMatrix(float deg) {
+        int i = Math.floorMod(Math.round(deg / 3f), 120);
+        float[] m = HUE_MATS[i];
+        if (m == null) HUE_MATS[i] = m = hueRotate(i * 3);
+        return m;
+    }
+
+    /**
+     * Graphite and the tinted bases: dark colours become the base's tone (keeping the design's brightness), pale
+     * low-saturation text takes a faint hint of the tone, everything bright and coloured is the accent.
+     */
+    private static int tinted(int argb, Look l, float h) {
+        int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        double y = .2126 * r + .7152 * g + .0722 * b;
+        float t = mx <= 0x78 ? 1f : mx >= 0xB4 ? 0f : (0xB4 - mx) / (float) (0xB4 - 0x78);    // 1 = all surface
+        boolean grey = l.kind() == GREY;
+        int tone = BASE_TONE[l.base()];
+        if (t == 0f) {
+            if ((mx - mn) / (float) mx < .25f && y >= .55 * 255) return argb & 0xFF000000 | toneText(y, tone, grey);
+            return accentMap(argb, h, l.sat(), l.bright());
+        }
+        int s = toneSurface(y * BASE_KEEP[l.base()], tone, grey);
+        if (t >= 1f) return argb & 0xFF000000 | s;
+        int a = accentMap(argb, h, l.sat(), l.bright());
+        int or = Math.round((a >> 16 & 255) + ((s >> 16 & 255) - (a >> 16 & 255)) * t);
+        int og = Math.round((a >> 8 & 255) + ((s >> 8 & 255) - (a >> 8 & 255)) * t);
+        int ob = Math.round((a & 255) + ((s & 255) - (a & 255)) * t);
+        return argb & 0xFF000000 | or << 16 | og << 8 | ob;
+    }
+
+    /** A surface of brightness {@code lum} (0..255) in the base's tone (RGB). */
+    private static int toneSurface(double lum, int tone, boolean grey) {
+        if (grey) { int v = (int) Math.clamp(Math.round(lum), 0, 255); return v << 16 | v << 8 | v; }
+        int tr = tone >> 16 & 255, tg = tone >> 8 & 255, tb = tone & 255;
+        double lt = .2126 * tr + .7152 * tg + .0722 * tb, f = lum / lt;
+        return (int) Math.clamp(Math.round(tr * f), 0, 255) << 16 | (int) Math.clamp(Math.round(tg * f), 0, 255) << 8
+                | (int) Math.clamp(Math.round(tb * f), 0, 255);
+    }
+
+    /** Pale text of brightness {@code lum} with a faint hint of the base's tone (RGB). */
+    private static int toneText(double lum, int tone, boolean grey) {
+        if (grey) { int v = (int) Math.clamp(Math.round(lum), 0, 255); return v << 16 | v << 8 | v; }
+        int tr = tone >> 16 & 255, tg = tone >> 8 & 255, tb = tone & 255;
+        double lt = .2126 * tr + .7152 * tg + .0722 * tb;
+        double k = .14 * Math.clamp((255 - lum) / 48, 0, 1);              // pure white text stays white
+        return (int) Math.clamp(Math.round(lum * (1 + k * (tr / lt - 1))), 0, 255) << 16
+                | (int) Math.clamp(Math.round(lum * (1 + k * (tg / lt - 1))), 0, 255) << 8
+                | (int) Math.clamp(Math.round(lum * (1 + k * (tb / lt - 1))), 0, 255);
     }
 
     /** Nightfall is showing (the RGB wave takes over the colours, so not while it runs). */
     public static boolean night() {
-        return KxPrefs.NIGHTFALL.equals(KxPrefs.get().theme) && !KxTheme.rainbow();
+        return look().kind() == NIGHT && !KxTheme.rainbow();
     }
 
     /**
      * Nightfall (the website's colours): the base design's purples become navy and slate, so no screen keeps the purple
-     * look. Violet stays only on light accents (outlines, dots, bars); pale lavender text becomes blue-grey.
+     * look. The accent stays only on light accents (outlines, dots, bars); pale lavender text becomes blue-grey.
      * {@code inFill}: the colour is a stop of a purple fill, where the light stops have to turn slate as well.
      */
-    private static int nightfall(int argb, boolean inFill) {
-        if (!purple(argb)) return blacken(argb);
+    private static int nightfall(int argb, boolean inFill, Look l, float h) {
+        if (!purple(argb)) return blacken(argb, true);
         int r = argb >> 16 & 255, g = argb >> 8 & 255, b = argb & 255;
         int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
         float lum = (.2126f * r + .7152f * g + .0722f * b) / 255f;
         boolean violet = java.awt.Color.RGBtoHSB(r, g, b, null)[0] * 360f < 280f;
         if (violet && lum >= .58f) {
             if (inFill) return argb & 0xFF000000 | 0x434968;
-            if ((mx - mn) / (float) mx >= .25f) return argb;
+            if ((mx - mn) / (float) mx >= .25f) return accentMap(argb, h, l.sat(), l.bright());
             int y = Math.round(lum * 255);
             return argb & 0xFF000000 | Math.max(0, y - 6) << 16 | Math.max(0, y - 2) << 8 | Math.min(255, y + 12);
         }
@@ -629,7 +861,9 @@ public final class Kx {
                         && (.2126f * (c >> 16 & 255) + .7152f * (c >> 8 & 255) + .0722f * (c & 255)) / 255f < .58f) fill = true;
             }
         }
-        for (int i = 0; i < cs.length; i++) cs[i] = fill ? nightfall(colors[i], true) : col(colors[i]);
+        Look l = look();
+        float h = hue();
+        for (int i = 0; i < cs.length; i++) cs[i] = fill ? nightfall(colors[i], true, l, h) : col(colors[i]);
         return cs;
     }
 
@@ -641,12 +875,13 @@ public final class Kx {
     }
 
     /** A short key describing the current theme transform (cache keys of rasters with baked theme colours). */
-    public static String themeKey() { return mono() ? "m" : (night() ? "n" : black() ? "b" : "") + hue(); }
+    public static String themeKey() {
+        Look l = look();
+        return kindNow(l) + ":" + l.base() + ":" + l.sat() + ":" + l.bright() + ":" + hue();
+    }
 
     /** Raw colour (no theme), with only the global alpha applied: for pictures of the game. */
     public static int raw(int argb) { return a(argb); }
-
-    private static float[] identity() { return new float[] {1, 0, 0, 0, 1, 0, 0, 0, 1}; }
 
     /** A colour hue-rotated by {@code deg} (for swatches that show a theme other than the current one). */
     public static int rotate(int argb, float deg) {
@@ -701,12 +936,14 @@ public final class Kx {
     /** "linear-gradient(145deg,#a78bfa,#7c3aed)": the selected sidebar entry. */
     public static Gradient navOn() { return grad(145, L2, ACC); }
 
-    /** A switch / checkbox that is on: Nightfall keeps these violet, like the new menu. */
-    public static Gradient switchOn() { return night() ? Gradient.of(180, 0xFFA78BFA, 0xFF8B5CF6) : on(); }
+    /** A switch / checkbox that is on: Nightfall keeps these in the (light) accent, like the new menu. */
+    public static Gradient switchOn() { return night() ? Gradient.of(180, accentOnly(0xFFA78BFA), accentOnly(0xFF8B5CF6)) : on(); }
 
     /** The sky-like backdrop of the title and joining screens; Nightfall is the website's near-black navy. */
     public static Gradient backdrop() {
         if (night()) return Gradient.stops(180, new int[] {0xFF07080E, 0xFF0C0E18, 0xFF171A2C}, new double[] {0, .55, 1});
+        if (kindNow(look()) == TINT)      // tinted bases: their own dark tone at the top, the accent glowing low down
+            return gradStops(180, new int[] {0xFF12072B, 0xFF1A0B3D, 0xFF3B0F8F, 0xFF7C3AED, 0xFFC4B5FD}, new double[] {0, .35, .62, .86, 1});
         return gradStops(180, new int[] {0xFF1A0B3D, 0xFF4C1D95, 0xFF7C3AED, 0xFFE879F9, 0xFFFBCFE8}, new double[] {0, .3, .55, .82, 1});
     }
 
@@ -728,6 +965,11 @@ public final class Kx {
     }
 
     public static void box(float x, float y, float w, float h, float r, Gradient fill, float border, int borderColor) {
+        if (flat() != null && KxPaint.softEdge(fill, px(border), col(borderColor))) {     // the new menu: a thin line, no inner glow
+            rectRaw(x, y, w, h, r, fill);
+            KxPaint.rrect(c, px(x), px(y), px(w), px(h), px(r), null, null, Math.max(1, px(1)), flat().line(), 0, 0);
+            return;
+        }
         KxPaint.rrect(c, px(x), px(y), px(w), px(h), px(r), fill, null, px(border), border > 0 ? col(borderColor) : 0, 0, 0);
     }
 
@@ -735,10 +977,42 @@ public final class Kx {
         KxPaint.rrect(c, px(x), px(y), px(w), px(h), px(r), null, null, px(border), col(color), 0, 0);
     }
 
-    /** "box-shadow: 0 dy blur color". */
+    /**
+     * "box-shadow: 0 dy blur color". A coloured glow (the violet around buttons, a selected row, a switch that is on) is
+     * drawn fainter and wider than asked, so it reads as soft light and not as a bright ring; dark shadows are drawn as asked.
+     */
     public static void shadow(float x, float y, float w, float h, float r, float dy, float blur, int color) {
+        if (glowing(color)) {
+            color = Math.round((color >>> 24) * GLOW_ALPHA) << 24 | color & 0xFFFFFF;
+            blur *= GLOW_SPREAD;
+        }
         KxPaint.shadow(c, px(x), px(y + dy), px(w), px(h), px(r), px(blur), col(color));
     }
+
+    /** How much of a coloured glow's strength is kept, and how much wider it is blurred (see {@link #shadow}). */
+    public static final float GLOW_ALPHA = .6f, GLOW_SPREAD = 1.35f;
+
+    /** True for a coloured glow, false for a dark shadow (black or the near-black violet 0x0A021E). */
+    public static boolean glowing(int argb) {
+        return Math.max(argb >> 16 & 255, Math.max(argb >> 8 & 255, argb & 255)) >= 0x60;
+    }
+
+    /**
+     * The new menu's card and main button colours (raw, already themed), set while it shows one of the classic pages, so
+     * the cards on Home, Theme, Profile... look like the cards on Modules. Null = the classic glass.
+     */
+    public record DeckLook(Gradient card, int line, int inset, Gradient button, int buttonLine, int buttonText) {}
+
+    private static DeckLook deckLook;
+    private static boolean hosted;
+
+    /** Called by the new menu around a classic page: {@code look} is null when the strong glass look is on. */
+    public static void host(boolean on, DeckLook look) {
+        hosted = on;
+        deckLook = on ? look : null;
+    }
+
+    private static DeckLook flat() { return KxPrefs.get().highContrast ? null : deckLook; }
 
     /** The .glass class: frosted gradient, hairline border, inset highlights and a soft deep shadow. */
     public static void glass(float x, float y, float w, float h, float r) {
@@ -750,6 +1024,13 @@ public final class Kx {
         KxPrefs p = KxPrefs.get();
         if (KxTheme.bubbly()) r = Math.min(Math.min(w, h) / 2, r * 1.35f);        // Bubbly: rounder, softer panels
         shadow(x, y, w, h, r, 18, 40, 0x730A021E);
+        DeckLook flat = flat();
+        if (flat != null) {
+            rectRaw(x, y, w, h, r, background != null ? background : flat.card());
+            // the line is its own shape: on a filled box a light border is drawn as a wide soft glow (KxPaint.softEdge)
+            KxPaint.rrect(c, px(x), px(y), px(w), px(h), px(r), null, null, Math.max(1, px(1)), flat.line(), 0, 0);
+            return;
+        }
         Gradient fill;
         if (p.highContrast) fill = grad(160, 0xF51A0B3D, 0xFA0C0420);
         else if (background != null) fill = background;
@@ -767,10 +1048,17 @@ public final class Kx {
         return Gradient.stops(g.angle(), cs, g.stops());
     }
 
-    /** The .gloss highlight: the top 48% of a rounded box fades from white .22 to clear. */
+    /**
+     * The .gloss highlight: the top of a rounded box fades from white .22 to clear. On a pill that is the top 48%; on a
+     * big card the same 48% became a wide grey band over the whole upper half (the title cards looked lit from above by
+     * a grey lamp), so the highlight reaches at most ~40 design px down and gets fainter as the box gets taller.
+     */
     public static void gloss(float x, float y, float w, float h, float r) {
+        if (h > 64 && flat() != null) return;                // the new menu's cards have no shine, only its buttons
+        float reach = Math.min(.48f, 40f / Math.max(1f, h));
+        int a = h <= 64 ? 0x38 : Math.round(0x38 * Math.max(.45f, 64f / h));
         KxPaint.rrect(c, px(x), px(y), px(w), px(h), px(r),
-                gradStops(180, new int[] {0x38FFFFFF, 0x00FFFFFF, 0x00FFFFFF}, new double[] {0, .48, 1}), null, 0, 0, 0, 0);
+                gradStops(180, new int[] {a << 24 | 0xFFFFFF, 0x00FFFFFF, 0x00FFFFFF}, new double[] {0, reach, 1}), null, 0, 0, 0, 0);
     }
 
     /** A soft blurred blob (the design's background circles with filter: blur()). */
@@ -867,10 +1155,25 @@ public final class Kx {
     public static void text(String s, float x, float y, float size, int weight, int color, Font font) {
         if (s == null || s.isEmpty()) return;
         long perf0 = System.nanoTime();
-        try { textBody(s, x, y, size, weight, color, font); } finally { Perf.text += System.nanoTime() - perf0; }
+        try { textBody(s, x, y, size, weight, color, font, false); } finally { Perf.text += System.nanoTime() - perf0; }
     }
 
-    private static void textBody(String s, float x, float y, float size, int weight, int color, Font font) {
+    /**
+     * Text whose line box [y, y + size] is placed exactly like CSS, at every window size and GUI scale (see
+     * {@link #baselineFix}). For text centred in a small box (chips, pill buttons) where a few pixels show.
+     */
+    public static void textBox(String s, float x, float y, float size, int weight, int color) {
+        if (s == null || s.isEmpty()) return;
+        long perf0 = System.nanoTime();
+        try { textBody(s, x, y, size, weight, color, Font.BODY, true); } finally { Perf.text += System.nanoTime() - perf0; }
+    }
+
+    /** {@link #textBox} centred on {@code cx}. */
+    public static void textBoxC(String s, float cx, float y, float size, int weight, int color) {
+        textBox(s, cx - textW(s, size, weight) / 2, y, size, weight, color);
+    }
+
+    private static void textBody(String s, float x, float y, float size, int weight, int color, Font font, boolean css) {
         var tr = MinecraftClient.getInstance().textRenderer;
         Text t = styled(s, size, weight, font);
         var m = c.getMatrices();
@@ -881,10 +1184,38 @@ public final class Kx {
         float k = shrink(s, size, weight, font);
         // a shrunk cut is also centred in the line box the layout expects
         float cellGui = KrovexFontRegistry.cutPx(font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily(), weight >= 700, size * u / fs(), s);
-        m.translate(px(x), px(y) + px(size) * TEXT_NUDGE + (k < 1 ? cellGui * fs() * (1 - k) * .15f : 0));
+        float shrunk = k < 1 ? cellGui * fs() * (1 - k) * .15f : 0;
+        float fix = css || hosted ? baselineFix(s, size, cellGui, k, shrunk) : 0;
+        // pages inside the new menu: a line that would sit lower than its box (small windows) is lifted back into it
+        m.translate(px(x), px(y) + px(size) * TEXT_NUDGE + shrunk + (css ? fix : Math.min(0, fix)));
+        wholePixel(m, k);
         m.scale(fs() * k, fs() * k);
         c.drawText(tr, t, 0, 0, a(col(color)), false);
         m.popMatrix();
+    }
+
+    /** A line that sits on half a pixel loses the top row of its letters (nearest sampling): whole screen pixels when nothing is scaled. */
+    private static void wholePixel(org.joml.Matrix3x2f m, float k) {
+        if (k == 1 && Math.abs(m.m11 * guiScale - 1) < .001f) m.m21 = Math.round(m.m21 * guiScale) / guiScale;
+    }
+
+    /** Where a bundled TTF cut puts its baseline in the CSS model: the caps centred in the line box (cap height ~.74 em). */
+    private static final float CSS_BASELINE = .87f;
+
+    /**
+     * Screen px that move a line of bundled-font text so its baseline sits where CSS would put it in the line box
+     * [y, y + size]. Minecraft draws every TTF cut with its baseline a FIXED 8 GUI px below the text origin (ascent 7 +
+     * the fonts' 1 px shift), whatever the cut's size, so small cuts sit low in their boxes and big cuts high, and the
+     * error changes with the window size and GUI scale: chip and button labels sat 2-4 px low at 1080p, lower still in
+     * small windows, and high at 1440p. Plain {@link #text} keeps the old placement (screens were laid out against it);
+     * {@link #textBox}, chips, pills and the HUD use this. Minecraft's own pixel font is left alone.
+     */
+    private static float baselineFix(String s, float size, float cellGui, float k, float shrunk) {
+        if (KrovexFontRegistry.isVanilla() || !KrovexFontRegistry.coverable(s)) return 0;
+        float em = cellGui * fs() * k;                                    // the drawn em, screen px
+        float now = shrunk + 8 * fs() * k;                                // where the baseline is now
+        float css = px(size) / 2 + (CSS_BASELINE - .5f) * em;             // where CSS puts it
+        return css - now;
     }
 
     /** Vertical correction (in em) between CSS text top and Minecraft's glyph cell top. */
@@ -892,13 +1223,21 @@ public final class Kx {
 
     public static void text(String s, float x, float y, float size, int weight, int color) { text(s, x, y, size, weight, color, Font.BODY); }
 
-    public static void textRaw(String s, float x, float y, float size, int weight, int color) {
+    public static void textRaw(String s, float x, float y, float size, int weight, int color) { textRaw(s, x, y, size, weight, color, false); }
+
+    /**
+     * Text with a raw (un-themed) colour. {@code css}: the line box [y, y + size] is placed exactly like CSS (baseline
+     * corrected both ways, see {@link #baselineFix}); the HUD uses this so its text is centred at every GUI scale.
+     */
+    public static void textRaw(String s, float x, float y, float size, int weight, int color, boolean css) {
         var tr = MinecraftClient.getInstance().textRenderer;
         Text t = styled(s, size, weight, Font.BODY);
         var m = c.getMatrices();
         m.pushMatrix();
         float k = shrink(s, size, weight, Font.BODY);
-        m.translate(px(x), px(y));
+        float cellGui = KrovexFontRegistry.cutPx(KrovexFontRegistry.activeFamily(), weight >= 700, size * u / fs(), s);
+        m.translate(px(x), px(y) + (css ? baselineFix(s, size, cellGui, k, 0) : 0));
+        wholePixel(m, k);
         m.scale(fs() * k, fs() * k);
         c.drawText(tr, t, 0, 0, raw(color), false);
         m.popMatrix();
@@ -979,6 +1318,13 @@ public final class Kx {
 
     public enum Pill { GLASS, PRIMARY, WHITE, DARK, GHOST, SOFT }
 
+    /** The label of a {@link Pill#WHITE} button whose text the caller draws itself. */
+    public static void whiteLabel(String label, float cx, float y, float size) {
+        DeckLook flat = flat();
+        if (flat == null) textBoxC(label, cx, y, size, 800, INK);
+        else textRaw(label, cx - textW(label, size, 700) / 2, y, size, 700, flat.buttonText(), true);
+    }
+
     /** A pill button (.pill: 44 high, radius 22, 14px bold). Returns true when clicked. */
     public static boolean pill(String id, String label, float x, float y, float w, float h, Pill style) {
         return pill(id, label, x, y, w, h, style, h / 2, true);
@@ -992,14 +1338,22 @@ public final class Kx {
         if (down) { m.pushMatrix(); m.translate(px(x + w / 2), px(y + h / 2)); m.scale(.97f, .97f); m.translate(-px(x + w / 2), -px(y + h / 2)); }
         if (!enabled) pushAlpha(.4f);
         int textColor = 0xFFFFFFFF;
-        int weight = 700;
+        int weight = 700, mainText = 0;
         switch (style) {
             case GLASS -> glass(x, y, w, h, radius);
             case PRIMARY -> {
                 if (night()) { rectRaw(x, y, w, h, radius, Gradient.of(180, 0xFFF4F6FB, 0xFFD8DDEC)); textColor = 0xFF0B0C15; }
                 else { box(x, y, w, h, radius, on(), 0, 0); gloss(x, y, w, h, radius); }
             }
-            case WHITE -> { rect(x, y, w, h, radius, 0xFFFFFFFF); textColor = INK; weight = 800; }
+            case WHITE -> {
+                DeckLook flat = flat();
+                if (flat == null) { rect(x, y, w, h, radius, 0xFFFFFFFF); textColor = INK; weight = 800; }
+                else {
+                    rectRaw(x, y, w, h, radius, flat.button());
+                    KxPaint.rrect(c, px(x), px(y), px(w), px(h), px(radius), null, null, Math.max(1, px(1)), flat.buttonLine(), 0, 0);
+                    mainText = flat.buttonText();
+                }
+            }
             case DARK -> { rect(x, y, w, h, radius, DEEP); gloss(x, y, w, h, radius); }
             case GHOST -> box(x, y, w, h, radius, solid(0x24FFFFFF), 1, 0x80FFFFFF);
             case SOFT -> rect(x, y, w, h, radius, 0x1AFFFFFF);
@@ -1007,8 +1361,9 @@ public final class Kx {
         if (hv > 0) rect(x, y, w, h, radius, (Math.round(hv * 0x2E) << 24) | 0xFFFFFF);    // brightness(1.2) on hover
         float ts = sz(14);
         // the dark ink on Nightfall's light button must not be themed again
-        if (textColor == 0xFF0B0C15) textRaw(label, x + w / 2 - textW(label, ts, weight) / 2, y + (h - ts) / 2, ts, weight, textColor);
-        else textC(label, x + w / 2, y + (h - ts) / 2, ts, weight, textColor, Font.BODY);
+        if (mainText != 0) textRaw(label, x + w / 2 - textW(label, ts, weight) / 2, y + (h - ts) / 2, ts, weight, mainText, true);
+        else if (textColor == 0xFF0B0C15) textRaw(label, x + w / 2 - textW(label, ts, weight) / 2, y + (h - ts) / 2, ts, weight, textColor, true);
+        else textBoxC(label, x + w / 2, y + (h - ts) / 2, ts, weight, textColor);
         if (!enabled) popAlpha();
         if (down) m.popMatrix();
         boolean hit = enabled && clicked(id, x, y, w, h);
@@ -1034,7 +1389,7 @@ public final class Kx {
         float k = approach(id + "#k", on ? 1 : 0, .18f);
         float tx = x, ty = y + 7;
         boolean night = night();
-        if (on && night) KxPaint.shadow(c, px(tx), px(ty), px(56), px(30), px(15), px(14), 0x598B5CF6);
+        if (on && night) KxPaint.shadow(c, px(tx), px(ty), px(56), px(30), px(15), px(14), accentOnly(0x598B5CF6));
         else if (on) shadow(tx, ty, 56, 30, 15, 0, 14, 0xF2C4B5FD);
         Gradient fill = on ? switchOn() : solid(night ? 0xFF272B3D : OFF_TRACK);
         KxPaint.rrect(c, px(tx), px(ty), px(56), px(30), px(15), fill, null, px(1), col(0x59FFFFFF), col(0x66FFFFFF), 0);
@@ -1055,7 +1410,7 @@ public final class Kx {
         float s = sz(size);
         float w = textW(text, s, 700) + 18, h = s + 8 + 2;
         box(x, y, w, h, 8, solid(bg), 1, 0x33FFFFFF);
-        text(text, x + 9, y + 5, s, 700, 0xFFFFFFFF);
+        textBox(text, x + 9, y + 5, s, 700, 0xFFFFFFFF);
         return w;
     }
 
@@ -1141,7 +1496,7 @@ public final class Kx {
         rect(x + 2, cy - 3, w - 4, 6, 3, 0x40FFFFFF);
         float fillW = 8 + (w - 16) * t;
         if (fillW > 2) {
-            if (night()) rectRaw(x + 2, cy - 3, fillW, 6, 3, 0xFFA78BFA);
+            if (night()) rectRaw(x + 2, cy - 3, fillW, 6, 3, accentOnly(0xFFA78BFA));
             else rect(x + 2, cy - 3, fillW, 6, 3, L1);
         }
         float tx = x + 8 + (w - 16) * t - 8;
@@ -1161,7 +1516,8 @@ public final class Kx {
      * Backspace/Delete, arrows, Home/End, Ctrl+A/C/V/X; Enter or Escape unfocus. Returns the edited value.
      */
     public static String field(String id, String value, String placeholder, float x, float y, float w, float h, float radius, Gradient bg, int maxLen) {
-        boolean focused = id.equals(focus);
+        boolean focused = id.equals(focus), hide = masked;
+        masked = false;
         if (clicked(id, x, y, w, h)) { focus = id; focused = true; }
         if (pressPending && focused && !inside(x, y, w, h, pressX, pressY)) { focus = null; focused = false; }
         if (bg == null) glass(x, y, w, h, radius); else box(x, y, w, h, radius, bg, 1, 0x33FFFFFF);
@@ -1171,14 +1527,18 @@ public final class Kx {
         caret[0] = Math.min(caret[0], value.length());
         caret[1] = Math.min(caret[1], value.length());
         if (focused) {
+            masked = hide;                                       // a hidden field never copies or cuts its text
             value = edit(id, value, caret, maxLen);
+            masked = false;
             focused = id.equals(focus);
         }
+        String real = value;
+        if (hide) value = "\u2022".repeat(value.length());       // dots in place of the letters, same caret positions
         float ts = sz(14), pad = Math.min(18, radius);
         clip(x + pad - 2, y, w - 2 * pad + 4, h);
         float tw = textW(value.substring(0, Math.min(caret[0], value.length())), ts, 500);
         float scroll = Math.max(0, tw - (w - 2 * pad - 4));
-        if (value.isEmpty() && !placeholder.isEmpty()) text(placeholder, x + pad, y + (h - ts) / 2, ts, 500, 0xA6FFFFFF);
+        if (value.isEmpty() && !placeholder.isEmpty()) textBox(placeholder, x + pad, y + (h - ts) / 2, ts, 500, 0xA6FFFFFF);
         else {
             if (focused && caret[0] != caret[1]) {
                 int a = Math.min(caret[0], caret[1]), b = Math.max(caret[0], caret[1]);
@@ -1186,11 +1546,19 @@ public final class Kx {
                 float ex = x + pad - scroll + textW(value.substring(0, b), ts, 500);
                 rect(sx, y + (h - ts) / 2 - 2, ex - sx, ts + 4, 2, 0x807C3AED);
             }
-            text(value, x + pad - scroll, y + (h - ts) / 2, ts, 500, 0xFFFFFFFF);
+            textBox(value, x + pad - scroll, y + (h - ts) / 2, ts, 500, 0xFFFFFFFF);   // same baseline as the caret at every GUI scale
         }
         if (focused && (reduced() || (now() / 500_000_000L) % 2 == 0)) rect(x + pad - scroll + tw, y + (h - ts) / 2 - 1, 1.5f, ts + 3, 0, 0xFFFFFFFF);
         unclip();
-        return value;
+        return real;
+    }
+
+    private static boolean masked;
+
+    /** {@link #field} that shows dots instead of the text (passwords) and never copies or cuts it. */
+    public static String secret(String id, String value, String placeholder, float x, float y, float w, float h, float radius, Gradient bg, int maxLen) {
+        masked = true;
+        return field(id, value, placeholder, x, y, w, h, radius, bg, maxLen);
     }
 
     private static String edit(String id, String v, int[] caret, int maxLen) {
@@ -1215,8 +1583,8 @@ public final class Kx {
                 case 269 -> { caret[0] = v.length(); if (!shift) caret[1] = caret[0]; }
                 case 257, 335, 256 -> { focus = null; }
                 case 65 -> { if (ctrl) { caret[1] = 0; caret[0] = v.length(); } }
-                case 67 -> { if (ctrl && a != b) mc.keyboard.setClipboard(v.substring(a, b)); }
-                case 88 -> { if (ctrl && a != b) { mc.keyboard.setClipboard(v.substring(a, b)); v = v.substring(0, a) + v.substring(b); caret[0] = caret[1] = a; } }
+                case 67 -> { if (ctrl && a != b && !masked) mc.keyboard.setClipboard(v.substring(a, b)); }
+                case 88 -> { if (ctrl && a != b && !masked) { mc.keyboard.setClipboard(v.substring(a, b)); v = v.substring(0, a) + v.substring(b); caret[0] = caret[1] = a; } }
                 case 86 -> {
                     if (ctrl) {
                         String clip = mc.keyboard.getClipboard().replaceAll("[\\r\\n\\t]", "");
@@ -1251,8 +1619,8 @@ public final class Kx {
         for (String l : lines) tw = Math.max(tw, textW(l, size, 600));
         float w = tw + 24, h = lines.size() * size * 1.4f + 16;
         float x = tipX, y = tipBeside ? tipY - h / 2 : tipY - h - 8;
-        x = Math.clamp(x, 4, W - w - 4);
-        y = Math.clamp(y, 4, H - h - 4);
+        x = Math.clamp(x, 4, Math.max(4, W - w - 4));       // a window smaller than the tooltip must not throw
+        y = Math.clamp(y, 4, Math.max(4, H - h - 4));
         shadow(x, y, w, h, 12, 10, 24, 0x990A021E);
         box(x, y, w, h, 12, solid(DEEP), 1, 0x59FFFFFF);
         for (int i = 0; i < lines.size(); i++) text(lines.get(i), x + 12, y + 8 + i * size * 1.4f, size, 600, 0xFFFFFFFF);
@@ -1279,7 +1647,7 @@ public final class Kx {
         m.scale(s, s);
         m.translate(-px(W / 2), -px(y + h / 2));
         glass(x, y, w, h, 18, grad(160, 0xF7401E8C, 0xFA1A0B3D));
-        textC(toastText, W / 2, y + (h - ts) / 2, ts, 700, 0xFFFFFFFF, Font.BODY);
+        textBoxC(toastText, W / 2, y + (h - ts) / 2, ts, 700, 0xFFFFFFFF);
         m.popMatrix();
         popAlpha();
     }
@@ -1313,7 +1681,7 @@ public final class Kx {
         boolean over = hover(id, x, y, w, 44);
         rect(x, y, w, 44, 22, 0xFFFFFFFF);
         if (fade(id + "#h", over, .15f) > 0) rect(x, y, w, 44, 22, 0x1A991B1B);
-        textC(label, x + w / 2, y + (44 - sz(14)) / 2, sz(14), 800, 0xFF991B1B, Font.BODY);
+        textBoxC(label, x + w / 2, y + (44 - sz(14)) / 2, sz(14), 800, 0xFF991B1B);   // same height as the Cancel pill beside it
         boolean hit = clicked(id, x, y, w, 44);
         if (hit) blip();
         return hit;

@@ -35,10 +35,88 @@ public final class DownloadManager {
         synchronized (CACHE_LOCKS[Math.floorMod(key.hashCode(), CACHE_LOCKS.length)]) {
             if (Files.isRegularFile(key) && Files.size(key) > 0) {
                 if (sha1 == null) return;
-                if (signature(key, sha1).equals(VERIFIED.get(key))) return;
+                Verified now = signature(key, sha1);
+                if (now.equals(VERIFIED.get(key))) return;
+                if (Ledger.matches(key, now)) { VERIFIED.put(key, now); return; }
             }
             download(url, key, sha1, null);
-            if (sha1 != null) VERIFIED.put(key, signature(key, sha1));
+            if (sha1 != null) {
+                Verified now = signature(key, sha1);
+                VERIFIED.put(key, now);
+                Ledger.remember(key, now);
+            }
+        }
+    }
+
+    /**
+     * Files already checked against their SHA-1 in an earlier launcher run, kept as size + last-modified time in
+     * {@code <krovex home>/cache/verified-files.txt}. Before, the first Play of every launcher run read and hashed the
+     * whole game again (client jar, ~100 libraries and ~4,000 asset files, about half a gigabyte) just to find that
+     * nothing had changed. A file whose size or time differs from what was checked is hashed again as before, and a
+     * missing or broken ledger only means everything is checked once more.
+     */
+    private static final class Ledger {
+        private static final java.util.concurrent.ConcurrentMap<String, String> ENTRIES = new java.util.concurrent.ConcurrentHashMap<>();
+        private static Path file;
+        private static java.io.BufferedWriter out;
+        private static int pending;
+        private static boolean loaded;
+
+        private static String line(Verified v) { return v.hash().toLowerCase(java.util.Locale.ROOT) + '\t' + v.size() + '\t' + v.modified().toMillis(); }
+
+        static boolean matches(Path key, Verified now) {
+            load();
+            return line(now).equals(ENTRIES.get(key.toString()));
+        }
+
+        static synchronized void remember(Path key, Verified now) {
+            load();
+            String value = line(now);
+            if (value.equals(ENTRIES.put(key.toString(), value)) || file == null) return;
+            try {
+                if (out == null) {
+                    Files.createDirectories(file.getParent());
+                    out = Files.newBufferedWriter(file, java.nio.charset.StandardCharsets.UTF_8,
+                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                }
+                out.write(value + '\t' + key + System.lineSeparator());
+                if (++pending >= 256) { out.flush(); pending = 0; }
+            } catch (IOException ignored) {
+                file = null;                                 // read-only home: keep working without the ledger
+            }
+        }
+
+        private static synchronized void load() {
+            if (loaded) return;
+            loaded = true;
+            try {
+                String override = System.getenv("KROVEX_HOME");
+                Path home = override != null && !override.isBlank() ? Path.of(override) : Path.of(System.getProperty("user.home"), ".krovex");
+                file = home.resolve("cache").resolve("verified-files.txt");
+                int lines = 0;
+                if (Files.isRegularFile(file)) {
+                    for (String text : Files.readAllLines(file, java.nio.charset.StandardCharsets.UTF_8)) {
+                        String[] part = text.split("\t", 4);
+                        if (part.length != 4) continue;
+                        ENTRIES.put(part[3], part[0] + '\t' + part[1] + '\t' + part[2]);
+                        lines++;
+                    }
+                }
+                if (lines > ENTRIES.size() * 2 + 2000) {      // mostly superseded lines: write it out fresh
+                    StringBuilder all = new StringBuilder();
+                    ENTRIES.forEach((path, value) -> all.append(value).append('\t').append(path).append(System.lineSeparator()));
+                    Path temporary = Files.createTempFile(file.getParent(), "verified-", ".tmp");
+                    Files.writeString(temporary, all);
+                    Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException | RuntimeException ignored) {
+                ENTRIES.clear();
+            }
+            Runtime.getRuntime().addShutdownHook(new Thread(Ledger::flush, "krovex-verified-files"));
+        }
+
+        static synchronized void flush() {
+            try { if (out != null) { out.flush(); pending = 0; } } catch (IOException ignored) { }
         }
     }
 

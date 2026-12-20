@@ -36,11 +36,6 @@ abstract class KrovexWavyCapeMixin {
     @Inject(method = "method_4177", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private void krovexWavyCape(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state,
                                 float limbAngle, float limbDistance, CallbackInfo ci) {
-        // Krovex wings and hats ride on the cape renderer (same model and pose), drawn for every player first
-        try {
-            com.krovex.client.features.Outfits.render(matrices, queue, light, state, field_53206,
-                    method_64257(state.equippedChestStack, EquipmentModel.LayerType.WINGS));
-        } catch (RuntimeException ignored) { }
         if (state.invisible || !state.capeVisible || state.skinTextures == null || state.skinTextures.cape() == null) return;
         Identifier texture = state.skinTextures.cape().texturePath();
         if (!"krovex-client".equals(texture.getNamespace())) {

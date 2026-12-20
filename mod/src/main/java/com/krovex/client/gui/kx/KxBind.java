@@ -33,9 +33,7 @@ public final class KxBind {
         if (keyCode == 256) { set(b, InputUtil.UNKNOWN_KEY); Kx.toast(label + " key cleared"); return true; }
         InputUtil.Key key = InputUtil.Type.KEYSYM.createFromCode(keyCode);
         List<KeyBinding> others = KeybindConflicts.allUsing(key, b);
-        boolean ask = !others.isEmpty() && KrovexClientMod.moduleStateStore() != null
-                && KrovexClientMod.moduleStateStore().stateFor("keybind-conflicts").enabled();
-        if (ask) {
+        if (!others.isEmpty()) {          // always on: binding a taken key always asks first
             String names = String.join(", ", others.stream().map(KeybindConflicts::describe).toList());
             Kx.confirm("Are you sure you want to use " + key.getLocalizedText().getString() + "?",
                     label + " would share this key with " + names + ". Both would happen when you press it.",

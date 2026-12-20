@@ -40,7 +40,7 @@ public final class KrovexPackExporter {
     /** Words that mark a file as holding a sign-in, a credential or something financial: never exported. */
     private static final List<String> SENSITIVE_MARKERS = List.of(
             "token", "session", "credential", "secret", "password", "passwd", "auth", "account", "login", "cookie",
-            "apikey", "api_key", "payment", "spotify", ".key", ".pem", ".p12", ".jks", "ias.json", "lyrics-cache", "cover.png");
+            "apikey", "api_key", "payment", "spotify", ".key", ".pem", ".p12", ".jks", "ias.json", "lyrics-cache", "proxies", "proxy", "slot-locks", "chat-words", "tier-cache", "palette-recent", ".broken", "cover.png");
 
     private final OptionsFileSplitter optionsFileSplitter = new OptionsFileSplitter();
 

@@ -52,7 +52,13 @@ public final class ShulkerPreview {
 
     /** The picture data for a stack, or null when it gets none (not a container, empty, module off). */
     public static Data dataFor(ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !active()) return null;
+        if (!active()) return null;
+        return picture(stack);
+    }
+
+    /** The picture for a container stack whether or not the module or Shift asks for it (the settings preview). */
+    public static Data picture(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return null;
         ContainerComponent contents = stack.get(DataComponentTypes.CONTAINER);
         if (!covers(contents)) return null;
         Block block = stack.getItem() instanceof BlockItem bi ? bi.getBlock() : null;
