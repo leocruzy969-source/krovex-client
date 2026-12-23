@@ -131,6 +131,11 @@ public final class InstancePage extends JPanel implements DeckPage {
     private static final Map<String, ActiveLaunch> ACTIVE_LAUNCHES = new HashMap<>();
     /** When each instance's current launch began: crash files newer than this belong to it. */
     private static final Map<String, Long> LAUNCH_STARTED = new HashMap<>();
+    /**
+     * Content changes waiting for the game to close (per instance): Minecraft keeps every mod file open while it runs,
+     * so Windows refuses to move, rename or recycle them until it closes. Each returns true when it worked.
+     */
+    private static final Map<String, List<java.util.function.BooleanSupplier>> AFTER_GAME = new HashMap<>();
     /** Disk use per instance (measured in the background, kept a minute so reopening the page is instant). */
     private static final Map<String, long[]> DISK = new java.util.concurrent.ConcurrentHashMap<>();
     private final javax.swing.Timer launchUiTimer = new javax.swing.Timer(400, event -> {
@@ -275,7 +280,13 @@ public final class InstancePage extends JPanel implements DeckPage {
 
     private JComponent header() {
         headerCard = new DeckCard(null);
-        tile = DeckTile.logo(60, 15).instanceColour(installation.logoId());
+        tile = DeckTile.logo(60, 15).instance(installation);
+        tile.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        tile.setToolTipText("Change this instance's icon");
+        tile.getAccessibleContext().setAccessibleName("Change instance icon");
+        tile.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { if (SwingUtilities.isLeftMouseButton(e)) showIconEditor(); }
+        });
         BackLink back = new BackLink("Instances", () -> backAction.run());
         nameText = new DeckText(installation.name(), Deck.sans(500, 21, -.025f), Color.WHITE);
         nameText.setToolTipText(installation.name());
@@ -284,7 +295,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         rebuildChips();
         stats = new Stats();
         settingsButton = new DeckButton("Settings", Deck.Look.NORMAL, this::showInstanceSettings).icon("gear").height(40);
-        settingsButton.setToolTipText("Rename this instance or pick its colour");
+        settingsButton.setToolTipText("Name, colour and memory of this instance");
         moreButton = DeckButton.iconButton("dots", "More: link modpack, export, delete", null);
         moreButton.height(40);
         moreButton.addActionListener(event -> showMoreMenu(moreButton));
@@ -494,7 +505,7 @@ public final class InstancePage extends JPanel implements DeckPage {
 
     /**
      * Opens one of the page's own tools, for the launcher shell (Explore tab, the Instances tab's card menu). Call it
-     * after the page is on screen. Actions: "explore" (Modrinth browser), "settings" (rename, colour),
+     * after the page is on screen. Actions: "explore" (Modrinth browser), "settings" (rename, colour, memory),
      * "export" (Export modpack), "delete" (asks first), "link" (Link a modpack file). Unknown names do nothing.
      * Keep this method when restyling the page: MainWindow and LauncherInstances call it.
      */
@@ -573,12 +584,20 @@ public final class InstancePage extends JPanel implements DeckPage {
         if (!playText.equals(playButton.getText())) { playButton.setText(playText); relayout = true; }
         playButton.setEnabled(launch == null);
         if (stopButton.isVisible() != (launch != null)) { stopButton.setVisible(launch != null); relayout = true; }
-        stopButton.setEnabled(launch != null && !launch.session().isStopping());
+        boolean force = launch != null && launch.session().canForceStop();
+        String stopText = force ? "Force stop" : "Stop";
+        if (!stopText.equals(stopButton.getText())) {
+            stopButton.setText(stopText);
+            stopButton.setToolTipText(force ? "End Minecraft now, without saving" : "Stop Minecraft");
+            relayout = true;
+        }
+        stopButton.setEnabled(force || launch != null && !launch.session().isStopping());
         if (relayout && headerCard != null) { headerCard.revalidate(); headerCard.repaint(); }
         if (launch == null) launchUiTimer.stop();
         if (launch != null) {
             showingLaunchStatus = true;
-            String message = launch.session().isStopping() ? "Stopping\u2026" : launch.status();
+            String message = force ? "Still closing. Frozen? Use Force stop"
+                    : launch.session().isStopping() ? "Stopping\u2026" : launch.status();
             if (!message.equals(statusLabel.getText())) statusLabel.setText(message);
         } else if (showingLaunchStatus) {
             showingLaunchStatus = false;
@@ -588,10 +607,20 @@ public final class InstancePage extends JPanel implements DeckPage {
 
     private void stopLaunch() {
         ActiveLaunch launch = ACTIVE_LAUNCHES.get(installation.id());
-        if (launch != null) {
-            launch.session().stop();
-            refreshLaunchButtons();
+        if (launch == null) return;
+        LaunchSession session = launch.session();
+        if (session.canForceStop()) {
+            popup("Force stop", "close", true, "Force stop Minecraft?",
+                    "It was asked to close but is still running. If it is still saving your world, wait: ending it in the middle of a save can damage the world. If it is frozen, this ends it right away, and anything since the last save is lost.",
+                    null, null, "Force stop", () -> {
+                        launchNote("Force stop pressed");
+                        session.forceStop();
+                        refreshLaunchButtons();
+                    });
+            return;
         }
+        session.stop();
+        refreshLaunchButtons();
     }
 
     private void handlePlay() {
@@ -618,9 +647,20 @@ public final class InstancePage extends JPanel implements DeckPage {
         refreshLaunchButtons();
         launchUiTimer.start();
         GameLauncher launcher = new GameLauncher(krovexHome);
-        new Thread(() -> launcher.launch(installation, account, session, event ->
-                SwingUtilities.invokeLater(() -> updateLaunch(session, event))),
-                "krovex-launch-" + installation.id()).start();
+        new Thread(() -> {
+            String raised = LoaderFix.raise(installation);
+            if (raised != null) SwingUtilities.invokeLater(() -> {
+                installationStore.save();
+                launchNote(raised);
+                onInstanceChanged.run();
+            });
+            String javaDropped = JavaFix.drop(installation, krovexHome);
+            if (javaDropped != null) SwingUtilities.invokeLater(() -> {
+                installationStore.save();
+                launchNote(javaDropped);
+            });
+            launcher.launch(installation, account, session, event -> SwingUtilities.invokeLater(() -> updateLaunch(session, event)));
+        }, "krovex-launch-" + installation.id()).start();
     }
 
     private void updateLaunch(LaunchSession session, GameLauncher.LaunchEvent event) {
@@ -650,6 +690,8 @@ public final class InstancePage extends JPanel implements DeckPage {
             }
             case GameLauncher.Stopped stopped -> {
                 ACTIVE_LAUNCHES.remove(id);
+                runAfterGame(id, 0);
+                Thread.ofVirtual().start(() -> com.krovex.launcher.launch.CrashLogCleaner.cleanAll(installation.gameDirectory()));
                 showingLaunchStatus = false;
                 statusLabel.setText(session.isStopping() ? "Session stopped."
                         : "Closed (exit code " + stopped.exitCode() + ").");
@@ -739,7 +781,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         menu.show(anchor, 0, anchor.getHeight() + 6);
     }
 
-    // ------------------------------------------------------------------ instance settings (rename, colour)
+    // ------------------------------------------------------------------ instance settings (rename, colour, memory)
 
     private void showInstanceSettings() {
         if (instanceSettings != null) return;
@@ -798,17 +840,41 @@ public final class InstancePage extends JPanel implements DeckPage {
         form.add(Box.createVerticalStrut(8));
         form.add(left(titleWithAccent("Instance settings", "make it yours.")));
         form.add(Box.createVerticalStrut(6));
-        form.add(left(new DeckText("Rename this instance or pick its colour.", Deck.sans(400, 13), Deck.muted())));
+        form.add(left(new DeckText("Rename this instance, pick its colour or change its memory.", Deck.sans(400, 13), Deck.muted())));
         form.add(Box.createVerticalStrut(20));
-        form.add(left(new DeckText("Instance name", Deck.sans(400, 12.5f), Deck.text2())));
-        form.add(Box.createVerticalStrut(8));
+        JPanel look = clear(new JPanel());                       // left: name and colour, right: memory
+        look.setLayout(new BoxLayout(look, BoxLayout.Y_AXIS));
+        look.add(left(new DeckText("Instance name", Deck.sans(400, 12.5f), Deck.text2())));
+        look.add(Box.createVerticalStrut(8));
         JPanel nameRow = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
         nameRow.add(name);
-        form.add(left(nameRow));
-        form.add(Box.createVerticalStrut(18));
-        form.add(left(new DeckText("Instance colour", Deck.sans(400, 12.5f), Deck.text2())));
-        form.add(Box.createVerticalStrut(6));
-        form.add(left(colors));
+        look.add(left(nameRow));
+        look.add(Box.createVerticalStrut(18));
+        look.add(left(new DeckText("Instance colour", Deck.sans(400, 12.5f), Deck.text2())));
+        look.add(Box.createVerticalStrut(6));
+        look.add(left(colors));
+        JPanel power = clear(new JPanel());
+        power.setLayout(new BoxLayout(power, BoxLayout.Y_AXIS));
+        power.add(left(new DeckText("Maximum memory (MB)", Deck.sans(400, 12.5f), Deck.text2())));
+        power.add(Box.createVerticalStrut(8));
+        int savedMemory = installation.memoryMaxMb();
+        int least = Math.min(1024, savedMemory), most = Math.max(memoryLimitMb(), savedMemory);
+        com.krovex.launcher.ui.deck.DeckStepper memory =
+                new com.krovex.launcher.ui.deck.DeckStepper(savedMemory, least, most, 512, "Maximum memory");
+        JPanel memoryRow = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
+        memoryRow.setBorder(BorderFactory.createEmptyBorder(0, -6, 0, 0));       // the stepper has a 6 px gap of its own
+        memoryRow.add(memory);
+        power.add(left(memoryRow));
+        power.add(Box.createVerticalStrut(8));
+        power.add(left(new DeckText("From " + least + " to " + most + " on this PC.", Deck.sans(400, 12.5f), Deck.muted())));
+        power.add(Box.createVerticalStrut(4));
+        power.add(left(new DeckText("Applies the next time this instance starts.", Deck.sans(400, 12.5f), Deck.muted())));
+        JPanel powerTop = clear(new JPanel(new BorderLayout()));
+        powerTop.add(power, BorderLayout.NORTH);
+        JPanel columns = clear(new JPanel(new BorderLayout(40, 0)));
+        columns.add(look, BorderLayout.WEST);
+        columns.add(powerTop, BorderLayout.CENTER);
+        form.add(left(columns));
         Runnable close = () -> {
             workspace.remove(instanceSettings);
             instanceSettings = null;
@@ -822,10 +888,12 @@ public final class InstancePage extends JPanel implements DeckPage {
             String updated = name.getText().strip();
             if (!updated.isEmpty()) installation.setName(updated);
             if (group.getSelection() != null) installation.setLogoId(group.getSelection().getActionCommand());
+            installation.setMemoryMaxMb(memory.value());
+            if (installation.memoryMinMb() > installation.memoryMaxMb()) installation.setMemoryMinMb(installation.memoryMaxMb());
             installationStore.save();
             nameText.setText(installation.name());
             nameText.setToolTipText(installation.name());
-            tile.instanceColour(installation.logoId());
+            tile.instance(installation);
             close.run();
             onInstanceChanged.run();
         }).icon("check").height(40).fontSize(13.5f));
@@ -838,6 +906,74 @@ public final class InstancePage extends JPanel implements DeckPage {
         name.requestFocusInWindow();
     }
 
+    /** The most memory worth giving one game: about 80 percent of this PC's memory, in steps of 512 MB. */
+    private static int memoryLimitMb() {
+        long total = 0;
+        try {
+            if (java.lang.management.ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {
+                total = os.getTotalMemorySize() / (1024 * 1024);
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // unknown: the fallback below
+        }
+        if (total <= 0) return 16384;
+        return (int) Math.max(1024, Math.min(65536, Math.round(total * .8 / 512) * 512));
+    }
+
+    // ------------------------------------------------------------------ instance icon (built-in icon, letter tile or picture)
+
+    /** The icon editor popup: opened by clicking the instance's tile in the header. Stores into the instance folder. */
+    private void showIconEditor() {
+        java.nio.file.Path dir = installation.gameDirectory();
+        PopupCard card = new PopupCard(520, "palette", false, "Instance icon", "Pick an icon");
+        InstanceIconEditor editor = new InstanceIconEditor(installation, null);
+        card.body().add(Box.createVerticalStrut(14));
+        card.body().add(editor);
+        FocusButton cancel = new FocusButton("Cancel", Deck.Look.NORMAL);
+        DeckButton save = new DeckButton("Save icon", Deck.Look.PRIMARY, null).icon("check").height(40).fontSize(14).padX(20);
+        DeckButton reset = new DeckButton("Reset to default", Deck.Look.GHOST, null).icon("undo").height(40).fontSize(13.5f).padX(16);
+        reset.setToolTipText("Remove the custom icon: the K tile in the instance colour shows again");
+        reset.setVisible(com.krovex.launcher.ui.InstanceIcons.read(dir) != null);
+        JPanel actions = clear(new JPanel(new BorderLayout(10, 0)));
+        actions.setAlignmentX(LEFT_ALIGNMENT);
+        JPanel leftSide = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
+        leftSide.add(reset);
+        JPanel rightSide = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
+        rightSide.add(cancel);
+        rightSide.add(save);
+        actions.add(leftSide, BorderLayout.WEST);
+        actions.add(rightSide, BorderLayout.EAST);
+        card.body().add(Box.createVerticalStrut(18));
+        card.body().add(actions);
+        card.body().add(Box.createVerticalStrut(12));
+        card.body().add(left(DeckText.wrap("Esc or a click outside cancels.", Deck.sans(400, 11.5f), Deck.muted(), 0)));
+        Runnable close = openOverlay(card, cancel, true);
+        cancel.addActionListener(e -> close.run());
+        save.addActionListener(e -> {
+            if (!editor.changed() && com.krovex.launcher.ui.InstanceIcons.read(dir) != null) { close.run(); return; }
+            String error = editor.save();
+            if (error != null) { editor.showError(error); return; }
+            close.run();
+            iconChanged();
+        });
+        reset.addActionListener(e -> {
+            try {
+                com.krovex.launcher.ui.InstanceIcons.reset(dir);
+            } catch (IOException | RuntimeException error) {
+                editor.showError("Could not remove the icon: " + error.getMessage());
+                return;
+            }
+            close.run();
+            iconChanged();
+        });
+    }
+
+    private void iconChanged() {
+        tile.repaint();
+        statusLabel.setText("Instance icon updated.");
+        onInstanceChanged.run();
+    }
+
     private void showExportDialog() {
         Frame owner = (Frame) SwingUtilities.getWindowAncestor(this);
         new ExportInstanceDialog(owner, this.theme, this.installation, this.themeStore).setVisible(true);
@@ -847,20 +983,67 @@ public final class InstancePage extends JPanel implements DeckPage {
         Integer content = scannedContent.isEmpty() ? null : scannedContent.size();
         String sub = installation.loaderDisplayLabel() + "  \u00b7  " + installation.minecraftVersion()
                 + (content == null ? "" : "  \u00b7  " + (content == 1 ? "1 item" : content + " items"));
-        DeckTile preview = DeckTile.logo(34, 9).instanceColour(installation.logoId());
+        DeckTile preview = DeckTile.logo(34, 9).instance(installation);
         popup("Delete instance", "trash", true, "Delete " + installation.name() + "?",
-                "The instance and everything in it (worlds, mods, settings and screenshots) is removed from this PC. This cannot be undone.",
-                null, previewRow(preview, installation.name(), sub), "Yes, delete", () -> {
-            if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
-                statusLabel.setText("Stop Minecraft before deleting this instance.");
-                return;
+                linked(installation.gameDirectory())
+                        ? "This instance is a link to another folder. Only the link goes: everything in that folder stays where it is."
+                        : "Its whole folder is moved to the Recycle Bin, so you can still get your worlds and files back from there. If the bin is turned off or the folder is too big for it, Windows deletes it for good." + worldsInside(),
+                null, previewRow(preview, installation.name(), sub), "Yes, delete", this::deleteInstance);
+    }
+
+    /** What would hurt most to lose, by name. */
+    private String worldsInside() {
+        List<String> names = new ArrayList<>();
+        boolean savesLinked = linked(installation.savesDirectory()), anyLinked = savesLinked;
+        try (var saves = Files.list(installation.savesDirectory())) {
+            for (Path world : saves.filter(w -> Files.isRegularFile(w.resolve("level.dat"))).toList()) {
+                if (savesLinked || linked(world)) { anyLinked = true; continue; }
+                String folder = world.getFileName().toString();
+                names.add(worlds.stream().filter(w -> w.folder().equals(folder)).map(World::name).findFirst().orElse(folder));
             }
-            try {
-                installationStore.deleteWithFiles(installation);
+        } catch (IOException | RuntimeException none) {
+            // no worlds folder yet
+        }
+        String kept = anyLinked ? " Worlds that are linked from another folder are not deleted: they stay where they are." : "";
+        if (names.isEmpty()) return kept;
+        String shown = String.join(", ", names.subList(0, Math.min(4, names.size())));
+        return " It has " + (names.size() == 1 ? "1 world in it: " : names.size() + " worlds in it: ") + shown
+                + (names.size() > 4 ? " and " + (names.size() - 4) + " more." : ".") + kept;
+    }
+
+    /**
+     * True for a folder that is only a link (junction or symlink) to a folder somewhere else. Windows deletes just the link
+     * then, never what is behind it: checked with the Recycle Bin, with deleting for good and with emptying the bin.
+     * A cloud folder (OneDrive) is marked like a junction too, but leads to itself.
+     */
+    static boolean linked(Path folder) {
+        try {
+            var info = Files.readAttributes(folder, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (info.isSymbolicLink()) return true;
+            return info.isOther() && !folder.toRealPath().equals(folder.toAbsolutePath().getParent().toRealPath().resolve(folder.getFileName()));
+        } catch (IOException | RuntimeException none) {
+            return false;
+        }
+    }
+
+    private void deleteInstance() {
+        if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+            statusLabel.setText("Stop Minecraft before deleting this instance.");
+            return;
+        }
+        statusLabel.setText("Moving " + installation.name() + " to the Recycle Bin\u2026");
+        Path folder = installation.gameDirectory();
+        Thread.ofPlatform().name("krovex-delete-" + installation.id()).start(() -> {
+            boolean busy = inUse(folder), gone = !busy && trashFile(folder);
+            SwingUtilities.invokeLater(() -> {
+                if (!gone) {
+                    statusLabel.setText(busy ? "Another program has a file of this instance open. Close it, then try again. Nothing was deleted."
+                            : "Windows could not move this instance to the Recycle Bin.");
+                    return;
+                }
+                installationStore.remove(installation);
                 onDeleted.accept(installation);
-            } catch (Exception error) {
-                statusLabel.setText("Could not delete instance files: " + error.getMessage());
-            }
+            });
         });
     }
 
@@ -924,7 +1107,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         actions.setAlignmentX(LEFT_ALIGNMENT);
         FocusButton cancel = new FocusButton("Cancel", Deck.Look.NORMAL);
         DeckButton confirm = new DeckButton(confirmLabel, danger ? Deck.Look.DANGER : Deck.Look.PRIMARY, null)
-                .icon(danger ? "trash" : icon).height(40).fontSize(14).padX(20);
+                .icon(icon).height(40).fontSize(14).padX(20);
         actions.add(cancel);
         actions.add(confirm);
         card.body().add(Box.createVerticalStrut(20));
@@ -1091,11 +1274,102 @@ public final class InstancePage extends JPanel implements DeckPage {
             com.krovex.launcher.launch.CrashReader.Crash crash = com.krovex.launcher.launch.CrashReader.find(gameDir, began);
             if (crash == null) return;
             com.krovex.launcher.launch.CrashReader.markShown(gameDir, crash.file());
-            SwingUtilities.invokeLater(() -> showCrashPopup(crash));
+            boolean twice = CrashMods.sameAsLast(gameDir, crash.file(), crash.mod());
+            CrashMods.Target target = crash.mod() == null ? null : CrashMods.find(gameDir, crash.mod());
+            SwingUtilities.invokeLater(() -> showCrashPopup(crash, target, twice));
         });
     }
 
     private void showCrashPopup(com.krovex.launcher.launch.CrashReader.Crash crash) {
+        showCrashPopup(crash, null, false);
+    }
+
+    /** Crash popup for the Drive harness / tests: reads the crash file and looks up the mod like a real crash does. */
+    public void showCrashPopupFor(Path crashFile) {
+        long since = 0;
+        try { since = Files.getLastModifiedTime(crashFile).toMillis(); } catch (IOException ignored) { }
+        Path gameDir = installation.gameDirectory();
+        com.krovex.launcher.launch.CrashReader.Crash crash = com.krovex.launcher.launch.CrashReader.find(gameDir, since);
+        if (crash == null) return;
+        boolean twice = CrashMods.sameAsLast(gameDir, crash.file(), crash.mod());
+        showCrashPopup(crash, crash.mod() == null ? null : CrashMods.find(gameDir, crash.mod()), twice);
+    }
+
+    /** The "turn this mod off" block of the crash popup: one question, then a line that says how to undo it. */
+    private JComponent crashModBlock(CrashMods.Target target, Runnable closePopup) {
+        JPanel block = clear(new JPanel());
+        block.setLayout(new BoxLayout(block, BoxLayout.Y_AXIS));
+        block.setAlignmentX(LEFT_ALIGNMENT);
+        String name = target.name().length() > 28 ? target.name().substring(0, 27) + "\u2026" : target.name();
+        String ask = target.bundledIn()
+                ? "Turn off " + target.name() + " (the crash came from a mod packed inside it)? Nothing is deleted."
+                : "Turn off " + target.name() + "? Nothing is deleted. You can turn it back on any time.";
+        DeckText text = DeckText.wrap(ask, Deck.sans(400, 13), Deck.text2(), 0).lineGap(1.45f);
+        block.add(left(text));
+        block.add(Box.createVerticalStrut(10));
+        JPanel row = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));   // no leading gap: lines up with the text
+        row.setAlignmentX(LEFT_ALIGNMENT);
+        Path[] off = {null};
+        DeckButton playAgain = new DeckButton("Turn off and play again", Deck.Look.PRIMARY, null)
+                .icon("play").height(38).fontSize(13);
+        DeckButton turnOff = new DeckButton("Turn off " + name, Deck.Look.NORMAL, null).icon("close").height(38).fontSize(13);
+        DeckButton undo = new DeckButton("Turn back on", Deck.Look.NORMAL, null).icon("undo").height(38).fontSize(13);
+        Runnable doOff = () -> {
+            if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+                text.setText("Close the game first, then turn " + target.name() + " off.");
+                return;
+            }
+            try {
+                off[0] = CrashMods.disable(target.file());
+            } catch (IOException | RuntimeException error) {
+                text.setText("Could not turn it off: " + error.getMessage());
+                return;
+            }
+            try { refreshTable(); } catch (RuntimeException ignored) { }
+            statusLabel.setText(target.name() + " is turned off. Turn it back on in the Content tab.");
+            text.setText(target.name() + " is turned off. Turn it back on in the Content tab, or here.");
+            row.removeAll();
+            DeckButton play = new DeckButton("Play again", Deck.Look.PRIMARY, () -> { closePopup.run(); handlePlay(); })
+                    .icon("play").height(38).fontSize(13);
+            row.add(play);
+            row.add(Box.createHorizontalStrut(10));
+            row.add(undo);
+            row.revalidate();
+            row.repaint();
+            block.revalidate();
+        };
+        turnOff.addActionListener(e -> doOff.run());
+        playAgain.addActionListener(e -> {
+            doOff.run();
+            if (off[0] != null) { closePopup.run(); handlePlay(); }
+        });
+        undo.addActionListener(e -> {
+            if (off[0] == null) return;
+            try {
+                CrashMods.enable(off[0]);
+                off[0] = null;
+            } catch (IOException | RuntimeException error) {
+                text.setText("Could not turn it back on: " + error.getMessage());
+                return;
+            }
+            try { refreshTable(); } catch (RuntimeException ignored) { }
+            statusLabel.setText(target.name() + " is turned on again.");
+            text.setText(target.name() + " is turned on again.");
+            row.removeAll();
+            row.add(playAgain);                        // offer it again, in case the player changes their mind
+            row.add(Box.createHorizontalStrut(10));
+            row.add(turnOff);
+            row.revalidate();
+            row.repaint();
+        });
+        row.add(playAgain);
+        row.add(Box.createHorizontalStrut(10));
+        row.add(turnOff);
+        block.add(row);
+        return block;
+    }
+
+    private void showCrashPopup(com.krovex.launcher.launch.CrashReader.Crash crash, CrashMods.Target target, boolean twice) {
         java.awt.Frame frame = launcherWindow;
         if (frame == null && SwingUtilities.getWindowAncestor(this) instanceof java.awt.Frame f) frame = f;
         if (!(frame instanceof javax.swing.JFrame window) || !window.isDisplayable()) return;
@@ -1108,12 +1382,25 @@ public final class InstancePage extends JPanel implements DeckPage {
         card.body().add(left(new DeckText("LIKELY CAUSE", Deck.mono(400, 9.5f, .18f), Deck.muted())));
         card.body().add(Box.createVerticalStrut(6));
         card.body().add(left(DeckText.wrap(crash.cause(), Deck.sans(500, 14.5f), Color.WHITE, 0).lineGap(1.45f)));
+        if (twice) {
+            String who = target != null ? target.name() : crash.mod();
+            card.body().add(Box.createVerticalStrut(8));
+            card.body().add(left(DeckText.wrap(who + " also caused the crash before this one.", Deck.sans(500, 13),
+                    Deck.c(0xFFFCD34D), 0)));
+        }
+        Runnable[] closeHolder = {() -> { }};
+        if (target != null) {
+            card.body().add(Box.createVerticalStrut(14));
+            card.body().add(crashModBlock(target, () -> closeHolder[0].run()));
+        }
         if (!crash.error().isBlank()) {
             card.body().add(Box.createVerticalStrut(12));
             card.body().add(left(DeckText.wrap(crash.error(), Deck.mono(400, 11, 0), Deck.text2(), 4).lineGap(1.5f)));
         }
         card.body().add(Box.createVerticalStrut(10));
-        card.body().add(left(DeckText.wrap("Report: " + gameDirRelative(crash.file()), Deck.mono(400, 10.5f, 0), Deck.muted(), 2)));
+        card.body().add(left(DeckText.wrap(crash.sendable() ? "Report: " + gameDirRelative(crash.file())
+                : "Use Copy report. Do not send " + crash.file().getFileName() + " itself: it may still hold your login.",
+                Deck.mono(400, 10.5f, 0), Deck.muted(), 2)));
         JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
         actions.setAlignmentX(LEFT_ALIGNMENT);
         DeckButton copy = new DeckButton("Copy report", Deck.Look.PRIMARY, () -> java.awt.Toolkit.getDefaultToolkit()
@@ -1136,6 +1423,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         card.body().add(Box.createVerticalStrut(20));
         card.body().add(actions);
         Runnable close = openOverlay(card, ok, false);
+        closeHolder[0] = close;
         ok.addActionListener(e -> close.run());
     }
 
@@ -1201,13 +1489,23 @@ public final class InstancePage extends JPanel implements DeckPage {
         return total[0];
     }
 
+    /** Said when a folder is opened while a log in it could not be cleaned (mostly: an old version is still running). */
+    public static final String UNCHECKED_LOG = "Close the game before you send a log: one of them may still hold your login.";
+
+    /** Opens a folder in Explorer; logs and crash files in it lose the player's login first (in the background). */
     private void openFolder(Path directory) {
-        try {
-            Files.createDirectories(directory);
-            Desktop.getDesktop().open(directory.toFile());
-        } catch (IOException | UnsupportedOperationException | IllegalArgumentException error) {
-            statusLabel.setText("Could not open the folder: " + error.getMessage());
-        }
+        Thread.ofVirtual().start(() -> {
+            boolean safe = com.krovex.launcher.launch.CrashLogCleaner.cleanAll(directory);
+            String problem = safe ? null : UNCHECKED_LOG;
+            try {
+                Files.createDirectories(directory);
+                Desktop.getDesktop().open(directory.toFile());
+            } catch (IOException | UnsupportedOperationException | IllegalArgumentException error) {
+                problem = "Could not open the folder: " + error.getMessage();
+            }
+            String message = problem;
+            if (message != null) SwingUtilities.invokeLater(() -> statusLabel.setText(message));
+        });
     }
 
     // ------------------------------------------------------------------ Content tab
@@ -1600,7 +1898,17 @@ public final class InstancePage extends JPanel implements DeckPage {
                 Files.createDirectories(hidden);
                 target = hidden.resolve(newName);
             }
-            Files.move(source, target);
+            try {
+                Files.move(source, target);
+            } catch (java.nio.file.FileSystemException busy) {
+                if (Files.exists(target) || !Files.exists(source)) throw busy;
+                Path from = source, to = target;
+                fileInUse(entry, entry.enabled() ? "disable" : "enable", () -> {
+                    if (!Files.exists(from) || Files.exists(to)) return false;
+                    try { Files.move(from, to); return true; } catch (IOException again) { return false; }
+                });
+                return;
+            }
             ContentAction.animate(contentTable, newName, !entry.enabled());
             refreshTable();
         } catch (IOException error) {
@@ -1616,9 +1924,13 @@ public final class InstancePage extends JPanel implements DeckPage {
         Path file = contentPath(folder, entry);
         Runnable delete = () -> {
             try {
-                if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)
-                        || !Desktop.getDesktop().moveToTrash(file.toFile())) {
-                    statusLabel.setText("Windows could not move this item to the Recycle Bin.");
+                if (inUse(file)) {                                   // asked first, so Windows never shows a Recycling box that does nothing
+                    fileInUse(entry, "delete", () -> trashFile(file));
+                    return;
+                }
+                if (!trashFile(file)) {
+                    if (Files.exists(file)) fileInUse(entry, "delete", () -> trashFile(file));
+                    else refreshTable();
                     return;
                 }
                 if (explore != null) explore.contentDeleted(file);
@@ -1635,6 +1947,97 @@ public final class InstancePage extends JPanel implements DeckPage {
                 "Tip: Shift-click the delete button to delete without this popup.",
                 previewRow(icon, displayNames.getOrDefault(entry.fileName(), entry.fileName()), entry.fileName()),
                 "Yes, delete", delete);
+    }
+
+    /** The Recycle Bin; true only when the file is really gone from its folder afterwards. */
+    private static boolean trashFile(Path file) {
+        try {
+            if (!Files.exists(file)) return true;
+            boolean moved = Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)
+                    && Desktop.getDesktop().moveToTrash(file.toFile());
+            return moved && !Files.exists(file);
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    /**
+     * True when another program has this file (or a file in this folder) open, so Windows would refuse to move it.
+     * Checked by renaming it next to itself and straight back; a name change that fails changes nothing.
+     */
+    static boolean inUse(Path file) {
+        if (file == null || !Files.exists(file)) return false;
+        Path probe = file.resolveSibling(file.getFileName() + ".krovex-check");
+        if (Files.exists(probe)) return false;
+        try {
+            Files.move(file, probe);
+        } catch (IOException busy) {
+            return true;
+        }
+        for (int i = 0; i < 20; i++) {                                 // put it back; try hard, it must never stay renamed
+            try {
+                Files.move(probe, file);
+                return false;
+            } catch (IOException e) {
+                try { Thread.sleep(25); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); break; }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The file is open in another program. When this launcher started the instance's game, offer to do it the moment
+     * the game closes; otherwise say what to close and offer Try again.
+     */
+    private void fileInUse(InstalledContentScanner.ContentEntry entry, String verb, java.util.function.BooleanSupplier action) {
+        String shown = displayNames.getOrDefault(entry.fileName(), entry.fileName());
+        boolean gameOpen = ACTIVE_LAUNCHES.containsKey(installation.id());
+        JComponent preview = previewRow(new IconBox(iconFor(entry, 34), 34), shown, entry.fileName());
+        if (gameOpen) {
+            popup("File in use", "lock", false, "Minecraft is using this file",
+                    "The game keeps its mods open while it runs, so Windows won't let anything " + verb + " " + shown
+                            + " right now. Krovex can do it the moment you close the game.",
+                    null, preview, "Do it when the game closes", () -> {
+                        AFTER_GAME.computeIfAbsent(installation.id(), k -> new ArrayList<>()).add(action);
+                        statusLabel.setText("Will " + verb + " " + shown + " when Minecraft closes.");
+                    });
+        } else {
+            popup("File in use", "lock", false, "Another program is using this file",
+                    "Windows won't let anything " + verb + " " + shown + " while it is open. Usually that is Minecraft "
+                            + "(also one started outside Krovex). Close it, then try again.",
+                    null, preview, "Try again", () -> {
+                        if (inUse(contentFolder(entry.category()) == null ? null : contentPath(contentFolder(entry.category()), entry))) {
+                            fileInUse(entry, verb, action);
+                        } else if (action.getAsBoolean()) {
+                            refreshTable();
+                            statusLabel.setText("Done: " + verb + " " + shown + ".");
+                        } else {
+                            refreshTable();
+                        }
+                    });
+        }
+        refreshTable();
+    }
+
+    /**
+     * Runs the changes waiting for this instance's game. Windows can take a moment to let go of the files after the
+     * game ends, so anything that still fails is tried again a few times, a second apart.
+     */
+    private void runAfterGame(String id, int round) {
+        List<java.util.function.BooleanSupplier> waiting = AFTER_GAME.get(id);
+        if (waiting == null || waiting.isEmpty()) return;
+        javax.swing.Timer later = new javax.swing.Timer(round == 0 ? 1500 : 1000, e -> {
+            int before = waiting.size();
+            waiting.removeIf(java.util.function.BooleanSupplier::getAsBoolean);
+            int done = before - waiting.size();
+            if (!waiting.isEmpty() && round < 5 && !ACTIVE_LAUNCHES.containsKey(id)) { runAfterGame(id, round + 1); return; }
+            if (done > 0) statusLabel.setText(done == 1 ? "Done: the change waiting for the game to close." : "Done: " + done + " changes waiting for the game to close.");
+            if (!waiting.isEmpty()) statusLabel.setText(waiting.size() + (waiting.size() == 1 ? " change" : " changes") + " could not be made: a file is still in use.");
+            if (waiting.isEmpty()) AFTER_GAME.remove(id);
+            if (installation.id().equals(id)) refreshTable();
+        });
+        later.setRepeats(false);
+        later.start();
     }
 
     // ------------------------------------------------------------------ imported modpack (Content tab)
@@ -2437,8 +2840,10 @@ public final class InstancePage extends JPanel implements DeckPage {
             statusLabel.setText("Close Minecraft before deleting a world: the game keeps its files open.");
             return;
         }
+        boolean link = linked(w.dir());
         showCentredConfirm("Delete world", "Delete " + w.name() + "?",
-                "The world folder is moved to the Recycle Bin, so you can still get it back from there.", null,
+                link ? "This world is linked from another folder. Only the link is removed, the world itself stays where it is."
+                        : "The world folder is moved to the Recycle Bin, so you can still get it back from there. If the bin is turned off or the world is too big for it, Windows deletes it for good.", null,
                 previewRow(new Image64(w.icon(), 34), w.name(), "saves/" + w.folder() + "  \u00b7  " + human(w.size())),
                 "Yes, delete", () -> {
                     try {
@@ -2447,7 +2852,8 @@ public final class InstancePage extends JPanel implements DeckPage {
                             statusLabel.setText("Windows could not move this world to the Recycle Bin.");
                             return;
                         }
-                        statusLabel.setText(w.name() + " was moved to the Recycle Bin.");
+                        statusLabel.setText(link ? "The link to " + w.name() + " was removed. The world itself is still where it was."
+                                : w.name() + " was moved to the Recycle Bin.");
                     } catch (RuntimeException error) {
                         statusLabel.setText("Could not delete the world: " + error.getMessage());
                     }
@@ -2606,7 +3012,7 @@ public final class InstancePage extends JPanel implements DeckPage {
     private JPanel logsArea() {
         JPanel area = clear(new JPanel(new BorderLayout(0, 16)));
         JPanel toolbar = clear(new JPanel(new RowLayout(12)));
-        DeckText hint = new DeckText("The latest game log and crash reports of this instance. Send them to someone who is helping you.",
+        DeckText hint = new DeckText("The latest game log and crash reports of this instance. Send them to someone who is helping you: your login is taken out.",
                 Deck.sans(400, 13), Deck.muted());
         DeckButton folder = new DeckButton("Open logs folder", Deck.Look.NORMAL,
                 () -> openFolder(installation.gameDirectory().resolve("logs"))).icon("folder").height(40);
@@ -2643,8 +3049,11 @@ public final class InstancePage extends JPanel implements DeckPage {
                 } catch (IOException ignored) { }
             }
             try (var list = Files.list(game)) {
-                list.filter(p -> p.getFileName().toString().startsWith("hs_err_pid")).limit(3).forEach(files::add);
+                list.filter(p -> p.getFileName().toString().startsWith("hs_err_pid"))
+                        .sorted(java.util.Comparator.comparingLong(InstancePage::modified).reversed()).limit(3).forEach(files::add);
             } catch (IOException ignored) { }
+            java.util.Set<Path> unchecked = new java.util.HashSet<>();
+            for (Path p : files) if (!com.krovex.launcher.launch.CrashLogCleaner.clean(p)) unchecked.add(p);
             SwingUtilities.invokeLater(() -> {
                 logsLoading = false;
                 List<JComponent> rows = new ArrayList<>();
@@ -2652,7 +3061,8 @@ public final class InstancePage extends JPanel implements DeckPage {
                     String rel = gameDirRelative(p).replace('\\', '/');
                     boolean crash = rel.startsWith("crash-reports") || rel.startsWith("hs_err");
                     ListRow row = logsList.row();
-                    row.cell(new NameCell(new TileIcon(crash ? "warn" : "type", 34), p.getFileName().toString(), rel, false));
+                    row.cell(new NameCell(new TileIcon(crash ? "warn" : "type", 34), p.getFileName().toString(),
+                            unchecked.contains(p) ? "Do not send: could not check it for your login" : rel, false));
                     row.cell(new TextCell(worldTime(modified(p)), SwingConstants.LEFT));
                     long size = 0;
                     try { size = Files.size(p); } catch (IOException ignored) { }

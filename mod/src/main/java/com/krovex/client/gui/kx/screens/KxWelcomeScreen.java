@@ -16,7 +16,7 @@ import net.minecraft.text.Text;
 /**
  * First-time setup, drawn in the new menu's look by {@link DeckWelcome}: shown once, on the first launch of this instance, before the
  * title screen (after the launch intro, which hands off into it). Steps: accent colour, sky, HUD profile, menu key,
- * "You are set". Every choice applies and saves at once. The "setup done" flag (ui-settings.json) is written when the
+ * title + pause menu looks, "You are set". Every choice applies and saves at once. The "setup done" flag (ui-settings.json) is written when the
  * player finishes, presses Start playing or Skip setup; quitting mid-way saves no flag, so it comes back. Back goes to
  * the previous step; Escape on the first step = Skip.
  */
@@ -88,6 +88,7 @@ public final class KxWelcomeScreen extends KxScreen implements KxSwap.Custom {
     @Override
     public void removed() {
         SkyPreviews.dropPixels();
+        DeckWelcome.dropMenuPictures();
         super.removed();
     }
 

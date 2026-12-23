@@ -84,6 +84,12 @@ public final class DeckHits {
         return h == null ? null : h.id();
     }
 
+    /** Would a press here do something? (For the click sound: a plain panel takes the press too.) */
+    static boolean live() {
+        Hit h = topHit();
+        return h != null && h.onPress() != null;
+    }
+
     /** Hover test that respects what is drawn above. */
     public static boolean isTop(String id) {
         String t = top();

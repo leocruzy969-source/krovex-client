@@ -51,17 +51,18 @@ public final class KxEmoteWheelScreen extends Screen {
         float t = (System.nanoTime() - openedAt) / 1e9f;
         int n = Emotes.count();
         float cx = Kx.W / 2, cy = Kx.H / 2;
-        // up to 8 emotes: one ring. More: the first 8 on the outer ring, the rest on an inner ring.
-        int outer = Math.min(n, 8), inner = n - outer;
-        boolean two = inner > 0;
+        // up to 8 emotes: one ring. More: the first 8 on the outer ring, the rest on an inner ring; past 15 the outer
+        // ring takes 11 and the inner ring spreads out a little (narrower cards) so no two cards touch.
+        int outer = n > 19 ? 12 : n > 15 ? 11 : Math.min(n, 8), inner = n - outer;
+        boolean two = inner > 0, wide = n > 15, wider = n > 19;
         float hub = two ? 72 : 96;
         float[] px = new float[n], py = new float[n], pw = new float[n], ph = new float[n];
         for (int i = 0; i < n; i++) {
             boolean in = i >= outer;
             int k = in ? i - outer : i, count = in ? inner : outer;
             double a = -Math.PI / 2 + k * Math.PI * 2 / count;
-            float rx = two ? (in ? 190 : 390) : 215, ry = two ? (in ? 150 : 300) : 176;
-            pw[i] = two && in ? 136 : 150;
+            float rx = two ? (in ? (wider ? 228 : wide ? 215 : 190) : 390) : 215, ry = two ? (in ? (wider ? 174 : wide ? 165 : 150) : 300) : 176;
+            pw[i] = two && in ? (wider ? 110 : wide ? 120 : 136) : 150;
             ph[i] = two && in ? 48 : two ? 52 : 56;
             px[i] = cx + (float) Math.cos(a) * rx;
             py[i] = cy + (float) Math.sin(a) * ry;

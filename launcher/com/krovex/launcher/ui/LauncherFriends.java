@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
 final class LauncherFriends {
     private LauncherFriends() {}
 
-    static final String BASE = "https://krovex-capes.krovex-capes.workers.dev";
+    /** The live server; {@code -Dkrovex.capeServer=<url>} points a test launcher at a local copy instead. */
+    static final String BASE = System.getProperty("krovex.capeServer", "https://krovex-capes.krovex-capes.workers.dev");
     /** A server address the launcher is willing to hand to the game (also used before showing one). */
     static final Pattern ADDRESS = Pattern.compile("^[A-Za-z0-9._\\-:\\[\\]]{1,255}$");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -51,7 +52,13 @@ final class LauncherFriends {
         UNREACHABLE
     }
 
-    record Friend(String name, boolean mutual, boolean online, String server, boolean offlineAccount) {}
+    /** {@code agoMs} = how long ago a mutual, offline friend was last online (-1 = not known / not offline). */
+    record Friend(String uuid, String name, boolean mutual, boolean online, String server, boolean offlineAccount, long agoMs) {}
+
+    /** What a player wears from Krovex (cape server keys; null = nothing of that kind). */
+    record Outfit(String cape, String wings, String hat, String pet, String trail) {
+        boolean any() { return cape != null || wings != null || hat != null || pet != null || trail != null; }
+    }
 
     /** Somebody who added you and whom you have not added back (the "requests" list of GET /friends). */
     record Request(String uuid, String name, boolean offlineAccount) {}
@@ -162,6 +169,46 @@ final class LauncherFriends {
             // falls through
         }
         return new AddResult(Added.FAILED, null);
+    }
+
+    /**
+     * Removes a friend: DELETE /friends/<uuid>?ignore=1. The ignore part keeps them from showing up again at once as a
+     * friend request (they still have you on their list); adding them again later clears it. Blocking. True when done.
+     */
+    static synchronized boolean remove(MicrosoftAccount account, java.util.function.UnaryOperator<MicrosoftAccount> freshToken, String uuid) {
+        if (uuid == null || !HEX32.matcher(uuid).matches()) return false;
+        return send(account, freshToken, "DELETE", "/friends/" + uuid + "?ignore=1", null);
+    }
+
+    /** Ignores a friend request: POST /friends/ignore {"uuid"}. It stops showing in the requests list. Blocking. */
+    static synchronized boolean ignore(MicrosoftAccount account, java.util.function.UnaryOperator<MicrosoftAccount> freshToken, String uuid) {
+        if (uuid == null || !HEX32.matcher(uuid).matches()) return false;
+        return send(account, freshToken, "POST", "/friends/ignore", "{\"uuid\":\"" + uuid + "\"}");
+    }
+
+    /** One signed-in call (sign in first when needed, once more after a 401). True on 200. */
+    private static boolean send(MicrosoftAccount account, java.util.function.UnaryOperator<MicrosoftAccount> freshToken,
+                                String method, String path, String json) {
+        if (account == null) return false;
+        String owner = (account.isOffline() ? "offline:" : "ms:") + account.accountId() + ":" + account.minecraftUsername();
+        if (!owner.equals(tokenOwner)) { token = null; tokenOwner = owner; }
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                if (token == null && signIn(account, freshToken) != State.OK) return false;
+                String t = token;
+                if (t == null) return false;
+                HttpRequest.BodyPublisher pub = json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json);
+                HttpResponse<String> r = HTTP.send(request(path).header("authorization", "Bearer " + t).method(method, pub).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() == 401) { token = null; continue; }
+                return r.statusCode() == 200;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            // falls through
+        }
+        return false;
     }
 
     private static State signIn(MicrosoftAccount account, java.util.function.UnaryOperator<MicrosoftAccount> freshToken) throws Exception {
@@ -281,7 +328,9 @@ final class LauncherFriends {
                 boolean mutual = Boolean.TRUE.equals(f.get("mutual"));
                 boolean online = mutual && Boolean.TRUE.equals(f.get("online"));
                 String server = online && f.get("server") instanceof String s && ADDRESS.matcher(s).matches() ? s : null;
-                friends.add(new Friend(name, mutual, online, server, Boolean.TRUE.equals(f.get("offline"))));
+                String uuid = f.get("uuid") instanceof String u && HEX32.matcher(u).matches() ? u : null;
+                long ago = mutual && !online && f.get("ago") instanceof Number n ? Math.max(0, n.longValue()) : -1;
+                friends.add(new Friend(uuid, name, mutual, online, server, Boolean.TRUE.equals(f.get("offline")), ago));
             }
         }
         List<Request> requests = new ArrayList<>();
@@ -294,6 +343,120 @@ final class LauncherFriends {
             }
         }
         return new Result(State.OK, List.copyOf(friends), List.copyOf(requests));
+    }
+
+    // ------------------------------------------------------------------ profile pieces (friend profile popup)
+
+    private static final long OUTFIT_KEEP_MS = 3 * 60_000, FACE_KEEP_MS = 10 * 60_000;
+    private static final Pattern KEY = Pattern.compile("[a-z0-9-]{1,32}");
+    private static final Pattern TEXTURE_URL = Pattern.compile("\"url\"\\s*:\\s*\"(https?://textures\\.minecraft\\.net/texture/[A-Za-z0-9]+)\"");
+    private record Kept<T>(T value, long at) {}
+    private static final Map<String, Kept<Outfit>> OUTFITS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Kept<java.awt.image.BufferedImage>> FACES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** An outfit asked for within the last few minutes, or null (then call {@link #outfit}). Never blocks. */
+    static Outfit knownOutfit(String uuid) {
+        Kept<Outfit> k = uuid == null ? null : OUTFITS.get(uuid);
+        return k != null && System.currentTimeMillis() - k.at() < OUTFIT_KEEP_MS ? k.value() : null;
+    }
+
+    /**
+     * What a player wears: POST /outfits {"uuids":[uuid]} (no sign-in needed; the same public lookup the game makes for
+     * players it sees). Kept for 3 minutes. Blocking. Null when the server could not be reached.
+     */
+    static Outfit outfit(String uuid) {
+        if (uuid == null || !HEX32.matcher(uuid).matches()) return null;
+        Outfit known = knownOutfit(uuid);
+        if (known != null) return known;
+        try {
+            HttpResponse<String> r = HTTP.send(request("/outfits").POST(HttpRequest.BodyPublishers.ofString("{\"uuids\":[\"" + uuid + "\"]}")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() != 200) return null;
+            Outfit o = new Outfit(null, null, null, null, null);
+            if (Json.parseObject(r.body()).get(uuid) instanceof Map<?, ?> m)
+                o = new Outfit(key(m.get("cape")), key(m.get("wings")), key(m.get("hat")), key(m.get("pet")), key(m.get("trail")));
+            OUTFITS.put(uuid, new Kept<>(o, System.currentTimeMillis()));
+            return o;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String key(Object o) {
+        return o instanceof String s && KEY.matcher(s).matches() && !"none".equals(s) ? s : null;
+    }
+
+    /** A player's look from Mojang: the skin (64 x 64 or 64 x 32), slim arms, and their Minecraft cape (null = none). */
+    record Look(java.awt.image.BufferedImage skin, boolean slim, java.awt.image.BufferedImage cape) {}
+
+    private static final Map<String, Kept<Look>> LOOKS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** True when {@link #look} was already asked for this player lately (the answer may be null = no skin). */
+    static boolean lookKnown(String uuid) {
+        Kept<Look> k = uuid == null ? null : LOOKS.get(uuid);
+        return k != null && System.currentTimeMillis() - k.at() < FACE_KEEP_MS;
+    }
+
+    /**
+     * The player's skin and Minecraft cape, read from Mojang's session server (profile -> texture URLs on
+     * textures.minecraft.net), the same way the game finds them. Kept for 10 minutes. Blocking. Null for offline accounts,
+     * players without a skin of their own, or when it can't be read.
+     */
+    static Look look(String uuid) {
+        if (uuid == null || !HEX32.matcher(uuid).matches()) return null;
+        if (lookKnown(uuid)) return LOOKS.get(uuid).value();
+        Look look = null;
+        try {
+            HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid))
+                    .timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() != 200 && r.statusCode() != 204 && r.statusCode() != 404) return null;   // try again next time
+            if (r.statusCode() == 200 && Json.parseObject(r.body()).get("properties") instanceof List<?> props)
+                for (Object o : props)
+                    if (o instanceof Map<?, ?> m && "textures".equals(m.get("name")) && m.get("value") instanceof String v) {
+                        String decoded = new String(java.util.Base64.getMimeDecoder().decode(v), StandardCharsets.UTF_8);
+                        if (!(Json.parseObject(decoded).get("textures") instanceof Map<?, ?> tex)) break;
+                        java.awt.image.BufferedImage skin = null, cape = null;
+                        boolean slim = false;
+                        if (tex.get("SKIN") instanceof Map<?, ?> sk && sk.get("url") instanceof String u && TEXTURE_URL.matcher("\"url\":\"" + u + "\"").matches()) {
+                            skin = SkinService.texture(u);
+                            slim = sk.get("metadata") instanceof Map<?, ?> md && "slim".equals(md.get("model"));
+                        }
+                        if (tex.get("CAPE") instanceof Map<?, ?> ck && ck.get("url") instanceof String u && TEXTURE_URL.matcher("\"url\":\"" + u + "\"").matches())
+                            cape = SkinService.texture(u);
+                        if (skin != null && skin.getWidth() == 64 && skin.getHeight() >= 32) look = new Look(skin, slim, cape);
+                        break;
+                    }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+        LOOKS.put(uuid, new Kept<>(look, System.currentTimeMillis()));
+        return look;
+    }
+
+    /** True when {@link #face} was already asked for this player lately (the answer may be null = no skin). */
+    static boolean faceKnown(String uuid) { return lookKnown(uuid); }
+
+    /** The player's 8x8 face with the hat layer, cut from {@link #look}. Blocking. Null when there is no skin. */
+    static java.awt.image.BufferedImage face(String uuid) {
+        Kept<java.awt.image.BufferedImage> k = uuid == null ? null : FACES.get(uuid);
+        if (k != null && lookKnown(uuid)) return k.value();
+        Look look = look(uuid);
+        java.awt.image.BufferedImage head = null;
+        if (look != null) {
+            head = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics2D g = head.createGraphics();
+            g.drawImage(look.skin(), 0, 0, 8, 8, 8, 8, 16, 16, null);
+            g.drawImage(look.skin(), 0, 0, 8, 8, 40, 8, 48, 16, null);
+            g.dispose();
+        }
+        if (lookKnown(uuid)) FACES.put(uuid, new Kept<>(head, System.currentTimeMillis()));
+        return head;
     }
 
     private static HttpRequest.Builder request(String path) {

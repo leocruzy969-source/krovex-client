@@ -1,5 +1,6 @@
 package com.krovex.client.features;
 
+import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -16,7 +17,13 @@ public final class EmotePoses {
     private EmotePoses() {}
 
     /** Length of each emote in seconds, same order as Outfits.EMOTE_KEYS. Never over 6 (the cape server forgets them then). */
-    static final float[] SECONDS = {3.0f, 3.0f, 2.8f, 2.8f, 3.3f, 3.4f, 2.6f, 2.6f, 3.4f, 3.4f, 3.8f, 3.8f, 3.6f, 4.0f, 5.6f};
+    static final float[] SECONDS = {3.0f, 3.0f, 2.8f, 2.8f, 3.3f, 3.4f, 2.6f, 2.6f, 3.4f, 3.4f, 3.8f, 3.8f, 3.6f, 4.0f, 5.6f,
+            3.2f, 5.0f, 4.2f, 3.6f, 2.6f, 3.0f, 2.6f};
+
+    /** Duo emotes (since 0.1.314): with a player facing you doing the same one, both hands meet (see {@link EmoteDuo}). */
+    public static final int FIRST_DUO = 19;
+    /** When the hands meet, seconds into each duo emote (high five, handshake, fist bump). */
+    public static final float[] CONTACT = {1.0f, .95f, .9f};
 
     public static final int BODY = 0, HEAD = 1, RIGHT_ARM = 2, LEFT_ARM = 3, RIGHT_LEG = 4, LEFT_LEG = 5;
 
@@ -33,8 +40,10 @@ public final class EmotePoses {
         private float bodyPitch, bodyYaw, bodyRoll, headPitch, headYaw, headRoll, shrug;
         private final float[] foot = new float[6];                  // right x, z, up; left x, z, up
         private final Vector3f hips = new Vector3f();
+        /** Duo emotes: the spot on the right arm that touches the other hand (pixels of the arm). */
+        final Vector3f palm = new Vector3f();
 
-        Rig() { for (int i = 0; i < 6; i++) { at[i] = new Vector3f(); turn[i] = new Quaternionf(); } }
+        public Rig() { for (int i = 0; i < 6; i++) { at[i] = new Vector3f(); turn[i] = new Quaternionf(); } }
 
         private void clear() {
             hipX = drop = hipZ = lift = spin = bodyPitch = bodyYaw = bodyRoll = headPitch = headYaw = headRoll = shrug = 0;
@@ -71,6 +80,38 @@ public final class EmotePoses {
             length[part] = Math.clamp(d.length() / HAND, .84f, 1.12f);
             d.normalize();
             turn[part].rotationTo(0, 1, 0, d.x, d.y, d.z);
+        }
+
+        /** The {@link #palm} on a spot (model space), without twisting the arm sideways; it gets at most 15% longer. */
+        private void reach(int part, Vector3f spot) {
+            Vector3f v = new Vector3f(spot).sub(at[part]);
+            float side = palm.x * palm.x + palm.z * palm.z;
+            length[part] = Math.clamp((float) Math.sqrt(Math.max(1, v.lengthSquared() - side)) / palm.y, .72f, 1.15f);
+            Vector3f a = new Vector3f(palm.x, palm.y * length[part], palm.z).normalize(), b = v.normalize();
+            Vector3f a2 = new Vector3f(1, 0, 0).fma(-a.x, a).normalize(), b2 = new Vector3f(1, 0, 0).fma(-b.x, b).normalize();
+            Matrix3f from = new Matrix3f(a, a2, a.cross(a2, new Vector3f())), to = new Matrix3f(b, b2, b.cross(b2, new Vector3f()));
+            to.mul(from.transpose()).getNormalizedRotation(turn[part]);
+        }
+
+        /** Duo emotes: the body at the contact ({@code k} = how much of it): the right shoulder comes forward, the head looks at the other one. */
+        private void stance(int kind, float k, float rise, float bend, float higher) {
+            bodyYaw = (kind == 0 ? -.42f : kind == 1 ? -.3f : -.4f) * k;
+            bodyPitch = (kind == 0 ? .08f : .1f) * k + .05f * bend;
+            bodyRoll = (kind == 0 ? .12f : 0) * k;
+            headYaw = (kind == 0 ? .5f : kind == 1 ? .3f : .25f) * k;
+            headPitch = (kind == 0 ? -.12f : kind == 1 ? .06f : .03f) * k - (float) Math.atan(higher / 20) * .7f * k;
+            shrug = (kind == 0 ? .9f : 0) * k;
+            drop = bend - Math.min(rise, .8f);               // on tiptoe first, then a hop
+            lift = Math.max(0, rise - .8f);
+            torso();
+        }
+
+        /** The whole figure turned about its middle line, then moved over the ground. */
+        private void place(float yaw, float x, float z) {
+            for (int i = 0; i < 6; i++) {
+                at[i].rotateY(yaw).add(x, 0, z);
+                turn[i].rotateLocalY(yaw);
+            }
         }
 
         /** Moves a part from the arm pose it has now toward the one {@code other} gives it. */
@@ -144,7 +185,10 @@ public final class EmotePoses {
     // ------------------------------------------------------------------ the emotes
 
     /** Poses {@code r} for emote {@code index} at {@code t} seconds. {@code lookPitch / lookYaw}: where the player looks (radians). */
-    public static void pose(Rig r, int index, float t, float lookPitch, float lookYaw) {
+    public static void pose(Rig r, int index, float t, float lookPitch, float lookYaw) { pose(r, index, t, lookPitch, lookYaw, null); }
+
+    /** The same; {@code meet} = the one who joins a duo emote, null = nobody. */
+    public static void pose(Rig r, int index, float t, float lookPitch, float lookYaw, EmoteDuo.Meet meet) {
         r.clear();
         float len = SECONDS[index];
         float breath = sin(t * 2.6f);
@@ -164,7 +208,15 @@ public final class EmotePoses {
             case 11 -> flex(r, t);
             case 12 -> laugh(r, t);
             case 13 -> jacks(r, t);
-            default -> twerk(r, t);
+            case 14 -> twerk(r, t);
+            case 15 -> spin(r, t);
+            case 16 -> sit(r, t);
+            case 17 -> headbang(r, t);
+            case 18 -> victory(r, t);
+            default -> {
+                duo(r, index - FIRST_DUO, t, meet);
+                return;
+            }
         }
         r.finish();
     }
@@ -473,5 +525,174 @@ public final class EmotePoses {
         // the last part: one hand in the air
         float wave = hold(t, 3.4f, 3.7f, 4.5f, 4.75f);
         r.toward(RIGHT_ARM, wave, () -> r.arm(RIGHT_ARM, -.55f - .25f * lr, -.75f, -1));
+    }
+
+    /** A small bend, up on the toes, arms out, one full turn pulling the arms in on the way, and a "ta-da" at the end. */
+    private static void spin(Rig r, float t) {
+        float bend = dip(t, .32f, .18f) + dip(t, 2.5f, .2f), toes = hold(t, .38f, .58f, 2.3f, 2.48f);
+        float out = ease(t, .12f, .42f), in = hold(t, .95f, 1.3f, 1.85f, 2.2f), tada = snap(t, 2.55f, 3.2f);
+        r.spin = 2 * PI * ease(t, .45f, 2.35f);
+        r.lift = 1.3f * toes;
+        r.drop = 1.2f * bend;
+        r.bodyPitch += .08f * bend - .04f * toes;
+        r.headPitch = -.08f * toes - .1f * tada;
+        r.headRoll = .06f * in;
+        r.feet(1.9f + .9f * tada, 0, 1.9f + .9f * tada, 0);
+        r.foot[2] = r.foot[5] = 1.3f * toes;
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, out * (1 - Math.min(1, tada)), () -> r.arm(RIGHT_ARM, -1, .12f, -.15f));
+        r.toward(LEFT_ARM, out * (1 - Math.min(1, tada)), () -> r.arm(LEFT_ARM, 1, .12f, -.15f));
+        r.toward(RIGHT_ARM, in, () -> r.hand(RIGHT_ARM, r.onBody(-.8f, 5, -4.4f)));
+        r.toward(LEFT_ARM, in, () -> r.hand(LEFT_ARM, r.onBody(.8f, 5.4f, -4.4f)));
+        r.toward(RIGHT_ARM, tada, () -> r.arm(RIGHT_ARM, -.75f, -.75f, -.3f));
+        r.toward(LEFT_ARM, tada, () -> r.arm(LEFT_ARM, .75f, -.75f, -.3f));
+    }
+
+    /** Sits down on the ground, legs out in front, hands on the lap; leans back on the hands, looks around, gets up. */
+    private static void sit(Rig r, float t) {
+        float down = ease(t, .1f, .95f) * (1 - ease(t, 4.15f, 4.85f));
+        float lean = hold(t, 1.9f, 2.4f, 3.4f, 3.9f), look = sin((t - 1.1f) * 1.4f) * hold(t, 1, 1.4f, 3.9f, 4.2f);
+        float kick = Math.max(0, sin((t - 1.2f) * 5)) * hold(t, 1.1f, 1.3f, 1.8f, 1.95f);
+        r.drop = 9.4f * down;
+        r.hipZ = 1.5f * down;
+        r.bodyPitch = .1f * dip(t, .35f, .3f) - .08f * down - .22f * lean;
+        r.headPitch = .1f * down + .12f * lean;
+        r.headYaw = .5f * look;
+        r.feet(2.6f, -9.5f * down, 2.5f, -9.2f * down);
+        r.foot[2] = 1.6f * kick * down;
+        r.foot[5] = 1.6f * Math.max(0, sin((t - 1.2f) * 5 + PI)) * hold(t, 1.1f, 1.3f, 1.8f, 1.95f) * down;
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, down, () -> r.hand(RIGHT_ARM, r.onBody(-2.8f, 11, -6.6f)));
+        r.toward(LEFT_ARM, down, () -> r.hand(LEFT_ARM, r.onBody(2.8f, 11, -6.6f)));
+        r.toward(RIGHT_ARM, lean, () -> r.arm(RIGHT_ARM, -.3f, 1, .75f));
+        r.toward(LEFT_ARM, lean, () -> r.arm(LEFT_ARM, .3f, 1, .75f));
+    }
+
+    /** Wide stance, head and shoulders banging to the beat; rock horns in the air, then air guitar. */
+    private static void headbang(Rig r, float t) {
+        float on = ease(t, .1f, .5f) * (1 - ease(t, 3.7f, 4.05f));
+        float beat = .5f + .5f * sin(t * 2 * PI * 2.2f - PI / 2);
+        float horns = hold(t, .2f, .5f, 1.95f, 2.3f), guitar = hold(t, 2.05f, 2.4f, 3.65f, 3.95f);
+        float strum = sin(t * 2 * PI * 4.4f);
+        r.drop = (.5f + .9f * beat) * on;
+        r.bodyPitch += (.06f + .2f * beat) * on;
+        r.bodyRoll = .05f * sin(t * PI * 1.1f) * on;
+        r.headPitch = (-.25f + .75f * beat) * on;
+        r.headRoll = .08f * sin(t * PI * 1.1f) * on;
+        r.feet(2.1f + 1.6f * on, -.4f * on, 2.1f + 1.6f * on, .6f * on);
+        r.torso();
+        r.arm(RIGHT_ARM, -.15f, 1, 0);
+        r.arm(LEFT_ARM, .15f, 1, 0);
+        r.toward(RIGHT_ARM, horns, () -> r.arm(RIGHT_ARM, -.38f, -1, -.35f - .3f * beat));
+        r.toward(LEFT_ARM, horns, () -> r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f)));
+        r.toward(LEFT_ARM, guitar, () -> r.arm(LEFT_ARM, .95f, .25f, -.55f));          // the neck of the guitar
+        r.toward(RIGHT_ARM, guitar, () -> r.hand(RIGHT_ARM, r.onBody(-.6f, 9.4f + 1.4f * strum, -4.8f)));
+    }
+
+    // ------------------------------------------------------------------ duo emotes
+
+    /** The height the hands go for when nobody is there (pixels over the ground). */
+    private static final float[] ALONE = {32.4f, 17.9f, 21.7f};
+
+    /**
+     * Duo emotes: get ready, both hands meet at {@link #CONTACT} on the line between the two players, let go. With a
+     * partner ({@code m}) the whole drawn figure turns to them and walks to its place beside that line, so the hands really touch.
+     */
+    private static void duo(Rig r, int kind, float t, EmoteDuo.Meet m) {
+        float hit = CONTACT[kind], ready = EmoteDuo.WAIT[kind], near = m == null ? 0 : EmoteDuo.soft(m.close);
+        float y = 24 - (m == null ? ALONE[kind] : mix(ALONE[kind], m.height, near)), higher = m == null ? 0 : m.higher * near;
+        // the stance at the contact: it says where the shoulder is, and so where to stand
+        float middle = kind == 1 ? 1 : m != null && m.slim ? -.5f : -1;
+        r.palm.set(middle, kind == 2 ? 10 : 8, kind == 0 ? 2 : 0);
+        r.stance(kind, 1, 0, 0, higher);
+        float over = r.at[RIGHT_ARM].y - y, up = kind == 2 ? 8.6f : 8.3f, rise = 0, bend = 0;
+        if (over > up) { rise = Math.min(over - up, 7); over = up; }
+        if (over < -5) { bend = Math.min(-5 - over, 3.4f); over += bend; }
+        r.stance(kind, 1, rise, bend, higher);
+        over = r.at[RIGHT_ARM].y - y;
+        float reach = r.palm.y * 1.03f, ahead = (float) Math.sqrt(Math.max(kind == 0 ? 7 : 4, reach * reach + r.palm.z * r.palm.z - over * over));
+        float line = r.at[RIGHT_ARM].x + middle, stand = ahead - r.at[RIGHT_ARM].z;
+        Vector3f spot = r.spot(line, y, -stand);
+        if (kind != 1) for (int i = 0; i < 14; i++) {        // the part of the hand that is in front there
+            r.reach(RIGHT_ARM, spot);
+            Vector3f l = r.turn[RIGHT_ARM].transformInverse(new Vector3f(0, 0, -1));
+            r.palm.y = mix(r.palm.y, kind == 2 ? 10 : 8 + 2 * Math.clamp((l.y - .18f) / .4f, 0, 1), .5f);
+            r.palm.z = mix(r.palm.z, 2 * Math.clamp(l.z / .4f, -1, 1), .5f);
+            reach = r.palm.y * 1.03f;
+            ahead = (float) Math.sqrt(Math.max(kind == 0 ? 7 : 4, reach * reach + r.palm.z * r.palm.z - over * over));
+            stand = ahead - r.at[RIGHT_ARM].z;
+            spot.z = -stand;
+        }
+
+        // the moves
+        float till = hit + (kind == 0 ? .1f : kind == 1 ? 1.15f : .07f), in = ease(t, .08f, ready - .03f);
+        float k = Math.clamp((t - ready - .02f) / (hit - ready - .02f), 0, 1);
+        float go = kind == 1 ? ease(t, ready, hit) : k * k, back = ease(t, till, till + (kind == 2 ? .3f : .45f));
+        float at = ease(t, ready, hit - .02f) * (1 - ease(t, till, till + .55f)), touch = go * (1 - back);
+        float down = kind == 0 ? ease(t, 1.75f, 2.35f) : kind == 1 ? ease(t, 2.2f, 2.75f) : ease(t, 1.05f, 1.35f);
+        float raised = in * (1 - down), free = 1 - at;
+        r.clear();
+        r.stance(kind, at, rise * at, bend * at, higher);
+        float shake = kind == 1 ? sin((t - hit) * 2 * PI * 2.4f) * hold(t, hit, hit + .15f, hit + .95f, hit + 1.15f) : 0;
+        float boom = kind == 2 ? hold(t, 1.02f, 1.3f, 2.0f, 2.5f) : 0;
+        r.bodyPitch += .012f * sin(t * 2.6f) * free - (kind == 0 ? .05f : 0) * raised * free - .06f * boom;
+        r.bodyYaw += (kind == 0 ? .16f : 0) * raised * free;
+        r.headPitch += (kind == 0 ? -.1f * raised * free : 0) + .03f * shake - .1f * boom;
+        r.lift += kind == 2 ? .8f * arc(t, 1.05f, 1.45f) : 0;
+        r.feet(2.3f, .3f, 2.3f, -1.3f * raised);
+        float walk = m == null ? 0 : m.step * (1 - ease(t, till + .1f, till + (kind == 1 ? .75f : .95f)));
+        if (walk > 0 && walk < 1) {                          // steps on the way
+            float way = Math.abs(m.far / 2 - stand), steps = Math.max(1, Math.round(way / 8)), p = walk * steps * PI, big = Math.min(1, way / 6) * sin(walk * PI);
+            for (int i = 0; i < 2; i++) {
+                float s = i == 0 ? 1 : -1;
+                r.foot[i * 3 + 1] += 3.6f * s * sin(p) * big;
+                r.foot[i * 3 + 2] += 1.6f * Math.max(0, s * cos(p)) * big;
+            }
+        }
+        r.torso();
+        // right arm: hangs, gets ready, reaches the spot
+        float pitch = kind == 0 ? -3.25f : kind == 1 ? -1.05f : -1.2f;
+        r.turn[RIGHT_ARM].set(r.turn[BODY]).rotateZ(mix(.06f, kind == 0 ? -.1f : .1f, raised)).rotateX(pitch * raised);
+        r.length[RIGHT_ARM] = 1 - (kind == 2 ? .16f * raised : 0);
+        spot.y += 1.3f * shake;
+        r.toward(RIGHT_ARM, touch, () -> r.reach(RIGHT_ARM, spot));
+        r.arm(LEFT_ARM, .08f, 1, 0);
+        if (kind == 0) r.toward(LEFT_ARM, raised * .6f, () -> r.hand(LEFT_ARM, r.onBody(5.6f, 9.5f, -.6f)));
+        if (boom > 0) {
+            r.toward(RIGHT_ARM, boom, () -> r.arm(RIGHT_ARM, -.9f, -.65f, -.2f));
+            r.toward(LEFT_ARM, boom, () -> r.arm(LEFT_ARM, .9f, -.65f, -.2f));
+        }
+        r.finish();
+        if (m == null || walk <= 0) return;
+        float turn = m.turn * EmoteDuo.soft(walk * 1.5f), c = cos(m.turn), s = sin(m.turn), way = m.far / 2 - stand;
+        r.place(turn, (m.dirX * way - c * line) * walk, (m.dirZ * way + s * line) * walk);
+    }
+
+    /** Fists in, a little jump into a V with both arms, held with a shake, then two "yes!" fist pumps. */
+    private static void victory(Rig r, float t) {
+        float load = hold(t, .08f, .4f, .42f, .6f), v = snap(t, .55f, 3) * (1 - ease(t, 2.0f, 2.3f));
+        float hop = arc(t, .58f, 1.0f), shake = sin(t * 26) * hold(t, 1.05f, 1.2f, 1.8f, 1.95f);
+        float pumps = hold(t, 2.05f, 2.3f, 3.15f, 3.4f), pump = .5f - .5f * cos((t - 2.3f) * 2 * PI * 1.25f);
+        r.lift = 2.6f * hop;
+        r.drop = 1.8f * load + 1.1f * dip(t, 1.04f, .14f) + .7f * pump * pumps;
+        r.bodyPitch += .16f * load - .08f * v + .12f * pump * pumps;
+        r.headPitch = .12f * load - .35f * v - .1f * pumps;
+        r.headRoll = .04f * shake;
+        r.hipX = -.6f * pumps;
+        r.feet(2.6f + .6f * v, 0, 2.6f + .6f * v, 0);
+        r.foot[2] = r.foot[5] = 1.4f * hop;
+        r.torso();
+        r.arm(RIGHT_ARM, -.12f, 1, 0);
+        r.arm(LEFT_ARM, .12f, 1, 0);
+        r.toward(RIGHT_ARM, load, () -> r.hand(RIGHT_ARM, r.onBody(-2.4f, 6, -5.2f)));
+        r.toward(LEFT_ARM, load, () -> r.hand(LEFT_ARM, r.onBody(2.4f, 6, -5.2f)));
+        r.toward(RIGHT_ARM, v, () -> r.arm(RIGHT_ARM, -.62f, -1, -.18f + .06f * shake));
+        r.toward(LEFT_ARM, v, () -> r.arm(LEFT_ARM, .62f, -1, -.18f - .06f * shake));
+        r.toward(RIGHT_ARM, pumps, () -> r.arm(RIGHT_ARM, -.45f, -1 + 1.25f * pump, -.35f - .4f * pump));
+        r.toward(LEFT_ARM, pumps, () -> r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f)));
     }
 }

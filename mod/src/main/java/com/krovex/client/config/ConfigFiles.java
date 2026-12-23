@@ -85,6 +85,9 @@ public final class ConfigFiles {
         save(file, text);
     }
 
+    /** True when this run never got to read {@code file}, so it is not saved either. */
+    public static boolean leftAlone(Path file) { return LEFT_ALONE.contains(SafeFiles.key(file)); }
+
     /** The same as {@link #writeAtomic}, without the checked exception. */
     public static void save(Path file, String text) {
         if (!LEFT_ALONE.contains(SafeFiles.key(file))) SafeFiles.write(file, text);

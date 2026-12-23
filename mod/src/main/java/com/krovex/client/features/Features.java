@@ -52,6 +52,15 @@ public final class Features {
         return com.krovex.client.gui.kx.Kx.accentMap(accent, look.hue(), look.sat(), look.bright());
     }
 
+    /**
+     * Minecraft's own Hide Lightning Flashes option (also "No flashing" in Krovex Settings > Accessibility). Everything of
+     * Krovex that flashes the sky or the screen asks here; there is no second setting.
+     */
+    public static boolean noFlashing() {
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        return mc != null && mc.options != null && mc.options.getHideLightningFlashes().getValue();
+    }
+
     // ---- Player Outline / Block Outline
     public static boolean playerOutline() { return on("player-outline"); }
     public static boolean blockOutline() { return on("block-outline"); }
@@ -87,6 +96,8 @@ public final class Features {
 
     // ---- Motion Controls: each toggle ON means "that motion is switched OFF"
     public static boolean noBob() { return on("motion-controls") && flag("motion-controls", "bob", true); }
+    /** First-person hand bob (separate from the camera bob). */
+    public static boolean noHandBob() { return on("motion-controls") && flag("motion-controls", "handbob", true); }
     public static boolean noHurtShake() { return on("motion-controls") && flag("motion-controls", "shake", true); }
     public static boolean noSprintFov() { return on("motion-controls") && flag("motion-controls", "fov", false); }
     public static boolean noPortalWobble() { return on("motion-controls") && flag("motion-controls", "portal", false); }

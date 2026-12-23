@@ -31,6 +31,13 @@ public final class PackArt {
     private PackArt() {}
 
     static final int[][] STICK = {{137, 103, 39}, {104, 78, 30}, {73, 54, 21}, {40, 30, 11}};
+    /**
+     * The colours a handle is drawn with in the game's own tool textures: the stick (every material but netherite) and
+     * netherite's dark grip. Matched (almost) exactly: a loose match also caught the dark shading of golden and copper
+     * items and the outlines of iron, stone and netherite ones, which then kept their own brown / grey and showed up as
+     * colours nobody picked (golden armor came out with orange-brown edges).
+     */
+    static final int[][] HANDLE_PX = {{137, 103, 39}, {104, 78, 30}, {73, 54, 21}, {40, 30, 11}, {47, 33, 34}, {96, 52, 50}, {115, 69, 67}};
     static final Map<String, int[][]> HANDLES = Map.of("wood", new int[][] {{59, 47, 42}, {112, 88, 72}},
             "dark", new int[][] {{22, 22, 28}, {62, 62, 76}}, "white", new int[][] {{150, 150, 162}, {236, 236, 242}});
 
@@ -40,6 +47,113 @@ public final class PackArt {
     // ------------------------------------------------------------------ vanRecolor
 
     /** vanRecolor(cv, r, {tool}): every pixel keeps its place and shading, only the colour ramp changes. */
+    /** An armor trim material palette (8 x 1) in colour s; every pixel keeps its brightness so the trim keeps its shading. */
+    public static Img trimPalette(Img v, Px.Shades s) {
+        Img o = new Img(v.w, v.h);
+        for (int i = 0; i < v.px.length; i++) {
+            int p = v.px[i], a = p >>> 24;
+            double l = Px.lum(new int[] {p >> 16 & 255, p >> 8 & 255, p & 255});
+            int[] c = l > .5 ? Px.mix(s.A(), s.L(), Math.min(1, (l - .5) * 2.2)) : Px.mix(s.D(), s.A(), l * 2);
+            o.px[i] = a << 24 | (c[0] & 255) << 16 | (c[1] & 255) << 8 | (c[2] & 255);
+        }
+        return o;
+    }
+
+    /**
+     * A Bedwars block, cleaned up: the block keeps its own (team) colour but loses most of its noise. Wool, terracotta and
+     * end stone become a soft flat fill with a faint bevel; glass becomes a clear pane with a thin frame. {@code edge}
+     * (null = none) draws a 1-pixel border in that colour, the glass frame too. A pane top is only the frame strip.
+     */
+    public static Img bedwarsBlock(Img v, int[] edge, boolean glass, boolean pane) {
+        int w = v.w, h = v.h;
+        long r = 0, g = 0, b = 0, n = 0;
+        for (int p : v.px) if ((p >>> 24) > 20) { r += p >> 16 & 255; g += p >> 8 & 255; b += p & 255; n++; }
+        if (n == 0) return v;
+        int[] avg = {(int) (r / n), (int) (g / n), (int) (b / n)};
+        Img o = new Img(w, h);
+        int bw = Math.max(1, w / 16);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x, p = v.px[i];
+            boolean border = x < bw || y < bw || x >= w - bw || y >= h - bw;
+            int[] c;
+            int a;
+            if (pane) {                                                      // the pane's edge strip: same shape, frame colour
+                if ((p >>> 24) == 0) continue;
+                c = edge != null ? edge : Px.mix(avg, Px.WHITE, .35);
+                a = 255;
+            } else if (glass) {
+                int[] tint = avg;
+                if (border) { c = edge != null ? edge : Px.mix(tint, Px.WHITE, .35); a = 255; }
+                else {
+                    boolean shine = (x - y == w / 4 || x - y == w / 4 + bw || x - y == -w / 3);
+                    c = shine ? Px.mix(tint, Px.WHITE, .7) : tint;
+                    a = shine ? 150 : Math.max(36, Math.min(110, (p >>> 24) / 2));
+                }
+            } else {
+                int[] own = {p >> 16 & 255, p >> 8 & 255, p & 255};
+                c = Px.mix(own, avg, .78);                                    // most of the noise gone, a little texture kept
+                boolean top = y < bw * 2 || x < bw * 2, low = y >= h - bw * 2 || x >= w - bw * 2;
+                if (top) c = Px.mix(c, Px.WHITE, .1);
+                else if (low) c = Px.mix(c, Px.BLACK, .12);
+                if (border && edge != null) c = edge;
+                a = 255;
+            }
+            o.px[i] = a << 24 | (Px.c8(c[0]) & 255) << 16 | (Px.c8(c[1]) & 255) << 8 | (Px.c8(c[2]) & 255);
+        }
+        return o;
+    }
+
+    /** Minecraft's font sheet with its white glyphs multiplied by colour c (the game draws the shadow from it). */
+    public static Img tintFont(Img v, int[] c) {
+        Img o = new Img(v.w, v.h);
+        for (int i = 0; i < v.px.length; i++) {
+            int p = v.px[i], a = p >>> 24;
+            if (a == 0) continue;
+            int r = (p >> 16 & 255) * c[0] / 255, g = (p >> 8 & 255) * c[1] / 255, b = (p & 255) * c[2] / 255;
+            o.px[i] = a << 24 | r << 16 | g << 8 | b;
+        }
+        return o;
+    }
+
+    /**
+     * AppleSkin's own pictures for a pack whose hunger icons are in the pack colour: assets/appleskin/textures/icons.png
+     * (AppleSkin 3.x reads its saturation overlay from it: row y 0 = the four saturation steps, row y 9 = the same while
+     * hungry, row y 18 = the exhaustion bar, 81 wide) and the tooltip's hunger outline sprite. The saturation outline is
+     * traced around the outer edge of the icon shape (food_full over food_empty), so it always fits the icons, in a
+     * lighter tone of the pack colour than the icons themselves.
+     */
+    public static Img[] appleSkin(Img full, Img empty, Recipe r) {
+        Shades s = Px.shades(r.s("c1"));
+        int[] ring = mix(s.L(), WHITE, 0.3), hungry = mix(mix(s.L(), new int[] {128, 190, 72}, 0.45), WHITE, 0.15);
+        boolean[] shape = new boolean[81];
+        for (Img i : new Img[] {empty, full}) {
+            if (i == null) continue;
+            for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++)
+                if (x < i.w && y < i.h && (i.get(x, y) >>> 24) >= 24) shape[y * 9 + x] = true;
+        }
+        List<int[]> edge = new ArrayList<>();
+        for (int y = 0; y < 9; y++)
+            for (int x = 0; x < 9; x++) {
+                if (!shape[y * 9 + x]) continue;
+                boolean out = x == 0 || y == 0 || x == 8 || y == 8 || !shape[y * 9 + x - 1] || !shape[y * 9 + x + 1] || !shape[(y - 1) * 9 + x] || !shape[(y + 1) * 9 + x];
+                if (out) edge.add(new int[] {x, y});
+            }
+        // steps fill from the bottom-right, the way AppleSkin's own outline grows
+        edge.sort((a, b) -> Integer.compare(b[0] + b[1], a[0] + a[1]));
+        Img icons = new Img(256, 256), tip = new Img(9, 9);
+        for (int step = 0; step < 4; step++) {
+            int n = (int) Math.ceil(edge.size() * (step + 1) / 4.0);
+            for (int k = 0; k < n; k++) {
+                int[] e = edge.get(k);
+                icons.set(step * 9 + e[0], e[1], Px.argb(ring));
+                icons.set(step * 9 + e[0], 9 + e[1], Px.argb(hungry));
+            }
+        }
+        for (int[] e : edge) tip.set(e[0], e[1], Px.argb(ring));
+        for (int y = 18; y < 27; y++) for (int x = 0; x < 81; x++) if ((x + y) % 2 == 1) icons.set(x, y, Px.argb(ring, 125 / 255.0));
+        return new Img[] {icons, tip};
+    }
+
     public static Img recolor(Img cv, Recipe r, boolean tool) {
         Img c = cv.copy();
         int[] d = c.px;
@@ -83,7 +197,7 @@ public final class PackArt {
 
     private static boolean isStick(int p) {
         int r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255;
-        for (int[] k : STICK) if (Math.abs(r - k[0]) + Math.abs(g - k[1]) + Math.abs(b - k[2]) < 40) return true;
+        for (int[] k : HANDLE_PX) if (Math.abs(r - k[0]) + Math.abs(g - k[1]) + Math.abs(b - k[2]) <= 3) return true;
         return false;
     }
 
@@ -135,7 +249,7 @@ public final class PackArt {
 
     /**
      * laceAnim: flowing light lines inside the item and flickering wisps around its outline, 63 frames with a margin
-     * of 2 texture pixels on every side, the way the Tridentsz animated packs are built.
+     * of 2 texture pixels on every side, the way animated packs are built.
      */
     static Tex lace(Img cv, Recipe r, Anim anim) {
         int n = cv.w;
@@ -262,6 +376,51 @@ public final class PackArt {
         return c;
     }
 
+    /** The off-hand slot next to the hotbar in the hotbar's look: 116 x 96 (4 x the 29 x 24 sprite), the slot on the left or right. */
+    public static Img offhand(Recipe r, boolean left) {
+        Img c = new Img(116, 96);
+        Graphics2D g = c.g();
+        var shape = rr(left ? 2 : 30, 6, 84, 84, 22);          // vanilla: the slot is x 0..22 (left) or 7..29 (right), y 1..23
+        g.setColor(new Color(10, 10, 14, (int) Px.jr((r.s("hotbar").equals("solid") ? 0.86 : 0.42) * 255)));
+        g.fill(shape);
+        g.setStroke(new BasicStroke(3));
+        String o = r.s("outline");
+        g.setColor(o.equals("pack") ? Px.awt(Px.shades(r.s("c1")).A()) : o.equals("white") ? Color.WHITE : new Color(200, 200, 205, 242));
+        g.draw(shape);
+        g.dispose();
+        return c;
+    }
+
+    /** A menu button, 200 x 20 (nine-slice, border 3): 0 normal, 1 hovered, 2 disabled. "pack" fills with the pack colour, "glass" is dark with a pack-colour edge. */
+    public static Img button(Recipe r, int state) {
+        Img c = new Img(200, 20);
+        Shades s = Px.shades(r.s("c1")), t = r.b("two") ? Px.shades(r.s("c2")) : s;
+        boolean glass = r.s("buttons").equals("glass");
+        for (int y = 0; y < 20; y++)
+            for (int x = 0; x < 200; x++) {
+                boolean corner = (x == 0 || x == 199) && (y == 0 || y == 19);
+                if (corner) continue;
+                boolean edge = x == 0 || x == 199 || y == 0 || y == 19;
+                int[] col;
+                double a;
+                if (state == 2) { col = edge ? new int[] {70, 70, 78} : new int[] {28, 28, 33}; a = edge ? 0.85 : 0.75; }
+                else if (edge) { col = state == 1 ? WHITE : glass ? s.A() : mix(s.D(), Px.BLACK, 0.35); a = 1; }
+                else {
+                    double v = y / 19.0, k = (double) x / 199;
+                    if (glass) { col = mix(new int[] {14, 14, 20}, s.D(), state == 1 ? 0.45 : 0.22); col = mix(col, Px.BLACK, v * 0.25); a = 0.82; }
+                    else {
+                        int[] top = state == 1 ? s.L() : s.A(), bottom = state == 1 ? s.A() : s.D();
+                        col = mix(top, bottom, v);
+                        if (t != s) col = mix(col, mix(t.L(), t.D(), v), k * 0.8);
+                        a = 1;
+                    }
+                    if (y == 1) col = mix(col, WHITE, 0.25);
+                }
+                c.blend(x, y, col[0], col[1], col[2], a);
+            }
+        return c;
+    }
+
     /** drawCrosshair(style): 15 x 15, white. */
     public static Img crosshair(String style) {
         Img c = new Img(15, 15);
@@ -272,6 +431,16 @@ public final class PackArt {
                 for (int y = 0; y < 15; y++) for (int q = 0; q < 15; q++) { double d = Math.hypot(q - 7, y - 7); if (d > 2.5 && d <= 3.6) c.fill(q, y, 1, 1, WHITE); }
                 c.fill(7, 7, 1, 1, WHITE);
             }
+            case "x" -> { for (int i = 0; i < 7; i++) if (i != 3) { c.fill(4 + i, 4 + i, 1, 1, WHITE); c.fill(10 - i, 4 + i, 1, 1, WHITE); } c.fill(7, 7, 1, 1, WHITE); }
+            case "corners" -> {
+                for (int[] k : new int[][] {{3, 3, 1, 1}, {11, 3, -1, 1}, {3, 11, 1, -1}, {11, 11, -1, -1}}) {
+                    c.fill(k[0], k[1], 1, 1, WHITE);
+                    c.fill(k[0] + k[2], k[1], 1, 1, WHITE);
+                    c.fill(k[0], k[1] + k[3], 1, 1, WHITE);
+                }
+                c.fill(7, 7, 1, 1, WHITE);
+            }
+            case "square" -> { c.fill(4, 4, 7, 1, WHITE); c.fill(4, 10, 7, 1, WHITE); c.fill(4, 5, 1, 5, WHITE); c.fill(10, 5, 1, 5, WHITE); }
             default -> { c.fill(4, 7, 7, 1, WHITE); c.fill(7, 4, 1, 7, WHITE); }
         }
         return c;
@@ -472,8 +641,26 @@ public final class PackArt {
         double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
         dx /= len; dy /= len; dz /= len;
         double ax = Math.abs(dx), az = Math.abs(dz), hi = Math.max(ax, az), lo = Math.min(ax, az), e = Math.abs(dy);
+        if (PackSkies.color(style, hi, lo, e, P.s(), P.t(), P.dark(), out)) return;
         double[] c;
-        if (style.equals("clouds")) {
+        if (style.equals("sunset")) {
+            int[] horizon = mix(mix(P.s.L(), WHITE, 0.2), new int[] {255, 170, 90}, 0.35), top = mix(P.dark, P.t.D(), 0.55);
+            int[] c0 = mix(horizon, top, Math.pow(e, 0.55));
+            double streak = fbm(hi * 1.6 + 3.3, e * 14 + 1.1, lo * 1.6 + 2.2, 4);
+            double band = sstep(0.55, 0.75, streak) * Math.exp(-Math.pow((e - 0.16) / 0.12, 2));
+            c = d(mix(c0, mix(P.t.L(), WHITE, 0.4), band * 0.7));
+        } else if (style.equals("aurora")) {
+            int[] c0 = mix(P.dark, mix(P.dark, P.s.D(), 0.5), 1 - e);
+            double wave = 0.38 + 0.16 * (fbm(hi * 1.3 + 4.1, 0.5, lo * 1.3 + 2.7, 3) - 0.5) * 2;
+            double curtain = Math.exp(-Math.pow((e - wave) / 0.09, 2)) + 0.6 * Math.exp(-Math.pow((e - wave - 0.17) / 0.06, 2));
+            double rays = 0.45 + 0.55 * fbm(hi * 14 + 1.9, e * 1.5, lo * 14 + 5.3, 2);
+            double k = Math.min(1, curtain * rays * 1.25);
+            int[] glow = mix(P.s.L(), P.t == P.s ? mix(P.s.L(), WHITE, 0.35) : P.t.L(), sstep(0.2, 0.7, e));
+            c = new double[] {c0[0] + glow[0] * k, c0[1] + glow[1] * k, c0[2] + glow[2] * k};
+            double sx = hi * 34 + 3.3, sy = e * 34 + 5.1, sz = lo * 34 + 8.7;
+            int cx = (int) Math.floor(sx), cyy = (int) Math.floor(sy), cz = (int) Math.floor(sz);
+            if (h3(cx, cyy, cz) > 0.992 && k < 0.3) { double bb = 0.7 * h3(cz, cx, cyy); c = new double[] {c[0] + 255 * bb, c[1] + 255 * bb, c[2] + 255 * bb}; }
+        } else if (style.equals("clouds")) {
             int[] base = mix(mix(P.t.L(), WHITE, 0.5), mix(P.s.A(), P.s.D(), 0.35), Math.pow(e, 0.7));
             double n = fbm(hi * 2.4 + 7.3, e * 4.6 + 3.1, lo * 2.4 + 1.7, 5), cov = sstep(0.5, 0.7, n) * (1 - 0.55 * sstep(0.7, 1, e));
             double lit = fbm(hi * 5 + 11, e * 8 + 2, lo * 5 + 6, 3);

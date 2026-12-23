@@ -204,7 +204,7 @@ final class SkyPage implements Page {
                     Pages.pickSky(s.id());
                     Kx.toast("Sky set to " + s.name());
                 } catch (Exception e) {
-                    Kx.toast("That image could not be used as a sky");
+                    Kx.toastFailed("That image could not be used as a sky");
                 }
             });
         }, "krovex-import-sky");

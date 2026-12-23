@@ -19,7 +19,8 @@ import java.util.List;
 
 /**
  * First-time setup in the new menu's look: the same panel, header, heading row and footer as {@link DeckMenuScreen}, with
- * the steps where the tabs are. Steps: colour, sky (every preset, with its real picture), HUD, menu key, "You're all set".
+ * the steps where the tabs are. Steps: colour, sky (every preset, with its real picture), HUD, menu key, menus (title
+ * screen and pause menu look, with a small drawn picture of each), "You're all set".
  * The screen itself ({@code KxWelcomeScreen}) owns the input events and the intro; every choice applies and saves at once.
  */
 public final class DeckWelcome {
@@ -39,15 +40,22 @@ public final class DeckWelcome {
         String menuKey();
         boolean listening();
         void listen();
+        /** The title look (TitleStyle.LABELS order) and the pause look (PauseStyle.LABELS order); picking saves at once. */
+        default int titleChoice() { return com.krovex.client.gui.kx.screens.title.TitleStyle.choice(); }
+        default void pickTitle(int i) { com.krovex.client.gui.kx.screens.title.TitleStyle.setChoice(i); }
+        default int pauseChoice() { return KxPrefs.pauseChoice(); }
+        default void pickPause(int i) { KxPrefs.setPauseChoice(i); }
     }
 
     private static final float X0 = DeckMenuScreen.GRID_LEFT, X1 = DeckMenuScreen.RIGHT, W = X1 - X0;
     private static final float TOP = DeckMenuScreen.BODY_T, BOTTOM = DeckMenuScreen.FOOT_T - 14;
-    private static final String[] STEPS = {"1  Colour", "2  Sky", "3  HUD", "4  Menu key"};
+    private static final String[] STEPS = {"1  Colour", "2  Sky", "3  HUD", "4  Menu key", "5  Menus"};
     private static final String[][] HEADINGS = {{"Pick your colour", "for every screen."}, {"Pick a sky", "to play under."},
-            {"Pick a HUD config", "to start with."}, {"Set your menu key", "to open Krovex."}, {"You're all set", "have fun."}};
+            {"Pick a HUD config", "to start with."}, {"Set your menu key", "to open Krovex."},
+            {"Choose your menus", "title and pause."}, {"You're all set", "have fun."}};
     private static final String[] NOTES = {"Change it any time on the Theme page.", "Scroll for more. Change it any time on the Sky page.",
-            "Switch or make your own on the Configs page.", "You can also change it in Controls."};
+            "Switch or make your own on the Configs page.", "You can also change it in Controls.",
+            "Change them any time on the title, pause and Options screens."};
     private static final String[] TAGS = {"All", "Calm", "Night", "Storm", "Vivid"};
     private static final int DONE = STEPS.length;
 
@@ -98,6 +106,7 @@ public final class DeckWelcome {
             if (!asked) {                                       // the pictures are made while the colour is being picked
                 asked = true;
                 for (SkyPreset s : data.skies()) data.picture(s);
+                loadMenuPictures();
             }
             backdrop();
             float rise = DeckAnim.reduced() ? 1 : DeckAnim.out(Math.clamp(shown / 1.1f, 0f, 1f));
@@ -112,6 +121,7 @@ public final class DeckWelcome {
                     case 1 -> skies();
                     case 2 -> profiles();
                     case 3 -> menuKey();
+                    case 4 -> menus();
                     default -> finished();
                 }
                 footer();
@@ -353,8 +363,10 @@ public final class DeckWelcome {
     }
 
     /** A preview picture scaled to w x h (covering it) with rounded corners. */
-    private static int[] cover(int[] src, int w, int h, double r) {
-        int sw = SkyPreviews.W, sh = SkyPreviews.H, taps = 3;
+    private static int[] cover(int[] src, int w, int h, double r) { return cover(src, SkyPreviews.W, SkyPreviews.H, w, h, r); }
+
+    static int[] cover(int[] src, int sw, int sh, int w, int h, double r) {
+        int taps = 3;
         double k = Math.min((double) sw / w, (double) sh / h), ox = (sw - w * k) / 2, oy = (sh - h * k) / 2;
         int[] out = new int[w * h];
         java.util.stream.IntStream.range(0, h).parallel().forEach(y -> {
@@ -426,14 +438,231 @@ public final class DeckWelcome {
         DeckType.drawCentre(Style.DESC, "It opens and closes the Krovex menu in game.", cx, y + 210, DeckTheme.TEXT_2);
     }
 
+    // ------------------------------------------------------------------ 5 menus
+
+    private static final String[] TITLE_LABELS = com.krovex.client.gui.kx.screens.title.TitleStyle.LABELS;
+    private static final String[] PAUSE_LABELS = com.krovex.client.gui.kx.screens.pause.PauseStyle.LABELS;
+    private static final String[] TITLE_LINES = {"Friends under your sky", "Your own landscape", "A hall onto your sky", "Buttons in a bar",
+            "Big Krovex cards", "Minecraft's own title"};
+    private static final String[] PAUSE_LINES = {"Glass cards, menu on the right", "Big cards with your skin", "Minecraft's own pause",
+            "The camera turns to you", "You in front, buttons in a bar"};
+
+    /** Screenshots of every look (assets/krovex-client/textures/menu_preview/<title|pause>_<key>.png), 320 x 180. */
+    private static final String[] TITLE_KEYS = {"lobby", "scene", "gateway", "dock", "classic", "vanilla"};
+    private static final String[] PAUSE_KEYS = {"new", "classic", "vanilla", "spotlight", "dock"};
+    private static final int MENU_W = 320, MENU_H = 180;
+    private static final java.util.Map<String, int[]> MENU_PIX = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile boolean menuAsked;
+
+    /** Reads the pictures once, off the render thread (step 1 is on screen meanwhile). */
+    private static void loadMenuPictures() {
+        if (menuAsked) return;
+        menuAsked = true;
+        Thread t = new Thread(() -> {
+            for (String[] g : new String[][] {TITLE_KEYS, PAUSE_KEYS}) {
+                String kind = g == TITLE_KEYS ? "title_" : "pause_";
+                for (String k : g) {
+                    try (var in = DeckWelcome.class.getResourceAsStream("/assets/krovex-client/textures/menu_preview/" + kind + k + ".png")) {
+                        if (in == null) continue;
+                        java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(in);
+                        if (img == null || img.getWidth() != MENU_W || img.getHeight() != MENU_H) continue;
+                        MENU_PIX.put(kind + k, img.getRGB(0, 0, MENU_W, MENU_H, null, 0, MENU_W));
+                    } catch (java.io.IOException | RuntimeException ignored) { }
+                }
+            }
+        }, "Krovex setup pictures");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Frees the pictures when the setup closes (they are only needed there). */
+    public static void dropMenuPictures() {
+        MENU_PIX.clear();
+        menuAsked = false;
+    }
+
+    /** Two rows of small pictures: the title screen looks, then the pause menu looks. Skipping keeps the defaults. */
+    private void menus() {
+        float total = menuRowH(TITLE_LABELS.length) + menuRowH(PAUSE_LABELS.length) + 12;
+        float y = TOP + Math.max(14, (VIEW_H - total) / 2);       // centred in the body
+        y = menuRow("title", "Title screen", TITLE_LABELS, TITLE_LINES, data.titleChoice(), data::pickTitle, true, y);
+        menuRow("pause", "Pause menu", PAUSE_LABELS, PAUSE_LINES, data.pauseChoice(), data::pickPause, false, y + 12);
+    }
+
+    /** Height of a row of {@code n} pictures with its heading. */
+    private static float menuRowH(int n) { return 22 + Math.round(((W - (n - 1) * 12) / n - 16) * .56f) + 8 + 52; }
+
+    private float menuRow(String key, String title, String[] labels, String[] lines, int cur, java.util.function.IntConsumer pick, boolean titles, float y) {
+        DeckType.draw(Style.EYEBROW, title, X0, y + 6, DeckTheme.MUTED);
+        y += 22;
+        int n = labels.length;
+        float cw = (W - (n - 1) * 12) / n, pich = Math.round((cw - 16) * .56f), ch = pich + 8 + 52;
+        for (int i = 0; i < n; i++) {
+            float x = X0 + i * (cw + 12);
+            int pickI = i;
+            boolean on = i == cur;
+            pickCard("setup:" + key + ":" + i, x, y, cw, ch, 14, on, () -> pick.accept(pickI));
+            String name = (titles ? "title_" + TITLE_KEYS[i] : "pause_" + PAUSE_KEYS[i]);
+            int[] px = MENU_PIX.get(name);
+            if (px != null) {
+                float pw = cw - 16;
+                DeckGfx.image("setup-menu|" + name, x + 8, y + 8, pw, pich, 0xFFFFFFFF, false, (w, h) -> cover(px, MENU_W, MENU_H, w, h, 6.0 * w / pw));
+                DeckGfx.ring(x + 8, y + 8, pw, pich, 6, DeckTheme.LINE_2);
+            } else menuPicture(titles, i, x + 8, y + 8, cw - 16, pich);      // picture missing: the drawn sketch
+            DeckType.draw(Style.NAV, DeckPauseKit.fit(Style.NAV, labels[i], cw - 24), x + 12, y + 8 + pich + 20, on ? DeckTheme.TEXT : DeckTheme.TEXT_2);
+            DeckType.draw(Style.LABEL, DeckPauseKit.fit(Style.LABEL, lines[i], cw - 24), x + 12, y + 8 + pich + 39, DeckTheme.MUTED);
+            if (on) {
+                float d = 20, tx = x + cw - 8 - 6 - d, ty = y + 8 + 6;
+                DeckGfx.box(tx, ty, d, d, d / 2, DeckControls.solid(DeckTheme.palette().accentArgb()), 0, 0);
+                DeckGfx.icon("M5 12l4 4 10-10", tx + 4, ty + 4, 12, 3, DeckPauseKit.onAccent());
+            }
+        }
+        return y + ch;
+    }
+
+    /**
+     * A small drawn picture of one menu look (not a screenshot): the parts that tell the looks apart, in their places.
+     * {@code titles} = the title screen looks (TitleStyle order), else the pause looks (PauseStyle order).
+     */
+    static void menuPicture(boolean titles, int i, float x, float y, float w, float h) {
+        float r = 4;                                 // small: square shapes are clipped, not rounded
+        int acc = DeckTheme.palette().accentArgb();
+        DeckGfx.clip(x, y, w, h);
+        try {
+            String look = titles ? TITLE_KEYS[i] : PAUSE_KEYS[i];
+            boolean world = !titles;                     // a pause menu has your world behind it
+            // ---- backdrop
+            if (titles && look.equals("classic")) {
+                DeckGfx.box(x, y, w, h, r, Grad.of(160, 0xFF2A1450, 0xFF0E0820), 0, 0);
+            } else if (titles && look.equals("gateway")) {
+                DeckGfx.box(x, y, w, h, r, Grad.of(180, 0xFF3A3A42, 0xFF1C1C22), 0, 0);
+                float aw = w * .36f, ax = x + (w - aw) / 2, ay = y + h * .18f;
+                DeckGfx.box(ax, ay, aw, h - (ay - y), aw / 2, Grad.of(180, 0xFF6FA8FF, 0xFFC9DEFF), 0, 0);
+                for (int k = 0; k < 4; k++) {               // stone blocks on the walls
+                    DeckGfx.rect(x + 6, y + 8 + k * h * .22f, w * .2f, 1, 0x40FFFFFF);
+                    DeckGfx.rect(x + w - 6 - w * .2f, y + 8 + k * h * .22f, w * .2f, 1, 0x40FFFFFF);
+                }
+                DeckGfx.rect(x, y + h * .86f, w, h * .14f, 0xFF2A2A30);
+            } else if (titles && look.equals("vanilla")) {
+                DeckGfx.box(x, y, w, h, r, Grad.of(180, 0xFF7B9FC9, 0xFF55704A), 0, 0);
+                DeckGfx.rect(x, y + h * .62f, w, h * .38f, 0xFF4A6A38);
+            } else {
+                landscape(x, y, w, h, r, world);
+            }
+            if (world && !look.equals("spotlight")) DeckGfx.rect(x, y, w, h, look.equals("vanilla") ? 0x73000000 : 0x8C0A0618);   // dimmed / blurred world
+            // ---- the parts
+            switch (look) {
+                case "lobby" -> {
+                    logoBar(x + w * .05f, y + h * .08f, w * .16f, 0xFFFFFFFF);
+                    for (int k = 0; k < 4; k++) DeckGfx.rect(x + w * (.33f + k * .1f), y + h * .09f, w * .06f, 2, k == 0 ? acc : 0xB3FFFFFF);
+                    player(x + w * .32f, y + h * .36f, h * .38f);
+                    player(x + w * .47f, y + h * .3f, h * .5f);
+                    player(x + w * .6f, y + h * .38f, h * .36f);
+                    DeckGfx.box(x + w * .72f, y + h * .5f, w * .24f, h * .42f, 5, Grad.solid(0xB3101018), 0x40FFFFFF, 0);
+                    pill(x + w * .74f, y + h * .74f, w * .2f, h * .11f, acc);
+                }
+                case "scene" -> {
+                    logoBar(x + w * .07f, y + h * .14f, w * .3f, 0xFFFFFFFF);
+                    for (int k = 0; k < 4; k++) pill(x + w * .07f, y + h * (.36f + k * .13f), w * .3f, h * .09f, k == 0 ? acc : 0x8CFFFFFF);
+                }
+                case "gateway" -> {
+                    logoBar(x + (w - w * .3f) / 2, y + h * .06f, w * .3f, 0xFFFFFFFF);
+                    for (int k = 0; k < 3; k++) pill(x + (w - w * .26f) / 2, y + h * (.52f + k * .13f), w * .26f, h * .09f, k == 0 ? acc : 0xB3FFFFFF);
+                }
+                case "dock" -> {
+                    player(x + w / 2, y + h * .2f, h * .56f);
+                    bar(x + w * .12f, y + h * .8f, w * .76f, h * .13f, acc);
+                }
+                case "classic" -> {
+                    if (titles) {
+                        logoBar(x + w * .07f, y + h * .1f, w * .3f, 0xFFFFFFFF);
+                        float cw = (w * .86f - 8) / 3, ch = h * .5f;
+                        for (int k = 0; k < 3; k++) {
+                            DeckGfx.box(x + w * .07f + k * (cw + 4), y + h * .32f, cw, ch, 6, Grad.of(160, 0x59FFFFFF, 0x1FFFFFFF), 0x40FFFFFF, 0);
+                            DeckGfx.rect(x + w * .07f + k * (cw + 4) + 5, y + h * .32f + ch - 9, cw * .5f, 3, 0xCCFFFFFF);
+                        }
+                        DeckGfx.rect(x + w * .07f + 5, y + h * .32f + 5, 10, 10, acc);
+                    } else {
+                        float cw = (w * .86f - 4) / 2;
+                        DeckGfx.box(x + w * .07f, y + h * .14f, cw, h * .72f, 6, Grad.of(160, 0x59FFFFFF, 0x1FFFFFFF), 0x40FFFFFF, 0);
+                        player(x + w * .07f + cw / 2, y + h * .24f, h * .52f);
+                        for (int k = 0; k < 4; k++)
+                            DeckGfx.box(x + w * .07f + cw + 4, y + h * (.14f + k * .185f), cw, h * .16f, 5, Grad.solid(k == 0 ? acc : 0x40FFFFFF), 0, 0);
+                    }
+                }
+                case "vanilla" -> {
+                    if (titles) logoBar(x + (w - w * .44f) / 2, y + h * .12f, w * .44f, 0xFFDDDDDD);
+                    float bw = w * .5f, bx = x + (w - bw) / 2;
+                    for (int k = 0; k < 4; k++) {
+                        float by = y + h * ((titles ? .38f : .2f) + k * .14f);
+                        DeckGfx.rect(bx, by, bw, h * .1f, 0xFF6F6F6F);
+                        DeckGfx.rect(bx, by + h * .1f - 1, bw, 1, 0xFF2E2E2E);
+                        DeckGfx.rect(bx + bw * .3f, by + h * .04f, bw * .4f, 1.5f, 0xCCFFFFFF);
+                    }
+                }
+                case "new" -> {
+                    player(x + w * .36f, y + h * .22f, h * .58f);
+                    for (int k = 0; k < 5; k++) pill(x + w * .66f, y + h * (.16f + k * .14f), w * .28f, h * .1f, k == 0 ? acc : 0x59FFFFFF);
+                    DeckGfx.box(x + w * .05f, y + h * .74f, w * .22f, h * .18f, 5, Grad.solid(0x40FFFFFF), 0x40FFFFFF, 0);
+                }
+                case "spotlight" -> {
+                    player(x + w * .3f, y + h * .12f, h * .8f);
+                    for (int k = 0; k < 5; k++) pill(x + w * .66f, y + h * (.16f + k * .14f), w * .28f, h * .1f, k == 0 ? acc : 0x80FFFFFF);
+                }
+                default -> { }
+            }
+        } finally {
+            DeckGfx.unclip();
+        }
+        DeckGfx.ring(x, y, w, h, r, DeckTheme.LINE_2);
+    }
+
+    /** A small block landscape: sky, hills, ground. */
+    private static void landscape(float x, float y, float w, float h, float r, boolean world) {
+        DeckGfx.box(x, y, w, h, r, Grad.of(180, world ? 0xFF8FB8F0 : 0xFF6E9BE8, 0xFFE8C9A8), 0, 0);
+        DeckGfx.box(x + w * .45f, y + h * .42f, w * .7f, h * .5f, h * .25f, Grad.solid(0xFF4F7D46), 0, 0);
+        DeckGfx.box(x - w * .1f, y + h * .5f, w * .7f, h * .5f, h * .25f, Grad.solid(0xFF5E8F4F), 0, 0);
+        DeckGfx.rect(x, y + h * .74f, w, h * .26f, 0xFF3E6B39);
+        DeckGfx.rect(x + w * .55f, y + h * .8f, w * .3f, h * .07f, 0xFF4F8FD0);
+    }
+
+    private static void logoBar(float x, float y, float w, int argb) {
+        DeckGfx.rect(x, y, w, 4, argb);
+        DeckGfx.rect(x, y + 7, w * .6f, 2, (argb & 0xFFFFFF) | 0x8C000000);
+    }
+
+    private static void pill(float x, float y, float w, float h, int argb) {
+        DeckGfx.box(x, y, w, h, h / 2, Grad.solid(argb), 0, 0);
+    }
+
+    /** The Dock's bar of buttons. */
+    private static void bar(float x, float y, float w, float h, int acc) {
+        DeckGfx.box(x, y, w, h, h / 2, Grad.solid(0x99101018), 0x40FFFFFF, 0);
+        float cw = (w - 12) / 5;
+        for (int k = 0; k < 5; k++) DeckGfx.box(x + 4 + k * (cw + 1), y + 3, cw - 2, h - 6, (h - 6) / 2, Grad.solid(k == 0 ? acc : 0x40FFFFFF), 0, 0);
+    }
+
+    /** A blocky player, {@code h} tall, its head's top centre at (cx, y). */
+    private static void player(float cx, float y, float h) {
+        float u = h / 32;
+        DeckGfx.rect(cx - 4 * u, y, 8 * u, 8 * u, 0xFFC99B76);                 // head
+        DeckGfx.rect(cx - 4 * u, y, 8 * u, 3 * u, 0xFF4A3222);                 // hair
+        DeckGfx.rect(cx - 4 * u, y + 8 * u, 8 * u, 12 * u, 0xFF2FA4B0);        // shirt
+        DeckGfx.rect(cx - 8 * u, y + 8 * u, 4 * u, 12 * u, 0xFF2A8F99);        // arms
+        DeckGfx.rect(cx + 4 * u, y + 8 * u, 4 * u, 12 * u, 0xFF2A8F99);
+        DeckGfx.rect(cx - 4 * u, y + 20 * u, 8 * u, 12 * u, 0xFF3C3F8F);       // legs
+    }
+
     // ------------------------------------------------------------------ done
 
     private void finished() {
-        float w = 520, h = 300, x = DeckMenuScreen.CENTRE_X - w / 2, y = TOP + (VIEW_H - h) / 2, ix = x + 30;
+        float w = 520, h = 384, x = DeckMenuScreen.CENTRE_X - w / 2, y = TOP + (VIEW_H - h) / 2, ix = x + 30;
         DeckPauseKit.card(x, y, w, h, 20);
         String active = data.activeSky(), sky = "Vanilla";
         for (SkyPreset s : data.skies()) if (s.id().equals(active)) sky = s.name();
-        String[][] rows = {{"Colour", lookName(data.look())}, {"Sky", sky}, {"HUD config", data.activeProfile()}, {"Menu key", data.menuKey()}};
+        String[][] rows = {{"Colour", lookName(data.look())}, {"Sky", sky}, {"HUD config", data.activeProfile()}, {"Menu key", data.menuKey()},
+                {"Title screen", TITLE_LABELS[Math.clamp(data.titleChoice(), 0, TITLE_LABELS.length - 1)]},
+                {"Pause menu", PAUSE_LABELS[Math.clamp(data.pauseChoice(), 0, PAUSE_LABELS.length - 1)]}};
         for (int i = 0; i < rows.length; i++) {
             float cy = y + 40 + i * 42;
             DeckType.draw(Style.NAV, rows[i][0], ix, cy, DeckTheme.MUTED);

@@ -2,6 +2,7 @@ package com.krovex.client.gui.kx.menu;
 
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.features.KeybindConflicts;
+import com.krovex.client.gui.deck.DeckModules;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.Kx.Pill;
 import com.krovex.client.gui.kx.KxBind;
@@ -11,6 +12,7 @@ import com.krovex.client.modules.ModuleDefinition;
 import com.krovex.client.modules.ModuleRegistry;
 import com.krovex.client.modules.ModuleState;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -20,7 +22,7 @@ import java.util.List;
  * (favourites first) and, on Settings / right click, the full-page settings with live preview, keybind and options.
  */
 public final class ModulesPage implements Page, Pages.ModuleOpener {
-    static final String STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L2.8 9.500l6.1-.9z";
+    public static final String STAR = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L2.8 9.500l6.1-.9z";
     private String query = "", filter = "All";
     private ModuleDefinition open;
     private long openAt;
@@ -41,14 +43,20 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
         if (open != null) { settings(open, x, y, w, h); return; }   // the settings page covers the grid (design: z-index 5, 97% opaque)
         var store = KrovexClientMod.moduleStateStore();
         // ---------------- toolbar
-        query = Kx.field("mod-search", query, "Search modules", x, y, 300, 44, 22, null, 40);
+        String[] filters = {"All", "HUD", "Visual", "Performance"};
+        String allOff = allOffLabel(menu);
+        float pills = Ui.pillW("Share my setup") + Ui.pillW("Paste a code") + Ui.pillW(allOff) + 3 * 8;
+        for (String f : filters) pills += Kx.textW(f, Kx.sz(13), 700) + 36 + 8;
+        float searchW = Math.clamp(w - pills - 8, 170, 300);          // gives way when everything would not fit in one row
+        query = Kx.field("mod-search", query, "Search modules", x, y, searchW, 44, 22, null, 40);
         // share codes (the same window as Settings > Share): your whole setup as a code, or a friend's code pasted in
-        float shx = x + 308;
+        float shx = x + searchW + 8;
         if (Ui.smallPill("mod-share", "Share my setup", shx, y, Ui.pillW("Share my setup"), 44)) SettingsPage.openShare("export", "My setup");
         shx += Ui.pillW("Share my setup") + 8;
         if (Ui.smallPill("mod-paste", "Paste a code", shx, y, Ui.pillW("Paste a code"), 44)) SettingsPage.openShare("import", null);
+        shx += Ui.pillW("Paste a code") + 8;
+        if (Ui.smallPill("mod-alloff", allOff, shx, y, Ui.pillW(allOff), 44)) allOffPressed(menu);
         if (SettingsPage.share != null) Kx.overlay(() -> SettingsPage.drawShareWindow(menu));
-        String[] filters = {"All", "HUD", "Visual", "Performance"};
         float fx = x + w;
         for (int i = filters.length - 1; i >= 0; i--) {
             float fw = Kx.textW(filters[i], Kx.sz(13), 700) + 36;
@@ -89,6 +97,68 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             }
             Kx.endScroll();
         }
+    }
+
+    // ------------------------------------------------------------------ "Turn all off" (both menus)
+
+    /**
+     * What "Turn all off" switched off in each HUD layout of each config (a config always has its own layouts), and the
+     * menu it was pressed in: forgotten when that menu closes. So nothing is ever turned back on in another config or layout.
+     */
+    private static final java.util.Map<com.krovex.client.hud.HudLayout, List<String>> OFF = new java.util.WeakHashMap<>();
+    private static WeakReference<KxMenuScreen> offIn = new WeakReference<>(null);
+
+    private static com.krovex.client.hud.HudLayout inUse() { return KrovexClientMod.hudProfileStore().active().inUse(); }
+
+    /** Reset everything: this config has nothing to turn back on any more. */
+    static void forgetOff() { KrovexClientMod.hudProfileStore().active().layouts().forEach(OFF::remove); }
+
+    /** Renaming a config makes a copy of it: what was switched off there can still be turned back on. */
+    public static void offMoved(com.krovex.client.hud.HudProfile from, com.krovex.client.hud.HudProfile to) {
+        for (int i = 0; i < from.layouts().size(); i++) {
+            List<String> off = OFF.remove(from.layouts().get(i));
+            if (off != null) OFF.put(to.layouts().get(i), off);
+        }
+    }
+
+    /** The button's words now: "Turn all off", or "Turn back on" once it was used here in this menu. */
+    public static String allOffLabel(KxMenuScreen menu) {
+        return offIn.get() == menu && OFF.containsKey(inUse()) ? "Turn back on" : "Turn all off";
+    }
+
+    public static void allOffPressed(KxMenuScreen menu) {
+        var store = KrovexClientMod.moduleStateStore();
+        if (store == null) return;
+        List<String> off = offIn.get() == menu ? OFF.remove(inUse()) : null;
+        if (off != null) {
+            int n = switchAll(store, off, true).size();
+            Kx.toast(n == 0 ? "They are on already" : n == 1 ? "1 module back on" : n + " modules back on");
+            return;
+        }
+        List<String> on = new ArrayList<>();
+        for (ModuleDefinition d : ModuleRegistry.all())
+            if (!DeckModules.HIDDEN.contains(d.id()) && store.stateFor(d.id()).switchedOn()) on.add(d.id());
+        if (on.isEmpty()) { Kx.toast("Every module is off already"); return; }
+        Kx.confirm("Turn all modules off?", "Every module is switched off. Your settings stay, and you can turn them back on until you close this menu.",
+                "Yes, turn off", () -> {
+            if (offIn.get() != menu) OFF.clear();
+            offIn = new WeakReference<>(menu);
+            OFF.put(inUse(), switchAll(store, on, false));
+            Kx.toast("All modules off. Press Turn back on to undo");
+        });
+    }
+
+    /** Switches these modules and saves once. Returns the ones that really changed. */
+    static List<String> switchAll(com.krovex.client.modules.ModuleStateStore store, List<String> ids, boolean on) {
+        List<String> changed = new ArrayList<>();
+        for (String id : ids) {
+            ModuleState s = store.stateFor(id);
+            if (s.switchedOn() == on) continue;
+            s.setEnabled(on);
+            changed.add(id);
+        }
+        if (!changed.isEmpty()) store.save();
+        return List.copyOf(changed);
     }
 
     static boolean filterPill(String id, String label, float x, float y, float w, boolean active) {
@@ -265,7 +335,10 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             case ModuleSpecs.Slider sl -> {
                 double v = s.value(sl.key(), sl.def());
                 float nv = sliderRow(id + sl.key(), sl.label(), sl.fmt().apply(v), x, y, w, (float) sl.min(), (float) sl.max(), (float) sl.step(), (float) v);
-                if (Math.abs(nv - v) > 1e-6) s.setValue(sl.key(), nv);
+                if (Math.abs(nv - v) > 1e-6) {
+                    s.setValue(sl.key(), nv);
+                    if (d.id().equals(com.krovex.client.features.StretchedRes.ID) && sl.key().equals("custom")) s.setValue("shape", com.krovex.client.features.StretchedRes.CUSTOM);
+                }
                 if (released(id + sl.key())) store.save();
             }
             case ModuleSpecs.Setting st when st.onOff() -> {

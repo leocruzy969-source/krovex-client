@@ -53,6 +53,11 @@ public final class HudEditScreen extends Screen {
         sharpDone = MenuStyle.sharpScale(DONE) < 1f;
         addDrawableChild(ButtonWidget.builder(sharpDone ? Text.empty() : MenuStyle.lettering(Text.literal(DONE), false), button -> close())
                 .dimensions(width / 2 - 50, height - 28, 100, 20).build());
+        addDrawableChild(MenuStyle.button("Layouts", width / 2 - 122, height - 28, 64, 20, MenuStyle.CARD, () -> {
+            save();                                          // the window can switch this config to another layout
+            dragging = resizing = null;
+            com.krovex.client.gui.deck.DeckHudLayoutsScreen.open();
+        }));
         addDrawableChild(MenuStyle.button("-", width / 2 + 60, height - 28, 22, 20, MenuStyle.CARD, () -> resize(selected, -STEP)));
         addDrawableChild(MenuStyle.button("+", width / 2 + 86, height - 28, 22, 20, MenuStyle.CARD, () -> resize(selected, STEP)));
     }

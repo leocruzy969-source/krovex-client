@@ -19,10 +19,10 @@ import java.util.zip.ZipFile;
  */
 public final class Vanilla {
     /** The web version's NEED list, plus the two hit particles (recoloured instead of the web's built-in pixel art). */
-    public static final Pattern NEED = Pattern.compile("^(item/((\\w+_)?(sword|axe|pickaxe|shovel|hoe|spear|spear_in_hand|helmet|chestplate|leggings|boots)|mace|totem_of_undying|ender_pearl|golden_apple|enchanted_golden_apple|cooked_beef|bow(_pulling_\\d)?|crossbow_\\w+|trident|arrow|spectral_arrow|elytra|end_crystal|wind_charge|snowball|egg|fire_charge)"
-            + "|gui/sprites/hud/(hotbar|hotbar_selection|crosshair|experience_bar_background|experience_bar_progress|food_empty|food_half|food_full|armor_empty|armor_half|armor_full|heart/(container|full|half))"
-            + "|entity/equipment/(humanoid|humanoid_leggings|wings)/\\w+|entity/player/wide/steve|entity/trident|entity/projectiles/(arrow|spectral_arrow|wind_charge)|entity/end_crystal/end_crystal"
-            + "|block/(grass_block_top|dirt|stone|fire_0|fire_1)|misc/enchanted_glint_(item|armor)|particle/(critical_hit|enchanted_hit))\\.png$");
+    public static final Pattern NEED = Pattern.compile("^(item/((\\w+_)?(sword|axe|pickaxe|shovel|hoe|spear|spear_in_hand|helmet|chestplate|leggings|boots)|mace|totem_of_undying|ender_pearl|golden_apple|enchanted_golden_apple|cooked_beef|bow(_pulling_\\d)?|crossbow_\\w+|trident|arrow|spectral_arrow|elytra|end_crystal|wind_charge|snowball|egg|fire_charge|fishing_rod|fishing_rod_cast|shears|flint_and_steel)"
+            + "|gui/sprites/hud/(hotbar|hotbar_selection|crosshair|experience_bar_background|experience_bar_progress|food_empty|food_half|food_full|armor_empty|armor_half|armor_full|heart/(container|(hardcore_)?(full|half)(_blinking)?)|hotbar_offhand_(left|right))"
+            + "|entity/equipment/(humanoid|humanoid_leggings|wings)/\\w+|entity/player/wide/steve|entity/trident|entity/projectiles/(arrow|spectral_arrow|wind_charge)|entity/end_crystal/end_crystal|entity/shield_base(_nopattern)?|gui/sprites/widget/button(_highlighted|_disabled)?"
+            + "|trims/color_palettes/(?!trim_palette)\\w+|font/(ascii|accented|nonlatin_european)|block/(grass_block_top|dirt|stone|fire_0|fire_1|glass|glass_pane_top|end_stone|terracotta)|block/(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_(wool|terracotta|stained_glass|stained_glass_pane_top)|misc/enchanted_glint_(item|armor)|particle/(critical_hit|enchanted_hit))\\.png$");
 
     /** Path under textures/ -> picture; iteration in path order. */
     public final Map<String, Img> tex = Collections.synchronizedMap(new TreeMap<>());

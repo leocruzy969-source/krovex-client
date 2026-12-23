@@ -31,8 +31,10 @@ import java.util.UUID;
 public final class Outfits {
     private Outfits() {}
 
-    public static final String[] WING_NAMES = {"None", "Angel", "Dragon", "Theme colour", "Butterfly"};
-    public static final String[] WING_KEYS = {null, "angel", "dragon", "theme", "butterfly"};
+    public static final String[] WING_NAMES = {"None", "Angel", "Dragon", "Theme colour", "Butterfly", "Your sky"};
+    public static final String[] WING_KEYS = {null, "angel", "dragon", "theme", "butterfly", "sky"};
+    /** Index of the "Your sky" wings: they show the same sky as the "Your sky" cape (Capes.skyKind, SkyCloth). */
+    public static final int WING_SKY = 5;
     public static final String[] HAT_NAMES = {"None", "Top hat", "Crown", "Bandana", "Halo"};
     public static final String[] HAT_KEYS = {null, "tophat", "crown", "bandana", "halo"};
 
@@ -47,7 +49,8 @@ public final class Outfits {
     public static final String[] PET_KEYS = {"none", "slime", "cat", "bird", "ghost", "robot", "minik", "dragon", "bee", "fox", "penguin", "duck"};
     public static final String[] TRAIL_KEYS = {"none", "sparks", "hearts", "flames", "notes", "stars", "snow", "bubbles", "petals", "sparkle", "smoke"};
     public static final String[] EMOTE_KEYS = {"wave", "clap", "dab", "salute", "cheer", "facepalm", "point", "shrug",
-            "tpose", "bow", "think", "flex", "laugh", "jacks", "twerk"};
+            "tpose", "bow", "think", "flex", "laugh", "jacks", "twerk", "spin", "sit", "headbang", "victory",
+            "highfive", "handshake", "fistbump"};
 
     public static int myPet() { return (int) Math.clamp(Math.round(Features.value("capes", "pet", 0)), 0, PET_KEYS.length - 1); }
     public static int myTrail() { return (int) Math.clamp(Math.round(Features.value("capes", "trail", 0)), 0, TRAIL_KEYS.length - 1); }
@@ -59,8 +62,10 @@ public final class Outfits {
         return -1;
     }
 
+    /** Index of a stored or sent name; 0 = none or not known here. Sky wings travel as "sky-" + the sky. */
     public static int indexOf(String[] keys, Object key) {
         if (!(key instanceof String s)) return 0;
+        if (keys == WING_KEYS && s.startsWith("sky-")) return SkyCloth.index(s.substring(4)) < 0 ? 0 : WING_SKY;
         for (int i = 1; i < keys.length; i++) if (keys[i].equals(s)) return i;
         return 0;
     }
@@ -133,16 +138,16 @@ public final class Outfits {
         figureDone = state;
     }
 
-    /** Wings / hat this player wears ({wings, hat}, 0 = none). */
+    /** Wings, hat and the sky of sky wings this player wears ({wings, hat, index into SkyCloth.KINDS, 1 = your own}; 0 = none). */
     private static int[] worn(PlayerEntityRenderState state) {
-        if (isFigure(state)) return new int[] {myWings(), myHat()};
+        if (isFigure(state)) return new int[] {myWings(), myHat(), Capes.mySky(), 1};
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null && state.id == mc.player.getId()) return new int[] {myWings(), myHat()};
-        if (mc.world == null) return new int[] {0, 0};
+        if (mc.player != null && state.id == mc.player.getId()) return new int[] {myWings(), myHat(), Capes.mySky(), 1};
+        if (mc.world == null) return new int[4];
         var e = mc.world.getEntityById(state.id);
-        if (!(e instanceof PlayerEntity p)) return new int[] {0, 0};
+        if (!(e instanceof PlayerEntity p)) return new int[4];
         UUID id = p.getUuid();
-        return new int[] {CapeSync.wingsOf(id), CapeSync.hatOf(id)};
+        return new int[] {CapeSync.wingsOf(id), CapeSync.hatOf(id), CapeSync.wingSkyOf(id), 0};
     }
 
     /** Draws wings and hat; {@code elytra} = the player wears an elytra (no wings then). */
@@ -169,8 +174,21 @@ public final class Outfits {
             matrices.pop();
         }
         if (w[0] > 0 && !elytra && !state.isGliding) {
-            List<float[]> boxes = new ArrayList<>();
-            wing(w[0], boxes);
+            // sky wings are a window into the sky, with thin lines of light round their feathers
+            SkyCloth.Cloth cloth = w[0] == WING_SKY ? SkyCloth.worn(w[2], w[3] == 1) : null;
+            SkyCloth.Picture picture = cloth == null ? null : SkyCloth.sky(cloth);
+            List<float[]> boxes = new ArrayList<>(), rims = new ArrayList<>();
+            if (picture != null) skyWing(boxes, rims, cloth.still.rim());
+            else wing(w[0], w[2], boxes);
+            SkyMesh.View view = null;
+            if (picture != null) {
+                matrices.push();
+                model.getRootPart().applyTransform(matrices);
+                model.body.applyTransform(matrices);
+                view = new SkyMesh.View(matrices, picture);
+                matrices.pop();
+            }
+            SkyMesh.View sky = view;
             boolean still = state.limbSwingAmplitude < .05f;            // standing: slow, small beats; walking: faster
             float speed = still ? .12f : .2f;
             float flap = (float) Math.sin(age * speed) * (still ? 8 : 12);
@@ -182,7 +200,8 @@ public final class Outfits {
                 matrices.scale(side, 1, 1);
                 matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-(28 + flap)));
                 matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-12));
-                queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(tex), (entry, vc) -> emit(entry, vc, light, boxes, ov));
+                if (sky != null) SkyMesh.wing(matrices, queue, sky, picture, boxes, rims, ov);
+                else queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(tex), (entry, vc) -> emit(entry, vc, light, boxes, ov));
                 matrices.pop();
             }
         }
@@ -201,10 +220,51 @@ public final class Outfits {
         return r << 16 | g << 8 | bl;
     }
 
+    /**
+     * One wing (index into WING_KEYS) as plain coloured boxes {x0, y0, z0, x1, y1, z1, colour as float bits}, reaching out
+     * along +x from the shoulder joint at the origin; {@code sky} = the sky of the "Your sky" wings (index into SkyCloth.KINDS).
+     */
+    public static List<float[]> wingBoxes(int style, int sky) {
+        List<float[]> b = new ArrayList<>();
+        if (style > 0 && style < WING_KEYS.length) wing(style, sky, b);
+        return b;
+    }
+
+    private static final float[] SKY_FEATHERS = {6.5f, 9.2f, 11.4f, 12.8f, 13f, 11.8f, 9.4f};
+
+    /** The "Your sky" wing: stepped, pointed feathers of sky with thin rims of light between them and along the top. */
+    private static void skyWing(List<float[]> sky, List<float[]> rims, int rim) {
+        box(sky, 0, -.8f, .1f, 15.2f, .9f, .9f, 0xFFFFFF);
+        box(rims, 0, -1.05f, .1f, 15.3f, -.75f, .9f, rim);
+        box(rims, 15.1f, -1.1f, .15f, 15.3f, 2.4f, .85f, rim);
+        int line = mix(rim, 0x000000, .3f);
+        for (int k = 0; k < SKY_FEATHERS.length; k++) {
+            float x0 = .3f + k * 2.12f, x1 = x0 + 2.12f, y = SKY_FEATHERS[k], z = k % 2 == 0 ? .2f : .32f;
+            box(sky, x0, .8f, z, x1, y, z + .5f, k % 2 == 0 ? 0xFFFFFF : 0xE4E4E4);
+            box(sky, x0 + .55f, y, z, x1 - .55f, y + 1.3f, z + .5f, k % 2 == 0 ? 0xFFFFFF : 0xE4E4E4);
+            box(rims, x0 + .45f, y + 1.2f, z - .06f, x1 - .45f, y + 1.42f, z + .56f, rim);
+            box(rims, x0, y - .1f, z - .06f, x0 + .6f, y + .12f, z + .56f, rim);
+            box(rims, x1 - .6f, y - .1f, z - .06f, x1, y + .12f, z + .56f, rim);
+            if (k > 0) box(rims, x0 - .08f, .9f, .12f, x0 + .08f, Math.max(y, SKY_FEATHERS[k - 1]), .9f, line);
+        }
+    }
+
     /** One wing reaching out along +x from the shoulder joint at the origin (mirrored for the other side). */
-    private static void wing(int style, List<float[]> b) {
+    private static void wing(int style, int sky, List<float[]> b) {
         int accent = Features.accentBright() & 0xFFFFFF;
         switch (style) {
+            case WING_SKY -> {   // the sky in little squares, for everything that draws wings as plain boxes
+                List<float[]> panes = new ArrayList<>();
+                skyWing(panes, b, SkyCloth.rim(sky));
+                for (float[] p : panes) {
+                    int nx = Math.max(1, Math.round(p[3] - p[0])), ny = Math.max(1, Math.round(p[4] - p[1]));
+                    float sx = (p[3] - p[0]) / nx, sy = (p[4] - p[1]) / ny;
+                    for (int i = 0; i < nx; i++) for (int j = 0; j < ny; j++) {
+                        float x = p[0] + i * sx, y = p[1] + j * sy;
+                        box(b, x, y, p[2], x + sx, y + sy, p[5], SkyCloth.colourAt(sky, 5 + (x + sx / 2) * .9f, 1.5f + y + sy / 2));
+                    }
+                }
+            }
             case 2 -> {          // dragon: dark bones with purple membrane panels
                 int bone = 0x1B1024, skin = 0x4A1F6E, edge = 0x7C3AED;
                 box(b, 0, -.5f, 0, 13, 1, .9f, bone);

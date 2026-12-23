@@ -24,9 +24,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *   joined with it). Offline accounts use /auth/offline: the Java offline UUID of the name plus a random secret kept in
  *   [user.home]/.krovex/offline-key.txt (first use claims the name, see {@link #account()});
  * - sends what you wear (cape, wings, hat, pet, trail) when it changes, and removes it when sharing is switched off;
- * - asks what the players around you wear, in batches of up to 100 ids, each answer kept for 5 minutes;
+ * - asks what the players around you wear, in batches of up to 100 ids, each answer kept for 5 minutes. This needs no
+ *   sign-in and works whether or not you wear something yourself (switch "online" on the capes module);
+ * - wearing nothing, it asks once per account and game start, on the first multiplayer world, whether the server still has
+ *   something for you (taken off in the launcher or on the title screen). Only then does it sign in, to remove that;
  * - emotes: {@link #sendEmote} tells the server, {@link #emoteOf} says what a nearby Krovex player is doing (asked at
- *   most every 4 s, only while a player known to wear something Krovex is within 48 blocks).
+ *   most every 4 s, only while a player the server knows is within 48 blocks).
  * All requests run off the game thread; failures are quiet and retried later.
  */
 public final class CapeSync {
@@ -36,21 +39,35 @@ public final class CapeSync {
     static final String BASE = System.getProperty("krovex.capeServer", "https://krovex-capes.krovex-capes.workers.dev");
     private static final long KEEP_NS = 5 * 60_000_000_000L, RETRY_NS = 10 * 60_000_000_000L;
     private static final long SIGN_RETRY_NS = 60_000_000_000L;
-    private static final long EMOTE_POLL_NS = 4_000_000_000L, EMOTE_KEEP_NS = 8_000_000_000L, EMOTE_SERVER_NS = 6_000_000_000L;
+    private static final long EMOTE_POLL_NS = 4_000_000_000L, DUO_POLL_NS = 1_000_000_000L, EMOTE_KEEP_NS = 8_000_000_000L, EMOTE_SERVER_NS = 6_000_000_000L;
     private static final double EMOTE_RANGE_SQ = 48.0 * 48.0;
 
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
-    // uuid -> {cape (Integer), fetchedAt (Long), wings (Integer), hat (Integer), pet (Integer), trail (Integer)}
+    // uuid -> {cape (Integer), fetchedAt (Long), wings (Integer), hat (Integer), pet (Integer), trail (Integer), sky of the wings (Integer)}
     private static final Map<UUID, Object[]> CACHE = new ConcurrentHashMap<>();
     private static final Map<UUID, Emote> EMOTES = new ConcurrentHashMap<>();
+    /** Players the cape server knows (= they use Krovex and share something): the Krovex Badge, and whose emotes are asked for. */
+    private static final java.util.Set<UUID> USERS = ConcurrentHashMap.newKeySet();
 
     private static volatile String token;
     private static volatile boolean busy;
-    private static volatile long failedAt;
-    private static volatile String sent = "";               // what the server has for you ("" = unknown, "-" = none)
+    /** When a lookup / sending your outfit last failed: each waits by itself, so a failed sign-in does not stop you seeing others. */
+    private static volatile long failedAt, sendFailedAt;
+    private static volatile String sent = "";               // what the server has for you ("" = unknown, else see outfit())
     private static long lastLookup;
     private static String lastWant = "";
     private static long wantSince;
+
+    /** What the server has for this account, asked without a sign-in while you wear nothing. Never used to draw anything. */
+    static final int OWN_UNKNOWN = 0, OWN_NOTHING = 1, OWN_EMOTE = 2, OWN_WORN = 3;
+    /** Counts account switches, so an answer that was asked for the old account is not taken for the new one. */
+    private static volatile int accountNo;
+    /** accountNo * 4 + one of OWN_...: an account switch makes it unknown by itself. */
+    private static volatile int own;
+
+    private static int own() { int o = own; return o >> 2 == accountNo ? o & 3 : OWN_UNKNOWN; }
+    /** Seen with this account during this run: the sharing switch on / a cosmetic worn while it was on. */
+    private static volatile boolean sharedOnce, woreOnce;
 
     // ------------------------------------------------------------------------------------------------ account state
 
@@ -139,6 +156,9 @@ public final class CapeSync {
         };
     }
 
+    /** This account needs the Krovex server: it wears something, or Friends is on. */
+    public static boolean inUse() { return wearsAnything() || Friends.on(); }
+
     /** Called by the pages every frame: starts a sign-in in the background if none was tried (cheap when nothing to do). */
     public static void wakeSignIn() {
         if (token != null || waking || !sharing() || localOnly()) return;
@@ -154,23 +174,23 @@ public final class CapeSync {
         return Features.on("capes") || Outfits.myWings() > 0 || Outfits.myHat() > 0 || Outfits.myPet() > 0 || Outfits.myTrail() > 0;
     }
 
-    /** Sharing / seeing is on and you use Krovex cosmetics at all (nobody's ids are looked up otherwise). */
-    private static boolean enabled() { return wearsAnything() && Features.flag("capes", "online", true); }
-
-    /** Sharing is switched on (flag "online" on the capes module); emotes only need this, not a worn cosmetic. */
+    /** "Show mine and see others" is on (flag "online" on the capes module). Off = nobody's ids are looked up and nothing is sent. */
     private static boolean sharing() { return Features.flag("capes", "online", true); }
 
     private static int cached(UUID id, int slot, int none) {
-        if (!enabled()) return none;
+        if (!sharing()) return none;
         Object[] e = CACHE.get(id);
         return e == null ? none : (Integer) e[slot];
     }
 
-    /** The Krovex cape style another player wears: index into Capes.KEYS, Capes.CUSTOM_FLAG | rgb, or -1 = none / not known yet. */
+    /** The Krovex cape style another player wears: index into Capes.KEYS, Capes.CUSTOM_FLAG | rgb, Capes.SKY_FLAG | sky, or -1 = none / not known yet. */
     public static int styleOf(UUID id) { return cached(id, 0, -1); }
 
     /** Wings another player wears (index into Outfits.WING_KEYS, 0 = none). */
     public static int wingsOf(UUID id) { return cached(id, 2, 0); }
+
+    /** The sky another player's "Your sky" wings show (index into SkyCloth.KINDS). */
+    static int wingSkyOf(UUID id) { return cached(id, 6, SkyCloth.DEFAULT); }
 
     /** Hat another player wears (index into Outfits.HAT_KEYS, 0 = none). */
     public static int hatOf(UUID id) { return cached(id, 3, 0); }
@@ -181,13 +201,64 @@ public final class CapeSync {
     /** Trail another player wears (index into Outfits.TRAIL_KEYS, 0 = none). */
     public static int trailOf(UUID id) { return cached(id, 5, 0); }
 
+    /** True when the cape server knows this player (they use Krovex). Cheap: a set lookup, safe every frame. */
+    public static boolean isKrovexUser(UUID id) { return id != null && sharing() && USERS.contains(id); }
+
+    /** Remembers one answer of /outfits: {@code v} = what this player wears, anything but a map = not known there. */
+    private static void keep(UUID id, Object v, long now) {
+        if (!(v instanceof Map<?, ?> o)) {
+            CACHE.put(id, new Object[] {-1, now, 0, 0, 0, 0, SkyCloth.DEFAULT});
+            USERS.remove(id);
+            return;
+        }
+        int sky = o.get("wings") instanceof String w && w.startsWith("sky-") ? SkyCloth.index(w.substring(4)) : -1;
+        CACHE.put(id, new Object[] {o.get("cape") instanceof String c ? Capes.styleOf(c) : -1, now,
+                Outfits.indexOf(Outfits.WING_KEYS, o.get("wings")), Outfits.indexOf(Outfits.HAT_KEYS, o.get("hat")),
+                Outfits.indexOf(Outfits.PET_KEYS, o.get("pet")), Outfits.indexOf(Outfits.TRAIL_KEYS, o.get("trail")),
+                sky < 0 ? SkyCloth.DEFAULT : sky});
+        USERS.add(id);
+    }
+
+    private static final java.util.Set<UUID> PROFILE_ASKED = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Long> PROFILE_FAILED = new ConcurrentHashMap<>();
+
+    /**
+     * What a friend wears, for the profile card on the Friends page (works outside a world and without wearing anything):
+     * {cape style, wings, hat, pet, trail, sky of sky wings} like styleOf / wingsOf ..., or null while it is being looked up.
+     */
+    public static int[] profileOutfit(UUID id) {
+        Object[] e = CACHE.get(id);
+        long now = System.nanoTime();
+        if (e != null && now - (Long) e[1] < KEEP_NS) return worn(e);
+        Long failed = PROFILE_FAILED.get(id);
+        if ((failed == null || now - failed > 30_000_000_000L) && PROFILE_ASKED.add(id)) Thread.ofVirtual().start(() -> {
+            try {
+                HttpResponse<String> r = HTTP.send(request("/outfits").POST(HttpRequest.BodyPublishers.ofString(uuidsJson(List.of(id)))).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() == 200) {
+                    Object v = Json.parseObject(r.body()).get(id.toString().replace("-", ""));
+                    long t = System.nanoTime();
+                    keep(id, v, t);
+                } else PROFILE_FAILED.put(id, System.nanoTime());
+            } catch (Exception ex) {
+                PROFILE_FAILED.put(id, System.nanoTime());
+            } finally { PROFILE_ASKED.remove(id); }
+        });
+        return e == null ? null : worn(e);
+    }
+
+    private static int[] worn(Object[] e) {
+        return new int[] {(Integer) e[0], (Integer) e[2], (Integer) e[3], (Integer) e[4], (Integer) e[5], (Integer) e[6]};
+    }
+
     private static final String[] SLOTS = {"cape", "wings", "hat", "pet", "trail"};
 
-    /** What you wear, as the server stores it ("-" = nothing shared). */
+    /** What you wear, as the server stores it ("-" = nothing, "off" = sharing is switched off: the server forgets your emote too). */
     private static String outfit() {
-        if (!enabled()) return "-";
+        if (!sharing()) return "off";
+        if (!wearsAnything()) return "-";
         String cape = Features.on("capes") ? Capes.wireName() : "";     // the custom cape goes as "custom-rrggbb"
-        String w = Outfits.WING_KEYS[Outfits.myWings()], h = Outfits.HAT_KEYS[Outfits.myHat()];
+        String w = Outfits.myWings() == Outfits.WING_SKY ? "sky-" + Capes.skyKind() : Outfits.WING_KEYS[Outfits.myWings()], h = Outfits.HAT_KEYS[Outfits.myHat()];
         int pet = Outfits.myPet(), trail = Outfits.myTrail();
         return cape + "|" + (w == null ? "" : w) + "|" + (h == null ? "" : h)
                 + "|" + (pet > 0 ? Outfits.PET_KEYS[pet] : "") + "|" + (trail > 0 ? Outfits.TRAIL_KEYS[trail] : "");
@@ -215,7 +286,7 @@ public final class CapeSync {
      */
     public record Emote(String key, int index, long startNanos, long seenNanos) {}
 
-    private static volatile long lastEmoteSent, lastEmotePoll, emoteFailedAt;
+    private static volatile long lastEmoteSent, lastEmotePoll, lastDuoPoll, emoteFailedAt;
     private static volatile boolean emoteBusy;
 
     /**
@@ -255,22 +326,27 @@ public final class CapeSync {
         return e;
     }
 
-    /** Asks which nearby Krovex players are doing an emote (game thread, called from tick). */
+    /**
+     * Asks which nearby Krovex players are doing an emote (game thread, called from tick): everybody in range every 4 s, and
+     * while your hand is up for a high five, handshake or fist bump only those in front of you, once a second.
+     */
     private static void pollEmotes(MinecraftClient mc, long now) {
-        if (emoteBusy || !enabled() || now - lastEmotePoll < EMOTE_POLL_NS) return;
+        if (emoteBusy) return;
+        boolean all = now - lastEmotePoll >= EMOTE_POLL_NS;
+        if (!all && now - lastDuoPoll < DUO_POLL_NS || !sharing()) return;
         if (emoteFailedAt != 0 && now - emoteFailedAt < 60_000_000_000L) return;
-        lastEmotePoll = now;
-        List<UUID> ask = new ArrayList<>();
-        for (var p : mc.world.getPlayers()) {
-            if (p instanceof PreviewActor) continue;
-            if (p == mc.player || p.squaredDistanceTo(mc.player) > EMOTE_RANGE_SQ) continue;
-            Object[] e = CACHE.get(p.getUuid());
-            if (e == null) continue;
-            boolean krovex = (Integer) e[0] >= 0 || (Integer) e[2] > 0 || (Integer) e[3] > 0 || (Integer) e[4] > 0 || (Integer) e[5] > 0;
-            if (krovex) ask.add(p.getUuid());
-            if (ask.size() >= 100) break;
+        List<UUID> ask = Emotes.awaited(mc);
+        if (all) {
+            lastEmotePoll = now;
+            for (var p : mc.world.getPlayers()) {
+                if (ask.size() >= 100) break;
+                if (p instanceof PreviewActor) continue;
+                if (p == mc.player || p.squaredDistanceTo(mc.player) > EMOTE_RANGE_SQ) continue;
+                if (USERS.contains(p.getUuid()) && !ask.contains(p.getUuid())) ask.add(p.getUuid());
+            }
         }
         if (ask.isEmpty()) return;
+        lastDuoPoll = now;
         emoteBusy = true;
         Thread.ofVirtual().start(() -> {
             try {
@@ -321,14 +397,25 @@ public final class CapeSync {
         token = null;
         account = Account.UNKNOWN;
         sent = "";
+        sharedOnce = woreOnce = false;
+        accountNo++;
         signFailedAt = 0;
         failedAt = 0;
+        sendFailedAt = 0;
         Friends.accountChanged();
     }
 
     /** The UUID Java gives an offline player of this name (MD5 name-based, version 3). */
     static UUID offlineUuid(String name) {
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** True for a session that signs in with the name and this PC's key (no Microsoft account behind it). */
+    private static boolean offline(net.minecraft.client.session.Session session) {
+        UUID me = session.getUuidOrNull();
+        String name = session.getUsername();
+        return me == null || me.version() != 4 || !com.krovex.client.gui.kx.KxAccount.hasSessionToken()
+                || (name != null && me.equals(offlineUuid(name)));
     }
 
     private static synchronized String signIn() {
@@ -341,8 +428,7 @@ public final class CapeSync {
             var session = mc.getSession();
             UUID me = session.getUuidOrNull();
             String name = session.getUsername();
-            boolean offline = me == null || me.version() != 4 || !com.krovex.client.gui.kx.KxAccount.hasSessionToken()
-                    || (name != null && me.equals(offlineUuid(name)));
+            boolean offline = offline(session);
             String t = offline ? signInOffline(name) : signInMojang(mc.getApiServices().sessionService(), me, name);
             if (mc.getSession() != session) return null;      // switched account meanwhile: this sign-in is the old one's
             if (t != null) {
@@ -471,7 +557,7 @@ public final class CapeSync {
      * a name owns it; a 403 means another PC did (then nothing is shared for the rest of this game run).
      */
     private static String signInOffline(String name) throws Exception {
-        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}")) { account = Account.OFFLINE_UNSUPPORTED; return null; }
+        if (!offlineName(name)) { account = Account.OFFLINE_UNSUPPORTED; return null; }
         String secret = offlineSecret();
         if (secret == null) { because("this PC's offline key could not be saved"); return null; }
         String uuid = offlineUuid(name).toString().replace("-", "");
@@ -484,13 +570,17 @@ public final class CapeSync {
         return t instanceof String s ? s : null;
     }
 
+    private static boolean offlineName(String name) { return name != null && name.matches("[A-Za-z0-9_]{1,16}"); }
+
+    private static Path offlineKey() { return Path.of(System.getProperty("user.home"), ".krovex", "offline-key.txt"); }
+
     /**
      * This PC's offline-account secret: 64 hex characters in [user.home]/.krovex/offline-key.txt, made once.
      * It is only ever sent to the Krovex server's /auth/offline and never logged.
      */
     private static String offlineSecret() {
         try {
-            Path file = Path.of(System.getProperty("user.home"), ".krovex", "offline-key.txt");
+            Path file = offlineKey();
             if (Files.isRegularFile(file)) {
                 String s = Files.readString(file, StandardCharsets.UTF_8).trim();
                 if (s.matches("[A-Za-z0-9_-]{32,128}")) return s;
@@ -538,63 +628,105 @@ public final class CapeSync {
 
     // ------------------------------------------------------------------------------------------------ tick
 
+    /**
+     * May this outfit be sent now? Something worn: always. Nothing worn or sharing off: only when there can be something to
+     * remove, because sending signs in, and a player who never shared anything is never signed in for this. {@code tried} =
+     * a sign-in was started already and failed.
+     */
+    static boolean maySend(String want, boolean inWorld, boolean signedIn, String sent, int own, boolean sharedOnce, boolean woreOnce, boolean tried) {
+        boolean off = want.equals("off");
+        if (!off && !want.equals("-")) return inWorld;
+        // on the title screen only what this run shared is taken back: a game that starts with sharing off sends nothing there
+        if (!inWorld && (off ? !sharedOnce : sent.isEmpty())) return false;
+        if (signedIn || !sent.isEmpty()) return true;
+        return off ? sharedOnce && (woreOnce || own >= OWN_EMOTE || tried) : own == OWN_WORN;
+    }
+
+    /** What one answer of /outfits says about your own account. */
+    static int ownState(Object v) {
+        if (!(v instanceof Map<?, ?> o)) return OWN_NOTHING;
+        for (String slot : SLOTS) if (o.get(slot) instanceof String s && !s.isEmpty()) return OWN_WORN;
+        return OWN_EMOTE;                                   // known there for an emote of the last days, wears nothing
+    }
+
+    /** The id the server keeps this account under (not the one a server gave you in the world), or null = it cannot have one. */
+    private static UUID ownId(net.minecraft.client.session.Session session, boolean offline) {
+        return !offline ? session.getUuidOrNull() : offlineName(session.getUsername()) ? offlineUuid(session.getUsername()) : null;
+    }
+
     public static void tick(MinecraftClient mc) {
-        if (mc.player == null || mc.world == null) return;
+        SkyCloth.tick();
+        boolean inWorld = mc.player != null && mc.world != null;
         long now = System.nanoTime();
-        pollEmotes(mc, now);
-        if (busy) return;
-        if (failedAt != 0 && now - failedAt < RETRY_NS) return;
         String want = outfit();
+        if (!want.equals("off")) sharedOnce = true;
+        if (!want.equals("off") && !want.equals("-")) woreOnce = true;
         // wait until the outfit has stood still for a moment (dragging the custom cape colour changes it every frame)
         if (!want.equals(lastWant)) { lastWant = want; wantSince = now; }
+        if (inWorld) pollEmotes(mc, now);
+        if (busy) return;
         boolean settled = now - wantSince > 1_200_000_000L;
-        if (settled && !want.equals(sent) &&!(want.equals("-") && token == null && sent.isEmpty())) {
-            if (localOnly()) { sent = want; return; }      // this account can't share: nothing to send
+        boolean mayRetry = sendFailedAt == 0 || now - sendFailedAt >= RETRY_NS;
+        int who = accountNo;
+        if (settled && mayRetry && !want.equals(sent) && !localOnly()
+                && maySend(want, inWorld, token != null, sent, own(), sharedOnce, woreOnce, account == Account.UNREACHABLE)) {
             busy = true;
             Thread.ofVirtual().start(() -> {
                 try {
                     String t = token();
                     if (t != null) {
-                        int code = HTTP.send(authed("PUT", "/outfit", want.equals("-") ? "{}" : outfitJson(want), t),
+                        int code = HTTP.send(authed("PUT", "/outfit", want.equals("off") ? "{\"share\":false}" : want.equals("-") ? "{}" : outfitJson(want), t),
                                 HttpResponse.BodyHandlers.ofString()).statusCode();
+                        if (who != accountNo) return;                 // switched account meanwhile: the new one sends its own
                         if (code == 401) token = null;
                         else if (code == 200) sent = want;
-                        else failedAt = System.nanoTime();
+                        else sendFailedAt = System.nanoTime();
                     } else if (localOnly()) sent = want;
-                    else failedAt = System.nanoTime();
+                    else sendFailedAt = System.nanoTime();
                 } catch (Exception e) {
-                    failedAt = System.nanoTime();
+                    sendFailedAt = System.nanoTime();
                 } finally { busy = false; }
             });
             return;
         }
-        if (!enabled() || now - lastLookup < 3_000_000_000L) return;
+        if (!inWorld || !sharing() || now - lastLookup < 3_000_000_000L || failedAt != 0 && now - failedAt < RETRY_NS) return;
         lastLookup = now;
+        if (CACHE.size() > 4000) CACHE.values().removeIf(e -> now - (Long) e[1] > KEEP_NS);
+        // wearing nothing and not signed in: does the server still have something from earlier? (not in singleplayer)
+        boolean left = own() == OWN_UNKNOWN && settled && want.equals("-") && token == null && sent.isEmpty() && !localOnly()
+                && !mc.isInSingleplayer();
+        boolean offline = left && offline(mc.getSession());
+        UUID me = left ? ownId(mc.getSession(), offline) : null;
         List<UUID> ask = new ArrayList<>();
         for (var p : mc.world.getPlayers()) {
             if (p instanceof PreviewActor) continue;
             if (p == mc.player) continue;
+            if (p.getUuid().version() != 4 && p.getUuid().version() != 3) continue;        // a server's own figure, not a player
             Object[] e = CACHE.get(p.getUuid());
             if (e == null || now - (Long) e[1] > KEEP_NS) ask.add(p.getUuid());
-            if (ask.size() >= 100) break;
+            if (ask.size() >= (me == null ? 100 : 99)) break;      // the server takes 100 ids
         }
-        if (ask.isEmpty()) return;
+        if (ask.isEmpty() && me == null) return;
         busy = true;
         Thread.ofVirtual().start(() -> {
             try {
-                HttpResponse<String> r = HTTP.send(request("/outfits").POST(HttpRequest.BodyPublishers.ofString(uuidsJson(ask))).build(),
+                // an offline name is only this PC's once it has a key: without one nothing there can be yours
+                boolean askMe = me != null && (!offline || Files.isRegularFile(offlineKey()));
+                if (me != null && !askMe) own = who * 4 + OWN_NOTHING;
+                List<UUID> ids = new ArrayList<>(ask);
+                if (askMe) ids.add(me);
+                if (ids.isEmpty()) return;
+                HttpResponse<String> r = HTTP.send(request("/outfits").POST(HttpRequest.BodyPublishers.ofString(uuidsJson(ids))).build(),
                         HttpResponse.BodyHandlers.ofString());
                 if (r.statusCode() != 200) { failedAt = System.nanoTime(); return; }
                 Map<String, Object> got = Json.parseObject(r.body());
                 long t = System.nanoTime();
                 for (UUID id : ask) {
                     Object v = got.get(id.toString().replace("-", ""));
-                    if (v instanceof Map<?, ?> o)
-                        CACHE.put(id, new Object[] {o.get("cape") instanceof String c ? Capes.styleOf(c) : -1, t,
-                                Outfits.indexOf(Outfits.WING_KEYS, o.get("wings")), Outfits.indexOf(Outfits.HAT_KEYS, o.get("hat")),
-                                Outfits.indexOf(Outfits.PET_KEYS, o.get("pet")), Outfits.indexOf(Outfits.TRAIL_KEYS, o.get("trail"))});
-                    else CACHE.put(id, new Object[] {-1, t, 0, 0, 0, 0});
+                    keep(id, v, t);
                 }
+                // not kept with the others: what you wear is what this game says, never the server
+                if (askMe) own = who * 4 + ownState(got.get(me.toString().replace("-", "")));
             } catch (Exception e) {
                 failedAt = System.nanoTime();
             } finally { busy = false; }

@@ -1,5 +1,6 @@
 package com.krovex.client.sky;
 
+import com.krovex.client.features.Features;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -58,14 +59,14 @@ final class PaintedSky {
         look(SkyPreset.Kind.SAKURA, "sakura", 0xFF2E2150, 0xFFA85C97, 0xFFFFC2B0);
         look(SkyPreset.Kind.OCEAN, "ocean", 0xFF1394A8, 0xFF095A72, 0xFF031B2A);
         look(SkyPreset.Kind.INFERNO, "inferno", 0xFF0F0305, 0xFF45100C, 0xFFA63A12);
-        look(SkyPreset.Kind.MATRIX, "digital_rain", 0xFF000805, 0xFF011309, 0xFF04301A);
-        look(SkyPreset.Kind.GOLDEN_HOUR, "golden_hour", 0xFFE2AE7C, 0xFFE0A468, 0xFFFFD389);
+        look(SkyPreset.Kind.MATRIX, "digital_rain", 0xFF000805, 0xFF011309, 0xFF05321E);
+        look(SkyPreset.Kind.GOLDEN_HOUR, "golden_hour", 0xFF6C7F96, 0xFFDDA06A, 0xFFF6BE74);
         look(SkyPreset.Kind.VORTEX, "vortex", 0xFF04010D, 0xFF120533, 0xFF2D0D5E);
         look(SkyPreset.Kind.RAINFALL, "rainfall", 0xFF161C28, 0xFF283244, 0xFF485670);
         look(SkyPreset.Kind.COSMIC_RIFT, "cosmic_rift", 0xFF040109, 0xFF0F0424, 0xFF2A0C46);
-        look(SkyPreset.Kind.METEORS, "meteors", 0xFF02030C, 0xFF0A1230, 0xFF4B2F5E);
+        look(SkyPreset.Kind.METEORS, "meteors", 0xFF02030C, 0xFF0A1230, 0xFF3E2B58);
         look(SkyPreset.Kind.BLACK_HOLE, "black_hole", 0xFF010106, 0xFF050818, 0xFF0D1232);
-        look(SkyPreset.Kind.LANTERNS, "lanterns", 0xFF060A1C, 0xFF151A3C, 0xFF46284A);
+        look(SkyPreset.Kind.LANTERNS, "lanterns", 0xFF060A1C, 0xFF151A3C, 0xFF33284C);
         look(SkyPreset.Kind.EMBER_STORM, "ember_storm", 0xFF0C0607, 0xFF1E0D0C, 0xFF52190F);
         look(SkyPreset.Kind.POLAR_NIGHT, "polar_night", 0xFF030715, 0xFF081538, 0xFF16305E);
         look(SkyPreset.Kind.STARFIELD, "starfield", 0xFF02030A, 0xFF080D26, 0xFF121A45);
@@ -76,7 +77,7 @@ final class PaintedSky {
         look(SkyPreset.Kind.COMET, "comet", 0xFF02040C, 0xFF070D22, 0xFF16244A);
         look(SkyPreset.Kind.PASTEL_DAWN, "pastel_dawn", 0xFF94B4E8, 0xFFC8B4E6, 0xFFFFCDB8);
         look(SkyPreset.Kind.PRISM, "prism", 0xFF5C93E4, 0xFFA9CBF6, 0xFFEFF6FF);
-        look(SkyPreset.Kind.TEMPEST, "tempest", 0xFF0B0C11, 0xFF15171D, 0xFF24272F);
+        look(SkyPreset.Kind.TEMPEST, "tempest", 0xFF0B0E11, 0xFF161B1D, 0xFF323B3B);
         look(SkyPreset.Kind.OVERCAST, "overcast", 0xFFA2A9B4, 0xFFBFC4CC, 0xFFDCDFE5);
         look(SkyPreset.Kind.SQUALL, "squall", 0xFF0A0C11, 0xFF161922, 0xFF2A2E39);
         look(SkyPreset.Kind.RIBBON_SKY, "ribbon_sky", 0xFF9C7AE0, 0xFFB680DA, 0xFFA85CB8);
@@ -94,7 +95,9 @@ final class PaintedSky {
     private static final int CONFIG_BYTES = 64;
     private static final Map<String, RenderPipeline> PIPELINES = new HashMap<>();      // by shader name
     private static final Set<String> FAILED = new HashSet<>();
-    private static GpuBuffer config, sphere;
+    /** One for each use (the sky overhead, every sky in a cape or a title): VulkanMod writes them all before it draws, so a shared one would hold the last numbers. */
+    private static final Map<String, GpuBuffer> CONFIGS = new HashMap<>();
+    private static GpuBuffer sphere;
     private static NativeImageBackedTexture noise;
     private static int sphereQuads;
 
@@ -146,7 +149,7 @@ final class PaintedSky {
         if (noise == null) noise = noise();
         var device = RenderSystem.getDevice();
         var encoder = device.createCommandEncoder();
-        writeConfig(encoder, preset, seconds, h);
+        GpuBuffer config = writeConfig(encoder, "world", preset, seconds, h);
         var indices = RenderSystem.getSequentialBuffer(VertexFormat.DrawMode.QUADS);
         GpuBuffer indexBuffer = indices.getIndexBuffer(sphereQuads * 6);
         var transforms = RenderSystem.getDynamicUniforms().write(matrix, new Vector4f(1, 1, 1, 1), new Vector3f(), new Matrix4f());
@@ -164,35 +167,41 @@ final class PaintedSky {
         }
     }
 
-    private static void writeConfig(com.mojang.blaze3d.systems.CommandEncoder encoder, SkyPreset preset, double seconds, int h) {
+    private static GpuBuffer writeConfig(com.mojang.blaze3d.systems.CommandEncoder encoder, String use, SkyPreset preset, double seconds, int h) {
         var device = RenderSystem.getDevice();
-        if (config == null) config = device.createBuffer(() -> "Krovex painted sky config", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, CONFIG_BYTES);
+        GpuBuffer config = CONFIGS.computeIfAbsent(use, k -> device.createBuffer(() -> "Krovex painted sky config", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, CONFIG_BYTES));
         int a = preset.primaryColorArgb(), b = preset.secondaryColorArgb();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             encoder.writeToBuffer(config.slice(), Std140Builder.onStack(stack, CONFIG_BYTES)
-                    .putVec4((float) seconds, Math.clamp(preset.intensity(), 0f, 1f), preset.lowMotion() ? .25f : 1f, 0f)
+                    .putVec4((float) seconds, Math.clamp(preset.intensity(), 0f, 1f), Features.noFlashing() ? 0f : preset.lowMotion() ? .25f : 1f, 0f)   // z = lightning strength
                     .putVec4((a >> 16 & 255) / 255f, (a >> 8 & 255) / 255f, (a & 255) / 255f, 1f)
                     .putVec4((b >> 16 & 255) / 255f, (b >> 8 & 255) / 255f, (b & 255) / 255f, 1f)
                     .putVec4((h >> 16 & 255) / 255f, (h >> 8 & 255) / 255f, (h & 255) / 255f, 1f)
                     .get());
         }
+        return config;
     }
 
     // ------------------------------------------------------------------ the same skies in a flat picture (SkyWindow)
 
-    private static final Map<String, RenderPipeline> FLAT = new HashMap<>();
+    private static final Map<String, RenderPipeline> FLAT = new HashMap<>();              // by vertex shader / sky shader
     private static final Set<String> FLAT_FAILED = new HashSet<>();
+    private static final String FIXED = "sky_flat", VIEW = "sky_view";
+    private static final Map<String, GpuBuffer> AXES = new HashMap<>();                   // one for each use, like CONFIGS
 
-    static boolean flatUsable(SkyPreset.Kind kind) { return flat(LOOKS.get(kind).shader()) != null; }
+    static boolean flatUsable(SkyPreset.Kind kind) { return flat(FIXED, LOOKS.get(kind).shader()) != null; }
+    static boolean viewUsable(SkyPreset.Kind kind) { return flat(VIEW, LOOKS.get(kind).shader()) != null; }
 
-    private static RenderPipeline flat(String shader) {
-        if (FLAT_FAILED.contains(shader)) return null;
+    /** The pipeline that paints a sky over a whole picture: seen from the fixed spot or, with {@link #VIEW}, through a camera. */
+    private static RenderPipeline flat(String vertex, String shader) {
+        String name = vertex + "_" + shader;
+        if (FLAT_FAILED.contains(name)) return null;
         try {
-            RenderPipeline pipe = FLAT.get(shader);
+            RenderPipeline pipe = FLAT.get(name);
             if (pipe == null) {
-                pipe = RenderPipeline.builder()
-                        .withLocation(Identifier.of("krovex-client", "pipeline/sky_flat_" + shader))
-                        .withVertexShader(Identifier.of("krovex-client", "core/sky_flat"))
+                var builder = RenderPipeline.builder()
+                        .withLocation(Identifier.of("krovex-client", "pipeline/" + name))
+                        .withVertexShader(Identifier.of("krovex-client", "core/" + vertex))
                         .withFragmentShader(Identifier.of("krovex-client", "sky/" + shader))
                         .withSampler("NoiseSampler")
                         .withUniform("KrovexSky", UniformType.UNIFORM_BUFFER)
@@ -200,35 +209,52 @@ final class PaintedSky {
                         .withDepthTestFunction(com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST)
                         .withDepthWrite(false)
                         .withCull(false)
-                        .withVertexFormat(net.minecraft.client.render.VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
-                        .build();
-                FLAT.put(shader, pipe);
+                        .withVertexFormat(net.minecraft.client.render.VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES);
+                if (vertex.equals(VIEW)) builder.withUniform("KrovexSkyView", UniformType.UNIFORM_BUFFER);
+                pipe = builder.build();
+                FLAT.put(name, pipe);
             }
             if (RenderSystem.getDevice().precompilePipeline(pipe).isValid()) return pipe;
-            flatFailed(shader, "it is not valid here");
+            flatFailed(name, "it is not valid here");
         } catch (Throwable e) {
-            flatFailed(shader, e.toString());
+            flatFailed(name, e.toString());
         }
         return null;
     }
 
-    static void failFlat(SkyPreset.Kind kind, String why) { flatFailed(LOOKS.get(kind).shader(), why); }
+    static void failFlat(SkyPreset.Kind kind, String why) { flatFailed(FIXED + "_" + LOOKS.get(kind).shader(), why); }
+    static void failView(SkyPreset.Kind kind, String why) { flatFailed(VIEW + "_" + LOOKS.get(kind).shader(), why); }
 
-    private static void flatFailed(String shader, String why) {
-        FLAT_FAILED.add(shader);
-        org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Sky shader {} cannot be used for the title screen: {}", shader, why);
+    private static void flatFailed(String name, String why) {
+        FLAT_FAILED.add(name);
+        org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Sky shader {} cannot be used for the title screen: {}", name, why);
     }
 
-    static void drawFlat(SkyPreset preset, com.mojang.blaze3d.textures.GpuTextureView target, double seconds) {
+    static void drawFlat(SkyPreset preset, com.mojang.blaze3d.textures.GpuTextureView target, double seconds) { paint(FIXED, preset, target, seconds, null, ""); }
+
+    /** {@code axes} = ahead, side, up (x, y, z, 0 each), see shaders/core/sky_view.vsh. */
+    static void drawView(SkyPreset preset, com.mojang.blaze3d.textures.GpuTextureView target, double seconds, float[] axes, String use) { paint(VIEW, preset, target, seconds, axes, use); }
+
+    private static void paint(String vertex, SkyPreset preset, com.mojang.blaze3d.textures.GpuTextureView target, double seconds, float[] axes, String use) {
         Look look = LOOKS.get(preset.kind());
-        RenderPipeline pipe = flat(look.shader());
+        RenderPipeline pipe = flat(vertex, look.shader());
         if (pipe == null) return;
         if (noise == null) noise = noise();
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        writeConfig(encoder, preset, seconds, look.palette().horizon());
+        var device = RenderSystem.getDevice();
+        var encoder = device.createCommandEncoder();
+        GpuBuffer config = writeConfig(encoder, vertex + "_" + look.shader() + use, preset, seconds, look.palette().horizon());
+        GpuBuffer view = axes == null ? null : AXES.computeIfAbsent(use, k -> device.createBuffer(() -> "Krovex sky view", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 48));
+        if (axes != null) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                ByteBuffer data = stack.malloc(48);
+                for (float v : axes) data.putFloat(v);
+                encoder.writeToBuffer(view.slice(), data.flip());
+            }
+        }
         try (var pass = encoder.createRenderPass(() -> "Krovex title sky", target, OptionalInt.empty())) {
             pass.setPipeline(pipe);
             pass.setUniform("KrovexSky", config.slice());
+            if (axes != null) pass.setUniform("KrovexSkyView", view.slice());
             pass.bindTexture("NoiseSampler", noise.getGlTextureView(), RenderSystem.getSamplerCache().getRepeated(FilterMode.LINEAR));
             pass.draw(0, 3);
         }

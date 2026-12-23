@@ -18,7 +18,8 @@ abstract class KrovexMouseMixin {
     private void recordKrovexClick(long window, MouseInput input, int action, CallbackInfo ci) {
         var client = MinecraftClient.getInstance();
         if (action == 1 && client.player != null && client.currentScreen == null
-                && KrovexHudOverlay.enabled("cps-counter")) KrovexHudOverlay.recordClick(input.button());
+                && (KrovexHudOverlay.enabled("cps-counter") || KrovexHudOverlay.enabled("keystrokes")))      // both show clicks per second
+            KrovexHudOverlay.recordClick(input.button());
     }
 
     // method_1606 = updateMouse(double): slower turning while zoomed

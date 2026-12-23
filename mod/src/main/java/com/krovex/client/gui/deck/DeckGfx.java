@@ -279,6 +279,8 @@ public final class DeckGfx {
         final int w, h;
         long used;
         TextureSetup lin, near;
+        long usedAt;
+        boolean slow;                                           // see again()
         Tex(GpuTexture tex, GpuTextureView view, int w, int h) { this.tex = tex; this.view = view; this.w = w; this.h = h; }
         TextureSetup setup(boolean nearest) {
             if (nearest) {
@@ -299,7 +301,7 @@ public final class DeckGfx {
 
     static final class Cache {
         static final int MAX_ENTRIES = 6000;
-        static final long MAX_PIXELS = 48_000_000L;
+        static final long MAX_PIXELS = 16_000_000L;             // 64 MB
         static final int UNUSED_FRAMES = 240;
         private static final LinkedHashMap<String, Tex> MAP = new LinkedHashMap<>(1024, .75f, true);
         private static final ArrayDeque<Object[]> DOOMED = new ArrayDeque<>();
@@ -310,10 +312,22 @@ public final class DeckGfx {
         static void maintain() {
             while (!DOOMED.isEmpty() && frame - (long) DOOMED.peekFirst()[1] > 4) ((Tex) DOOMED.pollFirst()[0]).destroy();
             if (frame % 30 != 0) return;
+            LobbyPics.sweep();
             for (Iterator<Map.Entry<String, Tex>> it = MAP.entrySet().iterator(); it.hasNext(); ) {
                 Tex t = it.next().getValue();
-                if (frame - t.used > UNUSED_FRAMES) { doom(t); it.remove(); }
+                long frames = frame - t.used, time = lastNanos - t.usedAt;
+                if (!t.slow && frames > UNUSED_FRAMES || frames > 60 && time > (t.slow ? 20_000_000_000L : 4_000_000_000L)) { doom(t); it.remove(); }
             }
+        }
+
+        /** {@link #maintain} may not run for a long time now, so they go by themselves: after this frame, when the graphics card is done with it. */
+        static void release() {
+            java.util.List<Tex> all = new java.util.ArrayList<>(MAP.values());
+            for (Object[] d : DOOMED) all.add((Tex) d[0]);
+            MAP.clear();
+            DOOMED.clear();
+            pixels = 0;
+            MinecraftClient.getInstance().send(() -> RenderSystem.queueFencedTask(() -> all.forEach(Tex::destroy)));
         }
 
         private static void doom(Tex t) {
@@ -345,12 +359,13 @@ public final class DeckGfx {
                 Iterator<Map.Entry<String, Tex>> it = MAP.entrySet().iterator();
                 while ((MAP.size() > MAX_ENTRIES || pixels > MAX_PIXELS) && it.hasNext()) {
                     Map.Entry<String, Tex> e = it.next();
-                    if (e.getValue() == t) break;
+                    if (e.getValue() == t || e.getValue().used >= frame - 1) break;      // the rest is on the screen
                     doom(e.getValue());
                     it.remove();
                 }
             }
             t.used = frame;
+            t.usedAt = lastNanos;
             return t;
         }
 
@@ -364,13 +379,7 @@ public final class DeckGfx {
                     int c = pm[i];
                     ib.put(i, (c << 8) | (c >>> 24));
                 }
-                var dev = RenderSystem.getDevice();
-                int id = counter++;
-                GpuTexture tex = dev.createTexture(() -> "krovex_deck_" + id, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                        TextureFormat.RGBA8, w, h, 1, 1);
-                GpuTextureView view = dev.createTextureView(tex);
-                dev.createCommandEncoder().writeToTexture(tex, buf, NativeImage.Format.RGBA, 0, 0, 0, 0, w, h);
-                return new Tex(tex, view, w, h);
+                return keep(w, h, buf);
             } catch (RuntimeException e) {
                 return null;
             } finally {
@@ -545,6 +554,30 @@ public final class DeckGfx {
         drawRect(t, nearest, x0, y0, x0 + pw, y0 + ph, 0, 0, 1, 1, pm, 1);
     }
 
+    /**
+     * Draws the picture called {@code key} once more if the graphics card still has it, so its owner need not keep the pixels:
+     * the one made for this size, or with {@code pw} > 0 the one of pw x ph px, stretched. Such a picture stays there twenty
+     * seconds after it was drawn last. False = it is gone, and nothing was drawn.
+     */
+    static boolean again(String key, float x, float y, float w, float h, int pw, int ph) {
+        if (w <= 0 || h <= 0) return false;
+        int sw = Math.max(1, Math.round(w * s)), sh = Math.max(1, Math.round(h * s));
+        Tex t = Cache.MAP.get("i|" + key + '@' + (pw > 0 ? pw : sw) + 'x' + (pw > 0 ? ph : sh));
+        if (t == null) return false;
+        t.used = frame;
+        t.usedAt = lastNanos;
+        t.slow = true;
+        int x0 = snapX(x), y0 = snapY(y), pm = pmColour(0xFFFFFFFF, alpha);
+        if (pm != 0) drawRect(t, false, x0, y0, x0 + sw, y0 + sh, 0, 0, 1, 1, pm, 1);
+        return true;
+    }
+
+    /** Whether {@link #imageQuads} still has this picture. */
+    static boolean has(String key, int texW, int texH) { return Cache.MAP.containsKey("q|" + key + '@' + texW + 'x' + texH); }
+
+    /** Gives back every picture, when no menu is drawn for a while (a world was joined). The next menu makes its own again. */
+    static void release() { Cache.release(); }
+
     /** Internal: a premultiplied picture at the snapped physical size of (x, y, w, h). */
     private static void imagePM(String key, float x, float y, float w, float h, int pmTint, PixelsPM maker) {
         if (w <= 0 || h <= 0 || pmTint == 0) return;
@@ -553,6 +586,28 @@ public final class DeckGfx {
         if (t == null) return;
         int x0 = snapX(x), y0 = snapY(y);
         drawRect(t, false, x0, y0, x0 + pw, y0 + ph, 0, 0, 1, 1, pmTint, 1);
+    }
+
+    /** Uploads premultiplied R, G, B, A bytes (a direct buffer) as a picture that its owner keeps and frees ({@code destroy}) itself. Render thread. */
+    static Tex keep(int w, int h, ByteBuffer rgba) {
+        var dev = RenderSystem.getDevice();
+        int id = Cache.counter++;
+        GpuTexture tex = dev.createTexture(() -> "krovex_deck_" + id, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                TextureFormat.RGBA8, w, h, 1, 1);
+        GpuTextureView view = dev.createTextureView(tex);
+        dev.createCommandEncoder().writeToTexture(tex, rgba, NativeImage.Format.RGBA, 0, 0, 0, 0, w, h);
+        return new Tex(tex, view, w, h);
+    }
+
+    /** Done with such a picture. It goes some frames later: this frame may still have to draw it. */
+    static void drop(Tex t) {
+        if (t != null) Cache.DOOMED.add(new Object[] {t, frame});
+    }
+
+    /** Draws such a picture 1:1 with its top left corner at a window pixel; the frame's scale and offset do not count. */
+    static void picture(Tex t, int px, int py, float opacity) {
+        if (t == null) return;
+        drawRect(t, false, px, py, px + t.w, py + t.h, 0, 0, 1, 1, pmColour(0xFFFFFFFF, alpha * opacity), 1);
     }
 
     static int[] premultiply(int[] argb) {
@@ -635,19 +690,46 @@ public final class DeckGfx {
         // single-colour cases are white masks tinted at draw time (no colour in the key)
         if (!noFill && solid(fill) && (border >>> 24) == 0 && (insetTop >>> 24) == 0) {
             int c = fill.colors()[0];
-            imagePM("bm|" + kr(rr) + sq + "|" + kr(s), x, y, w, h, pmColour(c, alpha),
+            boxPM("bm|" + kr(rr) + sq + "|" + kr(s), x, y, w, h, rr, true, true, pmColour(c, alpha),
                     (pw, ph) -> R.boxMask(pw, ph, rr * s, sq, 0));
             return;
         }
         if (noFill && (insetTop >>> 24) == 0) {
-            imagePM("br|" + kr(rr) + sq + "|" + kr(bw) + "|" + kr(s), x, y, w, h, pmColour(border, alpha),
+            boxPM("br|" + kr(rr) + sq + "|" + kr(bw) + "|" + kr(s), x, y, w, h, rr, true, true, pmColour(border, alpha),
                     (pw, ph) -> R.ringMask(pw, ph, rr * s, sq, bw));
             return;
         }
         final Grad f = noFill ? null : fill;
         String key = "bx|" + kr(rr) + sq + "|" + (f == null ? "-" : gradKey(f)) + "|" + Integer.toHexString(border) + "|"
                 + Integer.toHexString(insetTop) + "|" + kr(bw) + "|" + kr(s);
-        imagePM(key, x, y, w, h, pmColour(0xFFFFFFFF, alpha), (pw, ph) -> R.box(pw, ph, rr * s, sq, f, border, insetTop, bw));
+        boolean plain = noFill || solid(fill);
+        boxPM(key, x, y, w, h, rr, plain || fill.angle() % 180 == 0, plain || fill.angle() % 180 == 90, pmColour(0xFFFFFFFF, alpha), (pw, ph) -> R.box(pw, ph, rr * s, sq, f, border, insetTop, bw));
+    }
+
+    /**
+     * Like {@link #imagePM} for a rounded box whose columns ({@code wide}) or rows ({@code high}) between the corners are all the
+     * same: the picture is only made with two of them, which are stretched. A big panel then takes some KB instead of some MB.
+     */
+    private static void boxPM(String key, float x, float y, float w, float h, double radius, boolean wide, boolean high, int pmTint, PixelsPM maker) {
+        int pw = Math.max(1, Math.round(w * s)), ph = Math.max(1, Math.round(h * s));
+        int edge = (int) (Math.ceil(Math.min(radius * s, Math.min(pw, ph) / 2.0)) + Math.ceil(Math.max(1, s))) + 2, small = 2 * edge + 2;
+        wide &= pw > small + 8;
+        high &= ph > small + 8;
+        if (pmTint == 0 || tiltOn || !wide && !high) { imagePM(key, x, y, w, h, pmTint, maker); return; }
+        int tw = wide ? small : pw, th = high ? small : ph, x0 = snapX(x), y0 = snapY(y);
+        Tex t = Cache.get(key, tw, th, maker);
+        if (t == null) return;
+        int[] xs = wide ? new int[] {0, edge, pw - edge, pw} : new int[] {0, pw}, ys = high ? new int[] {0, edge, ph - edge, ph} : new int[] {0, ph};
+        C4[0] = C4[1] = C4[2] = C4[3] = pmTint;
+        B.reset();
+        for (int j = 1; j < ys.length; j++) for (int i = 1; i < xs.length; i++) {
+            boolean midX = wide && i == 2, midY = high && j == 2;                  // read between the two, where they are equal
+            float u0 = midX ? .5f : i == 1 ? 0 : (tw - edge) / (float) tw, u1 = midX ? .5f : i == 1 && wide ? edge / (float) tw : 1;
+            float v0 = midY ? .5f : j == 1 ? 0 : (th - edge) / (float) th, v1 = midY ? .5f : j == 1 && high ? edge / (float) th : 1;
+            P8[0] = P8[6] = x0 + xs[i - 1]; P8[1] = P8[3] = y0 + ys[j - 1]; P8[2] = P8[4] = x0 + xs[i]; P8[5] = P8[7] = y0 + ys[j];
+            quad(P8, u0, v0, u1, v1, C4, 1);
+        }
+        submit(t, false);
     }
     public static void box(float x, float y, float w, float h, float radius, Grad fill, int border, int insetTop) { box(x, y, w, h, radius, Square.NONE, fill, border, insetTop); }
     /** 1px ring only (hover ring, selected rings use {@link #box}). */
@@ -779,6 +861,11 @@ public final class DeckGfx {
         imagePM("ic|" + path + "|" + kr(stroke), x, y, size, size, pm, (pw, ph) -> R.icon(pw, ph, path, st));
     }
 
+    /** Filled SVG path icon (24 x 24 viewBox, shapes inside shapes are holes), top-left at (x, y), size x size, tinted. */
+    public static void iconFilled(String path, float x, float y, float size, int argb) {
+        image("icf|" + path, x, y, size, size, argb, false, (pw, ph) -> R.iconFilled(pw, ph, path));
+    }
+
     /**
      * Per-vertex coloured layer inside a rounded box shape (card glare) or on its 1px border ring (edge light):
      * a cols x rows grid of quads over (x, y, w, h); {@code colour.at(vx, vy)} gives ARGB at each grid vertex
@@ -844,6 +931,27 @@ public final class DeckGfx {
         B.reset();
         emitAnyWinding(p, 0, 0, 1, 1, C4);
         submit(t, nearest);
+    }
+
+    /**
+     * Many quads cut out of one picture, drawn as one element in the given order (nearest filtering). {@code xyuv} = 4 corners
+     * per quad in turn, each x, y (design px), u, v (0..1). Fully lit.
+     */
+    static void imageQuads(String key, int texW, int texH, float[] xyuv, int count, Pixels maker) {
+        Tex t = Cache.get("q|" + key, texW, texH, (ww, hh) -> premultiply(maker.make(ww, hh)));
+        int pm = pmColour(0xFFFFFFFF, alpha);
+        if (t == null || pm == 0) return;
+        B.reset();
+        for (int q = 0; q < count; q++) {
+            int o = q * 16;
+            // the pipeline drops quads that wind the other way
+            boolean turned = (xyuv[o + 4] - xyuv[o]) * (xyuv[o + 9] - xyuv[o + 1]) - (xyuv[o + 5] - xyuv[o + 1]) * (xyuv[o + 8] - xyuv[o]) > 0;
+            for (int i = 0; i < 4; i++) {
+                int k = o + (turned ? 3 - i : i) * 4;
+                B.vert(physX(xyuv[k]), physY(xyuv[k + 1]), xyuv[k + 2], xyuv[k + 3], pm);
+            }
+        }
+        submit(t, true);
     }
 
     // ------------------------------------------------------------------ rasterisers (plain Java, testable offline)
@@ -1077,6 +1185,24 @@ public final class DeckGfx {
             });
         }
 
+        static int[] iconFilled(int w, int h, String path) {
+            var shape = new java.awt.geom.Path2D.Double(java.awt.geom.Path2D.WIND_EVEN_ODD);
+            double lx = Double.NaN, ly = 0;
+            for (double[] sg : PATHS.computeIfAbsent(path, R::parse)) {
+                if (sg[0] != lx || sg[1] != ly) shape.moveTo(sg[0], sg[1]);
+                shape.lineTo(lx = sg[2], ly = sg[3]);
+            }
+            var img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var g = img.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
+            g.scale(w / 24.0, h / 24.0);
+            g.setColor(java.awt.Color.WHITE);
+            g.fill(shape);
+            g.dispose();
+            return ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        }
+
         static double segDist(double px, double py, double ax, double ay, double bx, double by) {
             double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
             double t = l2 == 0 ? 0 : clamp01(((px - ax) * dx + (py - ay) * dy) / l2);
@@ -1230,8 +1356,9 @@ public final class DeckGfx {
             double px = x1, py = y1;
             for (int k = 1; k <= steps; k++) {
                 double a = a1 + da * k / steps;
-                double qx = cx + rx * Math.cos(a) * cos - ry * Math.sin(a) * sin;
-                double qy = cy + rx * Math.cos(a) * sin + ry * Math.sin(a) * cos;
+                // the last point is the given one, to the last bit: a filled shape falls apart where its line has a gap
+                double qx = k == steps ? x2 : cx + rx * Math.cos(a) * cos - ry * Math.sin(a) * sin;
+                double qy = k == steps ? y2 : cy + rx * Math.cos(a) * sin + ry * Math.sin(a) * cos;
                 out.add(new double[] {px, py, qx, qy}); px = qx; py = qy;
             }
         }

@@ -248,26 +248,83 @@ public final class MenuStyle {
 
     /**
      * Sharp text at GUI scale 3 / 4 for text drawn outside the Kx toolkit. The bundled fonts are rasterised at 2x their
-     * GUI size, so a 9 px cut drawn at GUI scale 4 is blown up 2x and looks blurry. Like Kx (fs = min(guiScale, 2)) the
-     * cut is picked for at most 2 screen pixels per font pixel and drawn through a matrix scale of 2 / guiScale, which
-     * keeps the size on screen (to the nearest cut). Returns 1 when nothing changes: GUI scale 1 or 2, Minecraft's own
-     * font, or text the bundled fonts cannot draw (that is drawn in Minecraft's pixel font, which is sharp at any scale).
+     * GUI size (oversample 2), so a 9 px cut drawn at GUI scale 3 / 4 is blown up 1.5-2x and looks soft. Like Kx
+     * (fs = min(guiScale, 2)) the cut is picked for about one font texel per screen pixel and drawn through a matrix
+     * scale that gives EXACTLY the size the normal cut has on screen; the line is moved down so its baseline stays where
+     * the normal cut puts it (Minecraft draws every TTF cut with its baseline a fixed 8 units below the origin, so a
+     * scaled-down cut would otherwise sit higher). Returns 1 when nothing changes: GUI scale 1 or 2, Minecraft's own
+     * font, or text the bundled fonts cannot draw (Minecraft's pixel font is sharp at any scale).
      */
     public static float sharpScale(String value) {
-        float gs = (float) MinecraftClient.getInstance().getWindow().getScaleFactor();
+        float gs = guiScale();
         if (gs <= 2f || KrovexFontRegistry.isVanilla() || !KrovexFontRegistry.coverable(value)) return 1f;
         return 2f / gs;
     }
 
-    private static Text sharpCut(String value, boolean bold, float k) {
-        return k >= 1f ? lettering(Text.literal(value), bold) : KrovexFontRegistry.sized(Text.literal(value), bold, 9f / k);
+    private static float guiScale() { return (float) MinecraftClient.getInstance().getWindow().getScaleFactor(); }
+
+    /**
+     * How {@code value} at {@code px} GUI px is drawn: the text (in its font cut) and the matrix scale it is drawn at.
+     * Scale 1 = the plain cut, exactly what the menus always drew.
+     */
+    private record Cut(Text text, float scale) {}
+
+    private static Cut cut(String value, boolean bold, float px) {
+        if (sharpScale(value) >= 1f) return new Cut(KrovexFontRegistry.sized(Text.literal(value), bold, px), 1f);
+        String family = KrovexFontRegistry.activeFamily();
+        float shown = KrovexFontRegistry.cutPx(family, bold, px, value);            // the size the normal cut has (GUI px)
+        float sharp = KrovexFontRegistry.cutPx(family, bold, shown * guiScale() / 2f, value);
+        if (sharp <= shown) return new Cut(KrovexFontRegistry.sized(Text.literal(value), bold, px), 1f);
+        return new Cut(KrovexFontRegistry.sized(Text.literal(value), bold, sharp), shown / sharp);
+    }
+
+    /** Width in GUI px of {@code value} drawn by {@link #drawSharp} (within about 2% of the normal cut). */
+    public static float sharpWidth(String value, boolean bold, float px) {
+        Cut k = cut(value, bold, px);
+        return MinecraftClient.getInstance().textRenderer.getWidth(k.text()) * k.scale();
     }
 
     /** Width in GUI px of {@link #sharpText}. */
     public static int sharpWidth(String value, boolean bold) {
-        float k = sharpScale(value);
-        int w = MinecraftClient.getInstance().textRenderer.getWidth(sharpCut(value, bold, k));
-        return k >= 1f ? w : (int) Math.ceil(w * k);
+        Cut k = cut(value, bold, 9f);
+        int w = MinecraftClient.getInstance().textRenderer.getWidth(k.text());
+        return k.scale() >= 1f ? w : (int) Math.ceil(w * k.scale());
+    }
+
+    /**
+     * Draws {@code value} in the Theme font at {@code px} GUI px with its top-left at (x, y), or centred on x. At GUI
+     * scale 1 / 2 this is exactly the plain drawText / drawTextWithShadow of the native cut; above that it stays sharp
+     * with the same size and baseline.
+     */
+    public static void drawSharp(DrawContext c, String value, float px, int x, int y, int color, boolean bold, boolean shadow, boolean centred) {
+        var font = MinecraftClient.getInstance().textRenderer;
+        Cut k = cut(value, bold, px);
+        Text t = k.text();
+        int w = font.getWidth(t);
+        if (k.scale() >= 1f) {
+            int dx = centred ? x - w / 2 : x;
+            if (shadow) c.drawTextWithShadow(font, t, dx, y, color); else c.drawText(font, t, dx, y, color, false);
+            return;
+        }
+        float gs = guiScale();
+        // keep the baseline 8 GUI px below y like the normal cut, on a whole screen pixel (nearest sampling)
+        float drop = Math.round(8f * (1f - k.scale()) * gs) / gs;
+        int dx = centred ? -Math.round(w / 2f) : 0;
+        // the shadow stays 1 GUI px down-right like drawTextWithShadow of the normal cut (not 1 px of the smaller drawing)
+        if (shadow) drawScaled(c, font, t, x + 1, y + 1 + drop, k.scale(), dx, color & 0xFF000000 | (color >> 2 & 0x3F3F3F));
+        drawScaled(c, font, t, x, y + drop, k.scale(), dx, color);
+    }
+
+    private static void drawScaled(DrawContext c, net.minecraft.client.font.TextRenderer font, Text t, float x, float y, float k, int dx, int color) {
+        var m = c.getMatrices();
+        m.pushMatrix();
+        try {
+            m.translate(x, y);
+            m.scale(k, k);
+            c.drawText(font, t, dx, 0, color, false);
+        } finally {
+            m.popMatrix();
+        }
     }
 
     /**
@@ -275,25 +332,7 @@ public final class MenuStyle {
      * At GUI scale 1 / 2 this is exactly the plain drawText / drawTextWithShadow call; above that it stays sharp.
      */
     public static void sharpText(DrawContext c, String value, int x, int y, int color, boolean bold, boolean shadow, boolean centred) {
-        var font = MinecraftClient.getInstance().textRenderer;
-        float k = sharpScale(value);
-        Text t = sharpCut(value, bold, k);
-        int w = font.getWidth(t);
-        if (k >= 1f) {
-            int dx = centred ? x - w / 2 : x;
-            if (shadow) c.drawTextWithShadow(font, t, dx, y, color); else c.drawText(font, t, dx, y, color, false);
-            return;
-        }
-        var m = c.getMatrices();
-        m.pushMatrix();
-        try {
-            m.translate(x, y);
-            m.scale(k, k);
-            int dx = centred ? -w / 2 : 0;
-            if (shadow) c.drawTextWithShadow(font, t, dx, 0, color); else c.drawText(font, t, dx, 0, color, false);
-        } finally {
-            m.popMatrix();
-        }
+        drawSharp(c, value, 9f, x, y, color, bold, shadow, centred);
     }
 
     public static void text(DrawContext c, String value, int x, int y, int color, float scale) {
@@ -303,7 +342,8 @@ public final class MenuStyle {
         if (!KrovexFontRegistry.isVanilla()) {
             // Draw at the matching NATIVE font size instead of scaling a 9px font by a fractional
             // factor: scaled glyphs get resampled and look soft/uneven, native ones are crisp.
-            c.drawText(font, KrovexFontRegistry.sized(Text.literal(value), bold, 9f * scale), x, y, color, false);
+            // At GUI scale 3 / 4 a bigger cut drawn smaller keeps it sharp at the same size (drawSharp).
+            drawSharp(c, value, 9f * scale, x, y, color, bold, false, false);
             return;
         }
         var matrices = c.getMatrices();
@@ -468,9 +508,8 @@ public final class MenuStyle {
                 int color = selected ? 0xFFFFFFFF : blend(0xFFA9A2BC, WHITE, t);
                 int slide = selected ? 0 : Math.round(2 * t);          // the label nudges right as you point at it
                 navIcon(c, icon, gx + 11 + slide, gy + (gh - 10) / 2, selected ? LIME : color);
-                var font = MinecraftClient.getInstance().textRenderer;
                 c.enableScissor(gx + 26, gy, gx + gw - 3, gy + gh);
-                c.drawText(font, lettering(getMessage(), selected), gx + 27 + slide, gy + (gh - 8) / 2, color, false);
+                drawSharp(c, getMessage().getString(), 9f, gx + 27 + slide, gy + (gh - 8) / 2, color, selected, false, false);
                 c.disableScissor();
             }
         };

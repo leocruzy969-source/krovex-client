@@ -2,173 +2,179 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Nebula: you stand inside a star nursery. Huge pillars of dark dust rise from a bank of cloud, their edges burn where young stars shine on
-// them, behind them glows coloured gas in folds. Other pillars stand on the other sides.
+// Even cells over the whole sky (a cube with bent faces), so every star is round and never cut. xy = place on the face -1..1, z = face
+vec3 cube(vec3 d) {
+    vec3 a = abs(d);
+    vec3 q;
+    if (a.x >= a.y && a.x >= a.z) q = vec3(d.y / a.x, d.z / a.x, d.x > 0.0 ? 0.0 : 1.0);
+    else if (a.y >= a.z) q = vec3(d.x / a.y, d.z / a.y, d.y > 0.0 ? 2.0 : 3.0);
+    else q = vec3(d.x / a.z, d.y / a.z, d.z > 0.0 ? 4.0 : 5.0);
+    q.xy = atan(q.xy) * 1.2732395;
+    return q;
+}
+
+vec3 uncube(vec3 q) {
+    vec2 u = tan(q.xy * 0.7853982);
+    float s = mod(q.z, 2.0) < 0.5 ? 1.0 : -1.0;
+    return normalize(q.z < 1.5 ? vec3(s, u.x, u.y) : q.z < 3.5 ? vec3(u.x, s, u.y) : vec3(u.x, u.y, s));
+}
+
+vec3 starTint(float k) {
+    vec3 c = mix(vec3(0.62, 0.77, 1.0), vec3(1.0, 0.98, 0.95), smoothstep(0.05, 0.50, k));
+    return mix(c, vec3(1.0, 0.70, 0.44), smoothstep(0.62, 1.0, k));
+}
+
+// n = cells along a face, amount = share of cells with a star, size = radius in radians, steep = how few of them are bright
+vec3 starDust(vec3 d, vec3 q, float n, float amount, float size, float steep, float twinkle) {
+    vec2 cell = floor((q.xy * 0.5 + 0.5) * n);
+    vec3 rnd = hash33(vec3(cell + 3.0, q.z * 31.0 + n));
+    if (rnd.x > amount) return vec3(0.0);
+    vec2 mid = (cell + 0.32 + 0.36 * vec2(fract(rnd.y * 71.7), fract(rnd.z * 93.1))) / n * 2.0 - 1.0;
+    float off = length(d - uncube(vec3(mid, q.z)));
+    float s = size * (0.80 + 0.55 * rnd.y * rnd.y);
+    float shine = exp(-off * off / (s * s)) * (0.10 + 0.90 * pow(rnd.y, steep));
+    shine *= 1.0 - twinkle * (0.5 + 0.5 * sin(Clock.x * (1.2 + 2.6 * rnd.z) + rnd.y * 40.0));
+    return starTint(rnd.z) * shine;
+}
+
+// a few bright stars with a small soft glow
+vec3 starBright(vec3 d, vec3 q, float n, float amount) {
+    vec2 cell = floor((q.xy * 0.5 + 0.5) * n);
+    vec3 rnd = hash33(vec3(cell + 11.0, q.z * 37.0 + n));
+    if (rnd.x > amount) return vec3(0.0);
+    vec2 mid = (cell + 0.36 + 0.28 * vec2(fract(rnd.y * 71.7), fract(rnd.z * 93.1))) / n * 2.0 - 1.0;
+    float off = length(d - uncube(vec3(mid, q.z)));
+    float big = 0.25 + 0.75 * rnd.y * rnd.y;
+    float wave = 0.88 + 0.12 * sin(Clock.x * (1.0 + 1.6 * rnd.z) + rnd.y * 50.0);
+    float far = off * n;
+    float shine = exp(-off * off * 330000.0 / (0.6 + big)) * 1.5 * (0.45 + 0.55 * big);
+    float halo = (exp(-off * 360.0) * 0.42 + exp(-off * 110.0) * 0.085) * big * smoothstep(0.42, 0.10, far);
+    return (vec3(shine) * mix(vec3(1.0), starTint(rnd.z), 0.35) + starTint(rnd.z) * halo) * wave;
+}
+
+// Nebula: a star nursery as a space telescope shows it. Layers of glowing gas in teal, magenta and violet, lit by young star clusters;
+// in front of them soft dark dust that rises in pillars, its edges catch the light.
 
 vec3 aim(float az, float el) { return vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az)); }
 
-vec2 sheet(vec3 d, vec3 c, float az) {
-    vec3 e = vec3(-sin(az), 0.0, cos(az));
-    return vec2(dot(d, e), dot(d, cross(e, c))) / max(dot(d, c), 0.12);
+// a pillar of dust: a = direction along the ground, bent by the wind; at = where it stands, high = its tip, wide = half its width
+float pillar(vec2 a, vec2 at, float high, float wide) {
+    float x = length(a - at) / wide;
+    return high * (1.0 - smoothstep(0.40, 1.0, x)) * (1.0 - 0.30 * x);
 }
 
-float meltMax(float a, float b, float k) {
-    float h = sat(0.5 + 0.5 * (a - b) / k);
-    return mix(b, a, h) + k * h * (1.0 - h);
-}
-
-// Cauliflower noise: round bumps with sharp creases between them, bumps on bumps. 0..1
-float billow(vec3 p, int octaves) {
-    float sum = 0.0;
-    float amp = 0.5;
-    float total = 0.0;
-    for (int i = 0; i < octaves; i++) {
-        float n = noise3(p) * 2.0 - 1.0;
-        sum += amp * sqrt(n * n + 0.004);
-        total += amp;
-        p = TURN * p * 2.13 + 5.3;
-        amp *= 0.52;
-    }
-    return sum / total;
-}
-
-// one pillar: foot = x at the bottom, lean = sideways per height, top = height of its tip, wide = half width. It is torn into fingers.
-float pillar(vec2 q, float foot, float lean, float top, float wide, float seed) {
-    float y = q.y;
-    float k = (top - y) / 0.80;
-    if (k < -0.80 || abs(q.x - foot) > 0.62) return -0.3;
-    float x = q.x - foot - lean * (y + 0.2);
-    x += (noise2(vec2(y * 4.0 + seed, seed * 3.0)) - 0.5) * 0.12 + (noise2(vec2(y * 11.0 + seed, x * 6.0 + seed)) - 0.5) * 0.050;
-    float comb = noise2(vec2(x * 17.0 + seed * 7.0, y * 1.6 + seed)) - 0.5;
-    float comb2 = noise2(vec2(x * 41.0 + seed * 3.0, y * 4.0 + seed)) - 0.5;
-    k += comb * 0.42 + comb2 * 0.12;
-    float kk = max(k, 0.0);
-    float w = wide * (0.30 + 0.95 * kk + 1.0 * kk * kk) * smoothstep(-0.06, 0.26, k);
-    w *= 0.75 + 0.5 * noise2(vec2(y * 9.0 + x * 5.0, seed + 5.0));
-    w += (noise2(q * 17.0 + seed) - 0.5) * 0.055 * smoothstep(0.0, 0.3, k);
-    return min(w - x * x / max(w, 0.03), k * 0.45);
-}
-
-float group(vec3 d, float az, float f, vec4 one, vec4 two, vec4 three, float seed) {
-    vec3 m = aim(az, 0.42);
-    float c = dot(d, m);
-    if (c < 0.60) return f;
-    vec2 q = sheet(d, m, az);
-    float rim = 0.25 * smoothstep(0.72, 0.60, c);
-    float p = pillar(q, one.x, one.y, one.z, one.w, seed);
-    p = max(p, pillar(q, two.x, two.y, two.z, two.w, seed + 7.0));
-    p = max(p, pillar(q, three.x, three.y, three.z, three.w, seed + 13.0));
-    return meltMax(f, p - rim, 0.045);
-}
-
-// how deep inside the dust (above 0 = inside)
-float dust(vec3 d) {
-    vec3 p = d * 3.4;
-    float big = noise3(p * 0.9 + 3.0);
-    float teeth = noise3(vec3(d.x * 11.0, d.y * 3.0, d.z * 11.0) + 9.0);
-    float f = 0.01 + 0.25 * big * big + 0.085 * teeth * teeth - d.y;
-    f = group(d, 0.60, f, vec4(-0.30, 0.50, 0.40, 0.270), vec4(0.25, 0.42, 0.13, 0.200), vec4(-0.52, 0.30, 0.10, 0.130), 1.0);
-    f = group(d, 2.60, f, vec4(0.20, -0.16, 0.40, 0.210), vec4(-0.14, -0.10, 0.14, 0.110), vec4(-0.48, -0.06, 0.02, 0.090), 23.0);
-    f = group(d, 4.65, f, vec4(-0.25, 0.22, 0.20, 0.110), vec4(0.10, 0.16, 0.44, 0.210), vec4(0.46, 0.10, 0.05, 0.095), 41.0);
-    return f;
+// how much dust there is (above 0 = in front of the gas)
+float dust(vec3 d, vec3 w, vec2 curl, float tex, float base) {
+    vec2 a = d.xz / max(length(d.xz), 0.05);
+    a += curl + w.xz * 0.12 + (tex - 0.5) * vec2(0.075, -0.055) + vec2(-a.y, a.x) * d.y * 0.18;
+    float high = base;
+    high = max(high, pillar(a, vec2(0.895, 0.446), 0.46, 0.17));
+    high = max(high, pillar(a, vec2(0.770, 0.638), 0.31, 0.11));
+    high = max(high, pillar(a, vec2(0.970, 0.180), 0.22, 0.13));
+    high = max(high, pillar(a, vec2(-0.900, 0.435), 0.42, 0.16));
+    high = max(high, pillar(a, vec2(-0.990, 0.100), 0.28, 0.12));
+    high = max(high, pillar(a, vec2(0.110, -0.994), 0.38, 0.16));
+    high = max(high, pillar(a, vec2(-0.170, -0.985), 0.30, 0.11));
+    return 0.02 + high - d.y + (tex - 0.5) * 0.34;
 }
 
 void main() {
     vec3 d = normalize(skyPos);
     float power = Clock.y;
     float t = Clock.x / 0.5;
-    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.050, 0.022, 0.120), vec3(0.016, 0.010, 0.050));
+    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.030, 0.016, 0.085), vec3(0.010, 0.008, 0.036));
     if (d.y > -0.06 && power > 0.0) {
         // three young star clusters light it
-        vec3 sunA = aim(0.80, 0.98);
-        vec3 sunB = aim(3.05, 0.85);
-        vec3 sunC = aim(5.00, 0.95);
-        float a = dot(d, sunA);
-        float b = dot(d, sunB);
-        float c = dot(d, sunC);
-        float na = exp((a - 1.0) * 4.6);
-        float nb = exp((b - 1.0) * 5.0);
-        float nc = exp((c - 1.0) * 5.0);
+        vec3 sunA = aim(0.80, 0.86);
+        vec3 sunB = aim(3.05, 0.80);
+        vec3 sunC = aim(5.00, 0.90);
+        float na = exp((dot(d, sunA) - 1.0) * 5.0);
+        float nb = exp((dot(d, sunB) - 1.0) * 5.0);
+        float nc = exp((dot(d, sunC) - 1.0) * 5.0);
         vec3 sun = normalize(sunA * na * na + sunB * nb * nb + sunC * nc * nc);
-
-        // glowing gas: folds inside folds
-        vec3 p = d * 2.1;
-        vec3 flow = vec3(t * 0.010, -t * 0.006, t * 0.008);
-        vec3 w = vec3(noise3(p * 1.3 + flow), noise3(p * 1.3 + 20.0 - flow), noise3(p * 1.3 + 50.0)) - 0.5;
-        vec3 q = p + w * 1.7;
-        float n1 = fbm(q * 1.5 + flow, 4);
-        float r1 = 1.0 - abs(noise3(q * 2.6 + n1 * 1.6 + 5.0) * 2.0 - 1.0);
-        float r2 = 1.0 - abs(noise3(q * 5.8 + n1 * 2.4 - flow * 2.0) * 2.0 - 1.0);
-        float fold = r1 * r1 * r1 * 0.62 + r2 * r2 * r2 * 0.38;
-        float gas = smoothstep(0.28, 0.80, n1);
         float light = na + nb * 0.85 + nc * 0.85;
-        vec3 teal = vec3(0.16, 0.56, 0.78);
-        vec3 violet = mix(Primary.rgb, vec3(0.55, 0.20, 0.90), 0.45);
-        vec3 rose = vec3(0.94, 0.30, 0.50);
-        float pick = noise3(d * 1.9 + 33.0);
-        vec3 hue = mix(violet, rose, smoothstep(0.42, 0.68, pick + (n1 - 0.5) * 0.5));
-        hue = mix(hue, teal, smoothstep(0.45, 1.05, light) * 0.75);
-        float shine = 0.92 + 0.16 * sin(t * 0.35 + n1 * 9.0);
-        vec3 glow = hue * (gas * 0.30 + fold * gas * 0.72) * (0.62 + 1.0 * light) * shine * 1.15;
-        glow += vec3(0.75, 0.92, 1.0) * (na * na * 0.16 + nb * nb * 0.12 + nc * nc * 0.12) * (0.5 + gas);
-        // dark veils in the gas
-        float veil = smoothstep(0.52, 0.74, fbm(q * 2.1 + 70.0, 3));
-        glow *= 1.0 - 0.80 * veil;
-        // fine grain so it is gas, not silk
-        glow *= 0.70 + 0.60 * fbm(q * 9.0 + 12.0, 3);
-        glow += vec3(0.50, 0.16, 0.24) * veil * (1.0 - veil) * 1.1 * light;
 
-        // the dust in front is a soft body: long folds run up the pillars, light from the young stars wraps around them
-        vec3 sway = w * vec3(2.6, 1.8, 2.6);
-        vec3 fold1 = vec3(d.x * 8.2, d.y * 4.6 - t * 0.005, d.z * 8.2) + sway;
         vec3 toward = normalize(sun - d * dot(sun, d) + vec3(0.0, 0.001, 0.0));
-        vec3 d2 = normalize(d + toward * 0.045);
-        float g1 = billow(fold1, 4);
-        float g2 = billow(vec3(d2.x * 8.2, d2.y * 4.6 - t * 0.005, d2.z * 8.2) + sway, 3);
-        float torn = g1 - 0.36;
-        float f1 = dust(d) + torn * 0.26;
-        float f2 = dust(d2) + torn * 0.26;
-        float depth = max(f1, 0.0);
-        float thick = 1.0 - exp(-max(f1 + 0.026, 0.0) * 26.0);
-        float inside = thick * smoothstep(-0.026, 0.022, f1);
-        float slope = clamp((f1 - f2) / 0.045, -2.0, 2.0);
-        float round2 = slope * 0.34 * exp(-depth * 12.0);
-        float lit = sat(0.42 + round2 + (g1 - g2) * 1.35 * (0.50 + 0.50 * exp(-depth * 8.0)) - 0.10 * smoothstep(0.05, 0.30, depth));
-        float strong = 0.50 + 0.70 * sat(light * 1.3);
-        float edge = exp(-depth * 26.0) * sat(0.25 + slope * 0.75);
-        vec3 body = mix(vec3(0.060, 0.022, 0.058), vec3(0.350, 0.115, 0.150), smoothstep(0.05, 0.55, lit));
-        body = mix(body, vec3(0.930, 0.470, 0.340), smoothstep(0.42, 1.0, lit) * 0.85);
-        body *= strong * (0.82 + 0.45 * g1);
-        body += vec3(1.0, 0.70, 0.50) * edge * strong * 0.62;
-        // gas boils off the lit edges in threads
-        float off = exp(-max(-f1, 0.0) * 17.0) * (1.0 - inside) * sat(0.35 + slope * 0.6);
-        glow += vec3(0.46, 0.76, 1.0) * off * (0.16 + 1.1 * smoothstep(0.30, 0.62, g1)) * 0.50 * strong;
-        float haze = exp(-max(d.y, 0.0) * 5.0);
-        body = mix(body, violet * 0.30, haze * 0.50);
 
-        // stars shine through the gas, not through the dust
-        float clear = smoothstep(0.02, 0.2, d.y) * (1.0 - inside);
-        vec2 s1 = stars(d, 190.0, 0.14, 0.0);
-        vec2 s2 = stars(d.zxy, 95.0, 0.12, 0.35);
-        vec3 star = s1.x * vec3(0.85, 0.90, 1.0) * 0.5 + s2.x * mix(vec3(0.75, 0.87, 1.0), vec3(1.0, 0.82, 0.75), step(0.6, s2.y)) * 0.95;
-        // young bright stars with a soft cross, crowded near the clusters; they swell and fade slowly
-        vec3 g = d * 12.0;
-        vec3 cell = floor(g);
-        vec3 rnd = hash33(cell + 4.0);
-        if (rnd.x < 0.10 + 0.55 * sat(na * na * na + nb * nb * nb + nc * nc * nc)) {
-            vec3 m = normalize(cell + 0.5 + (hash33(cell + 19.7) - 0.5) * 0.4);
-            vec3 e = normalize(vec3(-m.z, 0.0, m.x) + vec3(0.0001, 0.0, 0.0));
-            vec2 z = abs(vec2(dot(d, e), dot(d, cross(m, e)))) * 12.0;
-            float wave = 0.75 + 0.25 * sin(t * (0.4 + 0.5 * rnd.z) + rnd.y * 40.0);
-            float r = length(z);
-            float shape = exp(-r * r * 900.0) * 1.7 + exp(-r * 15.0) * 0.42;
-            shape += (exp(-z.x * 110.0 - z.y * 12.0) + exp(-z.y * 110.0 - z.x * 12.0)) * 0.7 * wave;
-            star += shape * (1.0 - smoothstep(0.22, 0.34, r)) * (0.35 + 0.8 * rnd.y) * wave * mix(vec3(0.66, 0.86, 1.0), vec3(1.0, 0.78, 0.72), step(0.72, rnd.z));
+        vec3 p = d * 2.0;
+        vec3 flow = vec3(t * 0.010, -t * 0.006, t * 0.008);
+        vec3 w = 0.5 * sin(p.yzx * 1.9 + vec3(1.0, 4.0, 2.0) + t * 0.012) + 0.22 * sin(p.zxy * 4.7 + vec3(5.0, 0.0, 3.0) - t * 0.02);
+
+        // dust in front, a soft body with light wrapped round its edges
+        float cover = 0.0;
+        float boil = 0.0;
+        vec3 mass = vec3(0.0);
+        float low = smoothstep(0.68, 0.54, d.y);
+        if (low > 0.0) {
+            vec3 d2 = normalize(d + toward * 0.040);
+            vec3 sway = w * 0.6 + vec3(0.0, -t * 0.006, 0.0);
+            vec3 k = vec3(6.4, 4.6, 6.4);
+            float g1 = fbm(d * k + sway, 5);
+            float g2 = fbm(d2 * k + sway, 3);
+            vec2 a = d.xz / max(length(d.xz), 0.05) + w.xz * 0.12 + (g1 - 0.5) * vec2(0.075, -0.055);
+            float teeth = noise3(vec3(a * 7.5 + 9.0, 3.0));
+            float base = 0.21 * noise3(vec3(a * 2.3 + 3.0, 7.0)) + 0.16 * teeth * teeth;
+            vec3 z = d * 6.5 + sway * 0.7;
+            vec2 curl = (vec2(noise3(z + 60.0), noise3(z + 90.0)) - 0.5) * 0.055 + (vec2(noise3(z * 2.6 + 20.0), noise3(z * 2.6 + 40.0)) - 0.5) * 0.045;
+            float f1 = dust(d, w, curl, g1, base);
+            float f2 = dust(d2, w, curl, g2, base);
+            cover = (1.0 - exp(-max(f1 + 0.022, 0.0) * 30.0)) * low;
+            float slope = sat((f1 - f2) * 10.0 + 0.06);
+            float deep = max(f1, 0.0);
+            float edge = exp(-deep * 22.0) * slope;
+            mass = mix(vec3(0.022, 0.012, 0.040), vec3(0.330, 0.105, 0.150), sat((g1 - g2) * 6.5 + 0.28) * (0.45 + 0.55 * exp(-deep * 5.0)));
+            mass += (vec3(1.0, 0.42, 0.32) * edge * 0.60 + vec3(1.0, 0.76, 0.62) * edge * edge * edge * 1.10) * (0.35 + 0.85 * light);
+            boil = exp(-max(-f1, 0.0) * 15.0) * slope * low * (0.4 + light);
         }
-        vec3 sky = glow * smoothstep(-0.02, 0.15, d.y) + star * clear;
-        sky = sky / (1.0 + 0.45 * max(max(sky.r, sky.g), sky.b)) * 1.25;
-        vec3 all = mix(col + sky, body, inside);
-        all = mix(all, Horizon.rgb, 0.80 * exp(-max(d.y, 0.0) * 14.0));
+
+        vec3 sky = vec3(0.0);
+        if (cover < 0.985) {
+        // gas: lumps on lumps, softly bent; the side that looks at the stars is brighter, so it has a body
+        vec3 q = p + w * 0.30;
+        float n1 = fbm(q * 1.55 + flow, 5);
+        float n1b = fbm((q + toward * 0.11) * 1.55 + flow, 2);
+        float shape = sat((n1 - n1b) * 4.2 + 0.42);
+        vec3 q2 = q * 3.1 + 30.0 - flow * 1.6;
+        float n2 = fbm(q2, 4);
+        float n3 = noise3(q * 1.05 + 70.0);
+        float r1 = noise3(TURN * q2 * 4.4 + vec3(11.0) + n2 * 1.2);
+        float r2 = noise3(q2 * 10.5 + 41.0);
+        float thread = smoothstep(0.22, 0.80, r1 * 0.62 + r2 * 0.38);
+
+        vec3 violet = mix(Primary.rgb, vec3(0.42, 0.16, 0.95), 0.55);
+        vec3 rose = vec3(1.0, 0.18, 0.42);
+        vec3 teal = vec3(0.10, 0.62, 0.80);
+        float hot = na * na + nb * nb + nc * nc;
+        float body = smoothstep(0.36, 0.70, n1);
+        // far layer: a wide even glow; near layers: lumps of gas with a lit and a shaded side
+        vec3 glow = mix(violet, vec3(0.20, 0.24, 0.95), smoothstep(0.35, 0.65, n3)) * (0.10 + 0.34 * n2) * (0.18 + 0.75 * light);
+        glow += mix(violet, rose, smoothstep(0.36, 0.62, n3 + (n2 - 0.5) * 0.5)) * body * (0.10 + 1.25 * shape * shape) * (0.22 + 0.95 * light);
+        glow += teal * smoothstep(0.62, 0.34, n1) * smoothstep(0.30, 0.66, n2) * hot * 1.15;
+        glow += vec3(1.0, 0.66, 0.72) * smoothstep(0.10, 0.0, abs(n1 - 0.46)) * shape * hot * 0.42;
+        glow += vec3(0.82, 0.90, 1.0) * (pow(na, 7.0) + pow(nb, 7.0) + pow(nc, 7.0)) * (0.16 + 0.30 * n2);
+        glow *= mix(0.60 + 0.60 * thread, 0.76 + 0.38 * thread, sat(hot * 1.3));
+        // wide calm places between the bright ones
+        glow *= 0.30 + 0.95 * smoothstep(0.26, 0.62, noise3(d * 1.7 + vec3(12.0, 0.0, t * 0.006)) * 0.55 + light * 0.42);
+        // dark clouds between the layers
+        float veil = 0.85 * smoothstep(0.50, 0.30, n2 * 0.60 + (1.0 - n1) * 0.40 - 0.01 + 0.06 * r1 + 0.04 * r2);
+        glow *= exp(-veil * vec3(1.9, 2.3, 2.0));
+
+        // stars shine through
+        vec3 cq = cube(d);
+        float clear = smoothstep(0.02, 0.2, d.y);
+        vec3 star = starDust(d, cq, 200.0, 0.26, 0.00110, 6.0, 0.0) * 0.8;
+        star += starDust(d, cq, 80.0, 0.22, 0.00145, 6.0, 0.35) * 1.3;
+        star += starBright(d, cq, 15.0, 0.16 + 0.55 * sat(light - 0.45)) * 1.15;
+        sky = glow * smoothstep(-0.02, 0.12, d.y) * 1.25 + star * clear * (1.0 - 0.55 * veil);
+
+        // gas boils off the lit edges of the dust
+        sky += mix(rose, vec3(1.0, 0.70, 0.62), 0.45) * boil * (0.10 + 0.55 * thread) * 0.55;
+        }
+        mass += mix(Primary.rgb, vec3(0.42, 0.16, 0.95), 0.55) * 0.10 * exp(-max(d.y, 0.0) * 5.0);
+        sky = mix(sky, mass, cover);
+        sky = 1.0 - exp(-sky * 1.35);
+        vec3 all = col * 0.5 + sky;
+        all = mix(all, Horizon.rgb, 0.92 * exp(-max(d.y, 0.0) * 13.0));
         col = mix(col, all, power);
     }
     finish(col, d);

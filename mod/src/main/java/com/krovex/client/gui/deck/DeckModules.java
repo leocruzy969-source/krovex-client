@@ -2,6 +2,8 @@ package com.krovex.client.gui.deck;
 
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.KrovexConfigPaths;
+import com.krovex.client.features.OtherMods;
+import com.krovex.client.features.StretchedRes;
 import com.krovex.client.gui.kx.KxBind;
 import com.krovex.client.gui.kx.KxKeys;
 import com.krovex.client.gui.kx.KxPrefs;
@@ -11,6 +13,7 @@ import com.krovex.client.gui.kx.menu.Pages;
 import com.krovex.client.modules.ModuleDefinition;
 import com.krovex.client.modules.ModuleRegistry;
 import com.krovex.client.modules.ModuleState;
+import com.krovex.client.visuals.StormWeather;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
@@ -111,6 +114,7 @@ public final class DeckModules {
             "armor-status",
             "item-counter",
             "saturation",
+            "party-hud",
             "dynamic-hud"
         ),
         COMBAT,
@@ -131,26 +135,32 @@ public final class DeckModules {
             "kill-effects"
         ),
         INTERFACE,
-        List.of("custom-hotbar", "scoreboard", "boss-titles", "better-tab", "chat-plus", "chat-heads", "clear-inventory", "inventory-tools", "shulker-preview", "heart-hunger"),
+        List.of("custom-hotbar", "scoreboard", "boss-titles", "better-tab", "chat-plus", "chat-heads", "clear-inventory", "inventory-tools", "shulker-preview", "enderchest-preview", "durability-tooltip", "heart-hunger", "map-viewer"),
         VISUALS,
         List.of(
             "low-fire",
             "clear-view",
+            "player-animations",
+            "hand-animations",
+            "screen-animations",
             "small-held-items",
             "shield-size",
             "totem-size",
             "glint-colour",
             "item-physics",
+            "item-names",
+            "break-particles",
             "block-outline",
             "block-overlay",
             "player-outline",
             "own-nametag",
+            "krovex-badge",
             "projectile-trails"
         ),
         WORLD,
-        List.of("time-changer", "weather-changer", "puddles", "weather-audio", "tnt-timer", "cobweb-outline", "clear-glass"),
+        List.of("time-changer", "weather-changer", "dimension-fog", "puddles", "weather-audio", "tnt-timer", "cobweb-outline", "clear-glass"),
         CAMERA,
-        List.of("zoom", "freelook", "motion-controls", "motion-blur"),
+        List.of("zoom", "stretched-res", "freelook", "motion-controls", "motion-blur"),
         UTILITY,
         List.of(
             "toggle-sprint",
@@ -205,6 +215,9 @@ public final class DeckModules {
     /** Modules shown with the lock icon and the "many servers ban this" line. */
     private static boolean restricted(String id) { return id.equals("freelook"); }
 
+    /** The module's description, or why it does nothing next to another mod that is installed. */
+    private static String describe(ModuleDefinition d) { return OtherMods.describe(d.id(), d.description()); }
+
     // ------------------------------------------------------------------ the cached model
 
     private static List<Mod> all = List.of();
@@ -213,14 +226,17 @@ public final class DeckModules {
 
     private static void ensure() {
         List<ModuleDefinition> defs = ModuleRegistry.all();
-        if (builtFrom == defs.size() && !all.isEmpty()) return;
+        if (builtFrom == defs.size() && !all.isEmpty()) {
+            storm();
+            return;
+        }
         List<Mod> list = new ArrayList<>();
         Map<String, Mod> map = new LinkedHashMap<>();
         for (ModuleDefinition d : defs) {
             if (HIDDEN.contains(d.id())) continue;
             Category c = categoryOf(d.id());
             String icon = DeckIcons.module(d.id());
-            Mod m = new Mod(d.id(), d.displayName(), d.description(), c, costOf(d.id()), icon == null ? c.icon() : icon,
+            Mod m = new Mod(d.id(), d.displayName(), describe(d), c, costOf(d.id()), icon == null ? c.icon() : icon,
                     Collections.unmodifiableList(settings(d.id())), restricted(d.id()), null);
             list.add(m);
             map.put(m.id(), m);
@@ -229,6 +245,24 @@ public final class DeckModules {
         all = Collections.unmodifiableList(list);
         byId = map;
         builtFrom = defs.size();
+        stormShown = StormWeather.shownControls();
+        lastKey = null;
+    }
+
+    private static int stormShown;
+
+    /** The Storm Shader card shows only the falling weather settings that matter for what falls, so it is made again when that changes. */
+    private static void storm() {
+        int now = StormWeather.shownControls();
+        Mod old = byId.get(StormWeather.ID);
+        if (now == stormShown || old == null || DeckState.draggingId != null) return;
+        stormShown = now;
+        Mod made = new Mod(old.id(), old.name(), old.description(), old.category(), old.cost(), old.icon(),
+                Collections.unmodifiableList(settings(old.id())), old.restricted(), old.page());
+        List<Mod> list = new ArrayList<>(all);
+        list.replaceAll(m -> m == old ? made : m);
+        all = Collections.unmodifiableList(list);
+        byId.put(made.id(), made);
         lastKey = null;
     }
 
@@ -244,6 +278,39 @@ public final class DeckModules {
 
     public static Mod byId(String id) { ensure(); return byId.get(id); }
 
+    /**
+     * Favourites as they were when the list was last made anew (menu opened, tab or category changed): they come first.
+     * Starring a card does not move it at once, so nothing jumps away under the mouse.
+     */
+    private static Set<String> firstIds = Set.of();
+    private static long firstOpenedAt, firstChangedAt;
+
+    private static void favouritesFirst(List<Mod> list) {
+        if (!firstIds.isEmpty()) list.sort(Comparator.comparing((Mod m) -> !firstIds.contains(m.id())));
+    }
+
+    private static void readFavourites() {
+        if (firstOpenedAt == DeckState.openedAtMs && firstChangedAt == DeckState.changedAtMs) return;
+        firstOpenedAt = DeckState.openedAtMs;
+        firstChangedAt = DeckState.changedAtMs;
+        Set<String> now = new java.util.HashSet<>();
+        for (Mod m : all) if (favourite(m.id())) now.add(m.id());
+        if (now.equals(firstIds)) return;
+        firstIds = now;
+        lastKey = null;
+    }
+
+    public static boolean favourite(String id) { return state(id).favorite(); }
+
+    /** The star on a card: the same mark, saved the same way, as on the classic Modules page. */
+    public static void toggleFavourite(Mod m) {
+        if (KrovexClientMod.moduleStateStore() == null) return;
+        ModuleState s = state(m.id());
+        s.setFavorite(!s.favorite());
+        saveModules();
+        com.krovex.client.gui.kx.Kx.toast(m.name() + (s.favorite() ? " added to favourites" : " removed from favourites"));
+    }
+
     private static String lastKey;
     private static List<Mod> lastVisible = List.of();
 
@@ -251,6 +318,7 @@ public final class DeckModules {
     public static List<Mod> visible() {
         ensure();
         flushIfIdle();
+        readFavourites();
         List<Category> cats = categories();
         boolean known = false;
         for (Category c : cats) if (c.key().equals(DeckState.category)) known = true;
@@ -265,8 +333,11 @@ public final class DeckModules {
                 if ((m.name() + " " + m.description()).toLowerCase(Locale.ROOT).contains(q)) { out.add(m); continue; }
                 // also find a module by one of its settings (or a choice inside one): the card says which setting matched
                 String found = settingMatch(m, q);
+                if (found == null && StormWeather.ID.equals(m.id())) found = settingMatch(new Mod(m.id(), m.name(), "", m.category(), m.cost(), m.icon(), settings(m.id(), true), m.restricted(), m.page()), q);
                 if (found != null) bySetting.add(new Mod(m.id(), m.name(), found, m.category(), m.cost(), m.icon(), m.settings(), m.restricted(), m.page()));
             }
+            favouritesFirst(out);
+            favouritesFirst(bySetting);
             out.addAll(bySetting);   // name matches first, then setting matches
             for (Mod p : searchPages()) {
                 Mod hit = pageMatch(p, q);
@@ -275,6 +346,7 @@ public final class DeckModules {
         } else {
             if (ALL.key().equals(DeckState.category)) out.addAll(all);
             else for (Mod m : all) if (m.category().key().equals(DeckState.category)) out.add(m);
+            favouritesFirst(out);
         }
         lastKey = key;
         lastVisible = Collections.unmodifiableList(out);
@@ -349,7 +421,7 @@ public final class DeckModules {
     private static final List<String> TAB_PAGES = List.of("Home", "Cosmetics", "Theme", "HUD Editor", "Settings", "Profile");
     /** Display titles for page ids whose id reads badly as a label. Page ids themselves are cross-class keys and never change. */
     private static final Map<String, String> PAGE_TITLES = Map.of(
-        "HUD Editor", "HUD editor", "Profiles", "Configs", "Mods", "Installed mods", "Pack Maker", "Pack maker"
+        "HUD Editor", "HUD editor", "Profiles", "Configs", "Mods", "Mod Menu", "Pack Maker", "Pack maker"
     );
     /** Settings page categories (KxMenuScreen.settingsTab values), in the order the page shows them. */
     private static final List<String> SETTINGS_TABS = List.of("General", "Menu", "Pause", "Accessibility");
@@ -361,12 +433,13 @@ public final class DeckModules {
         ),
         Map.entry("Menu", List.of("Menu style", "Theme", "Sidebar", "Accent", "Menu colour", "Strong glass", "Classic menu opacity")),
         Map.entry("Pause", List.of("Pause screen", "Pause menu", "Media card", "Performance card", "Player card")),
-        Map.entry("Accessibility", List.of("Menu size", "Larger text", "High contrast", "Colour-blind", "Reduce animations", "Reduce blur"))
+        Map.entry("Accessibility", List.of("Menu size", "Larger text", "High contrast", "Adaptive HUD text", "Colour-blind", "Reduce animations", "No flashing", "Reduce blur"))
     );
     /** Extra search words per page id, beyond the page's title, id and subtitle. */
     static final Map<String, List<String>> ALIASES = Map.ofEntries(
         Map.entry("Cosmetics", List.of("Krovex Capes", "Capes")),
         Map.entry(NEWS, List.of("Changelog", "Updates")),
+        Map.entry("Mods", List.of("Installed mods", "Mods folder", "Mod settings")),
         Map.entry("Profiles", List.of("HUD profiles", "Share code", "Import", "Backup file")),
         Map.entry("Settings", SETTINGS_TABS.stream().flatMap(tab -> SETTINGS_ROWS.getOrDefault(tab, List.of()).stream()).toList())
     );
@@ -526,16 +599,23 @@ public final class DeckModules {
     private static boolean whole(double v) { return Math.abs(v - Math.rint(v)) < 1e-9; }
 
     /** Every control of the classic settings page, mapped onto the contract's setting types. */
-    static List<Setting> settings(String id) {
+    static List<Setting> settings(String id) { return settings(id, false); }
+
+    /** {@code hidden} = also the ones that do not matter at the moment (for the search). */
+    private static List<Setting> settings(String id, boolean hidden) {
         List<Setting> out = new ArrayList<>();
-        for (ModuleSpecs.Control c : ModuleSpecs.controls(id)) {
+        for (ModuleSpecs.Control c : ModuleSpecs.controls(id, hidden)) {
             switch (c) {
                 case ModuleSpecs.Slider sl -> out.add(new Slider(sl.label(), sl.min(), sl.max(), sl.step(), "",
                         whole(sl.step()) && whole(sl.min()),
                         () -> state(id).value(sl.key(), sl.def()),
                         v -> {
                             ModuleState s = state(id);
-                            if (Math.abs(s.value(sl.key(), sl.def()) - v) > 1e-6) { s.setValue(sl.key(), v); dirtyModules = true; }
+                            if (Math.abs(s.value(sl.key(), sl.def()) - v) <= 1e-6) return;
+                            s.setValue(sl.key(), v);
+                            // dragging the custom shape also picks it, so there is no extra step
+                            if (id.equals(StretchedRes.ID) && sl.key().equals("custom")) s.setValue("shape", StretchedRes.CUSTOM);
+                            dirtyModules = true;
                         },
                         sl.fmt()));
                 case ModuleSpecs.Setting st when st.onOff() -> out.add(new Bool(st.label(),
@@ -678,6 +758,7 @@ public final class DeckModules {
         if (l.startsWith("preview")) return "Preview";
         if (l.startsWith("test")) return "Test";
         if (l.startsWith("draw")) return "Draw";
+        if (l.startsWith("choose")) return "Choose";
         if (l.startsWith("add")) return "Add";
         if (l.startsWith("delete")) return "Delete";
         return "Run";

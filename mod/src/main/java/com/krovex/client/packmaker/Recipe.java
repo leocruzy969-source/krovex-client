@@ -36,7 +36,14 @@ public final class Recipe {
                 "armorBar", false, "foodBar", false, "stations", true, "skyMove", 0,
                 "snd_crit", "vanilla", "snd_strong", "vanilla", "snd_knock", "vanilla", "snd_sweep", "vanilla", "snd_hurt", "vanilla",
                 "snd_totem", "vanilla", "snd_mace", "vanilla", "snd_ding", "vanilla", "iBow", true, "iCrossbow", true, "iTrident", true,
-                "iArrow", true, "iElytra", true, "iCrystal", true, "iShovel", false, "iHoe", false, "iSteak", true};
+                "iArrow", true, "iElytra", true, "iCrystal", true, "iShovel", false, "iHoe", false, "iSteak", true,
+                // Krovex only (after the web keys, so codes for the web settings stay the same; the web ignores these)
+                "iShield", false, "iUtil", false, "buttons", "vanilla", "clearView", false, "splash", "",
+                "snd_levelup", "vanilla", "snd_shield", "vanilla", "snd_pearl", "vanilla", "snd_bow", "vanilla", "snd_eat", "vanilla",
+                // armor trim colours and Minecraft's text colour (since 0.1.312)
+                "trims", "vanilla", "textTint", "vanilla",
+                // Bedwars blocks: wool, terracotta and glass (since 0.1.314)
+                "bedwars", "vanilla"};
         for (int i = 0; i < d.length; i += 2) DEF.put((String) d[i], d[i + 1] instanceof Integer n ? (Object) n.doubleValue() : d[i + 1]);
     }
 
@@ -198,14 +205,23 @@ public final class Recipe {
         CHOICES.put("hotbar", new String[][] {{"clear", "See-through rounded"}, {"solid", "Dark rounded"}, {"vanilla", "Leave vanilla"}});
         CHOICES.put("outline", new String[][] {{"gray", "Light gray"}, {"white", "White"}, {"pack", "Pack colour"}});
         CHOICES.put("sel", new String[][] {{"white", "White"}, {"pack", "Pack colour"}});
-        CHOICES.put("cross", new String[][] {{"plus", "Small plus"}, {"dot", "Dot"}, {"thin", "Thin cross with gap"}, {"ring", "Ring"}, {"vanilla", "Leave vanilla"}});
-        CHOICES.put("sky", new String[][] {{"stars", "Starfield"}, {"clouds", "Soft clouds"}, {"nebula", "Nebula"}, {"gradient", "Plain gradient"}, {"off", "Leave vanilla"}});
+        CHOICES.put("cross", new String[][] {{"plus", "Small plus"}, {"dot", "Dot"}, {"thin", "Thin cross with gap"}, {"ring", "Ring"}, {"x", "X"}, {"corners", "Corners"},
+                {"square", "Square"}, {"vanilla", "Leave vanilla"}});
+        CHOICES.put("sky", new String[][] {{"stars", "Starfield"}, {"clouds", "Soft clouds"}, {"nebula", "Nebula"}, {"gradient", "Plain gradient"}, {"aurora", "Aurora"}, {"sunset", "Sunset"},
+                {"galaxy", "Galaxy"}, {"storm", "Storm"}, {"pastel", "Pastel"}, {"void", "Void"}, {"ocean", "Deep ocean"},
+                {"off", "Leave vanilla"}});
+        CHOICES.put("trims", new String[][] {{"vanilla", "Leave vanilla"}, {"pack", "Main colour"}, {"second", "Second colour"}});
+        CHOICES.put("textTint", new String[][] {{"vanilla", "Leave white"}, {"light", "Light main colour"}, {"pack", "Main colour"},
+                {"second", "Second colour"}});
+        CHOICES.put("bedwars", new String[][] {{"vanilla", "Leave vanilla"}, {"clean", "Clean, team colours"},
+                {"pack", "Clean, pack colour edge"}, {"second", "Clean, second colour edge"}});
         CHOICES.put("skyRes", new String[][] {{"256", "Standard"}, {"512", "High"}});
         CHOICES.put("skyMove", new String[][] {{"0", "Still"}, {"1", "Slow drift"}, {"4", "Fast drift"}});
         CHOICES.put("glintStyle", new String[][] {{"soft", "Soft glow"}, {"streak", "Streaks"}, {"vanilla", "Vanilla pattern"}, {"sparkle", "Sparkles"}, {"wave", "Waves"}});
         CHOICES.put("fire", new String[][] {{"classic", "Low fire, orange"}, {"pack", "Low fire, pack colour"}, {"off", "Leave vanilla"}});
+        CHOICES.put("buttons", new String[][] {{"vanilla", "Leave vanilla"}, {"pack", "Pack colour"}, {"glass", "Dark glass"}});
         CHOICES.put("blockLine", new String[][] {{"pack", "Pack colour"}, {"white", "White"}, {"off", "Leave vanilla"}});
-        for (String k : List.of("crit", "strong", "knock", "sweep", "hurt", "totem", "mace", "ding"))
+        for (String k : List.of("crit", "strong", "knock", "sweep", "hurt", "totem", "mace", "ding", "levelup", "shield", "pearl", "bow", "eat"))
             CHOICES.put("snd_" + k, new String[][] {{"vanilla", "Vanilla"}, {"mute", "Mute"}, {"file", "My .ogg file"}});
     }
 

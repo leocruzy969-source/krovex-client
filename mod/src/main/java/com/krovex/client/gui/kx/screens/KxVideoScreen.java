@@ -560,7 +560,7 @@ public final class KxVideoScreen extends Screen implements KxSwap.Custom {
         @Override public void apply() { try { call(config, "applyAllOptions"); } catch (ReflectiveOperationException e) { fail(e); } }
         @Override public void undo() { try { call(config, "resetAllOptionsFromBindings"); } catch (ReflectiveOperationException e) { fail(e); } }
 
-        private static void fail(Exception e) { Kx.toast("Sodium did not accept that: " + e.getClass().getSimpleName()); }
+        private static void fail(Exception e) { Kx.toastFailed("Sodium did not accept that: " + e.getClass().getSimpleName()); }
     }
 
     static final class SodiumOpt implements Opt {

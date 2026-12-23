@@ -24,6 +24,16 @@ abstract class KrovexOwnNametagStyleMixin {
         com.krovex.client.features.Outfits.hideCape(state);
         MinecraftClient mc = MinecraftClient.getInstance();
         if (entity instanceof com.krovex.client.features.PreviewActor) { state.displayName = null; state.playerName = null; return; }
+        if (entity != mc.player && state.displayName != null) {
+            try {
+                // a friend who uses Krovex: "star K name" (same order as in the Tab list)
+                if (com.krovex.client.features.KrovexBadge.nametag(entity.getUuid()))
+                    state.displayName = com.krovex.client.features.KrovexBadge.mark(state.displayName);
+                if (com.krovex.client.features.FriendHighlight.isFriend(entity.getUuid()))
+                    state.displayName = com.krovex.client.features.FriendHighlight.mark(state.displayName);
+            } catch (RuntimeException ignored) { }
+            return;
+        }
         if (entity != mc.player || state.displayName == null || !Features.on("own-nametag")) return;
         try {
             Text name = entity.getName();

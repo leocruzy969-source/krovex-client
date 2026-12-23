@@ -3,6 +3,7 @@ package com.krovex.client.gui.deck;
 import com.krovex.client.gui.deck.DeckGfx.Grad;
 import com.krovex.client.gui.deck.DeckHits.Cursor;
 import com.krovex.client.gui.deck.DeckType.Style;
+import com.krovex.client.gui.kx.menu.ModulesPage;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.HashMap;
@@ -14,7 +15,7 @@ import java.util.Map;
  * calls these between DeckGfx.begin and DeckGfx.end. Signatures are fixed; methods may be added.
  *
  * <p>Hit ids (stable between frames): {@code card:<id>} (the closed card, or the left 249 px of the open card),
- * {@code sw:<id>} (its switch), {@code panel:<id>} (the settings panel background of the open card),
+ * {@code sw:<id>} (its switch), {@code star:<id>} (its favourite star), {@code panel:<id>} (the settings panel background of the open card),
  * {@code set:<id>:<i>} (setting i: slider, bool switch, action button), {@code set:<id>:<i>:<j>} (enum pill / swatch j),
  * {@code set:<id>:key} (the keybind button). Every id starting with {@code set:} is a setting control
  * ({@link #isSettingControl}). Page cards ({@code Mod.page() != null}) have ids {@code card:page:<name>} and nothing else.
@@ -41,7 +42,7 @@ public final class DeckGrid {
     /** Everything about one card that does not change between frames (wrapped lines, heights, ids, cell layout). */
     private static final class Card {
         final DeckModules.Mod mod;
-        final String hitCard, hitSw, hitPanel, setPrefix;
+        final String hitCard, hitSw, hitStar, hitPanel, setPrefix;
         final String sHover, sBorder, sTiltX, sTiltY, sKnob;
         final List<String> linesClosed, linesOpen;
         final float hClosed, hOpen;
@@ -51,7 +52,9 @@ public final class DeckGrid {
         final int[] cellCol;
         final float[] cellY;
         final float gridH;
-        final Runnable press, swPress, panelPress;
+        final Runnable press, swPress, starPress, panelPress;
+        /** Width of the cost label: the star sits left of it. */
+        final float costW;
         String nameShown;
         float nameW = -1, nameMax = -1;
         float gx = .5f, gy = .5f;
@@ -61,6 +64,7 @@ public final class DeckGrid {
             String id = m.id();
             hitCard = "card:" + id;
             hitSw = "sw:" + id;
+            hitStar = "star:" + id;
             hitPanel = "panel:" + id;
             setPrefix = "set:" + id + ":";
             sHover = "card:" + id + ":hover";
@@ -107,11 +111,16 @@ public final class DeckGrid {
                 DeckState.listeningId = null;
                 DeckModules.setEnabled(mod.id(), !DeckModules.enabled(mod.id()));
             };
+            starPress = () -> {
+                DeckState.listeningId = null;
+                DeckModules.toggleFavourite(mod);
+            };
+            costW = m.cost() == null ? 0 : DeckType.width(Style.COST, m.cost().name()) + 8;
             panelPress = () -> DeckState.listeningId = null;
         }
 
         boolean owns(String hitId) {
-            return hitId != null && (hitId.equals(hitCard) || hitId.equals(hitSw) || hitId.equals(hitPanel) || hitId.startsWith(setPrefix));
+            return hitId != null && (hitId.equals(hitCard) || hitId.equals(hitSw) || hitId.equals(hitStar) || hitId.equals(hitPanel) || hitId.startsWith(setPrefix));
         }
 
         /** Name, shortened with an ellipsis only when it would run past the description width (minus the lock). */
@@ -265,7 +274,7 @@ public final class DeckGrid {
                 // 5. glare + edge light (PROMPT 9.4)
                 if (hover >= .003f) glareAndEdge(c, p, x, y, w, h, hover);
                 // 6. contents
-                contents(c, x, y, w, h, open, page, knob);
+                contents(c, x, y, w, h, open, page, knob, open ? 1 : hover, c.hitStar.equals(topId));
             } finally {
                 DeckGfx.endTilt();
             }
@@ -275,6 +284,7 @@ public final class DeckGrid {
             if (!page) {
                 float swX = open ? x + 191 : x + w - 59;
                 DeckHits.add(c.hitSw, swX, y + 23, 40, 24, Cursor.HAND, c.swPress);
+                DeckHits.add(c.hitStar, starX(c, swX) - 6, y + 21, STAR_SIZE + 12, 28, Cursor.HAND, c.starPress);
             }
             if (open) settings(c, x, y, w, h);
         } finally {
@@ -282,6 +292,11 @@ public final class DeckGrid {
             DeckGfx.popOffset();
         }
     }
+
+    private static final float STAR_SIZE = 16;
+
+    /** Left edge of the favourite star: left of the switch and its cost label. */
+    private static float starX(Card c, float swX) { return swX - 10 - c.costW - STAR_SIZE; }
 
     private static void glareAndEdge(Card c, DeckTheme.Palette p, float x, float y, float w, float h, float hover) {
         final float px = c.gx * w, py = c.gy * h, hv = hover;
@@ -307,7 +322,7 @@ public final class DeckGrid {
     }
 
     /** Card contents (PROMPT 6.4); for an open card the left part (6.6). */
-    private static void contents(Card c, float x, float y, float w, float h, boolean open, boolean page, float knob) {
+    private static void contents(Card c, float x, float y, float w, float h, boolean open, boolean page, float knob, float outline, boolean overStar) {
         DeckModules.Mod m = c.mod;
         // icon tile + icon
         if (DeckFx.strong()) DeckGfx.shadow(x + 19, y + 17, 36, 36, DeckTheme.R_ICON_TILE, 0, 6, 16, DeckTheme.tint(0x667C3AED));
@@ -320,6 +335,15 @@ public final class DeckGrid {
             float swX = open ? x + 191 : x + w - 59;
             DeckControls.toggle(swX, y + 23, knob);
             if (m.cost() != null) DeckType.drawRight(Style.COST, m.cost().name(), swX - 10, y + 35, DeckTheme.cost(m.cost().name()));
+            // favourite star: filled when it is one, otherwise a quiet outline while the card is pointed at (or open)
+            float sx = starX(c, swX), sy = y + 35 - STAR_SIZE / 2;
+            if (DeckModules.favourite(m.id())) {
+                int col = overStar ? DeckTheme.TEXT : DeckTheme.palette().accentArgb();
+                DeckGfx.iconFilled(ModulesPage.STAR, sx, sy, STAR_SIZE, col);
+                DeckGfx.icon(ModulesPage.STAR, sx, sy, STAR_SIZE, 1.8f, col);
+            } else if (outline > 0) {
+                DeckGfx.icon(ModulesPage.STAR, sx, sy, STAR_SIZE, 1.8f, DeckTheme.a(overStar ? DeckTheme.TEXT : DeckTheme.MUTED, outline));
+            }
         }
         // name (+ lock)
         float descW = open ? DESC_W_OPEN : DESC_W_CLOSED;

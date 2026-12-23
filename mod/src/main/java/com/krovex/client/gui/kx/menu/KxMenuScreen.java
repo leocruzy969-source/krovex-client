@@ -1,6 +1,8 @@
 package com.krovex.client.gui.kx.menu;
 
 import com.krovex.client.KrovexClientMod;
+import com.krovex.client.gui.deck.DeckHits;
+import com.krovex.client.gui.deck.DeckMods;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.Kx.Pill;
 import com.krovex.client.gui.kx.KxAccount;
@@ -8,9 +10,13 @@ import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.gui.kx.KxScreen;
 import com.krovex.client.modules.ModuleDefinition;
 import com.krovex.client.modules.ModuleRegistry;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Text;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,7 +56,7 @@ public class KxMenuScreen extends KxScreen {
             Map.entry("Home", "Everything in Krovex, one click away"),
             Map.entry("Modules", "Right-click any module for its settings and keybind"),
             Map.entry("Sky", "Pick a sky to replace the vanilla one"),
-            Map.entry("Music", "Spotify now-playing on your HUD and in the sky"),
+            Map.entry("Music", "Now playing on your HUD and in the sky"),
             Map.entry("HUD Editor", "Arrange what you see in-game"),
             Map.entry("Cosmetics", "Capes, wings and hats other Krovex players can see"),
             Map.entry("Friends", "See where your Krovex friends are playing"),
@@ -61,7 +67,7 @@ public class KxMenuScreen extends KxScreen {
             Map.entry("Color Grading", "Saturation, brightness, contrast and tint for the world"),
             Map.entry("Textures", "Order your resource packs"),
             Map.entry("Pack Maker", "Make a resource pack from the game's own textures, in your colours"),
-            Map.entry("Mods", "Mods found in this instance"),
+            Map.entry("Mods", "Every mod in this game, with its settings and links"),
             Map.entry("Screenshots", "Your in-game captures"),
             Map.entry("Settings", "Client-wide options"),
             Map.entry("Contact", "Get help or send feedback"),
@@ -96,7 +102,11 @@ public class KxMenuScreen extends KxScreen {
         layoutHeight = 810f;
         this.page = startPage == null ? "Home" : startPage;
         pages.put("Home", new HomePage());
+        DeckMods.reset();
     }
+
+    /** What a page is called on screen. The page ids themselves are keys and never change. */
+    static String shownName(String page) { return page.equals("Mods") ? "Mod Menu" : page; }
 
     /** Registers (or replaces) a page implementation. */
     public void put(String name, Page p) { pages.put(name, p); }
@@ -255,7 +265,7 @@ public class KxMenuScreen extends KxScreen {
 
         // ---------------------------------------------------------------- header
         float mx = nx + navW + 14 + 8, my = py + 22, mw = px + pw - 26 - mx, mh = ph - 44;
-        String title = page.equals("Home") ? "Welcome back" : page;
+        String title = page.equals("Home") ? "Welcome back" : shownName(page);
         Kx.head(title, mx, my, 28, 500, 0xFFFFFFFF);
         Kx.text(SUBTITLES.getOrDefault(page, ""), mx, my + 39, 14, 500, Kx.SUB);
         float closeW = 18 + Kx.textW("Close", Kx.sz(14), 700) + 10 + Kx.chipW(com.krovex.client.gui.kx.KxBind.menuChip(), 11) + 18, editW = Kx.textW("Edit HUD", 14, 700) + 36;
@@ -309,9 +319,9 @@ public class KxMenuScreen extends KxScreen {
         } else if (hv > 0) Kx.rect(x, y, w, h, 14, (Math.round(hv * 0x24) << 24) | 0xFFFFFF);
         float ix = compact ? x + (w - 18) / 2 : x + 14;
         Kx.icon(ICONS.get(n), ix, y + (h - 18) / 2, 18, 0xFFFFFFFF);
-        if (!compact) Kx.textBox(n, x + 14 + 18 + 12, y + (h - 14) / 2, 14, 600, 0xFFFFFFFF);
+        if (!compact) Kx.textBox(shownName(n), x + 14 + 18 + 12, y + (h - 14) / 2, 14, 600, 0xFFFFFFFF);
         if (n.equals("Friends")) FriendsPage.navBadge(x, y, w, h, compact);
-        if (compact && over) Kx.tip(n, x + w + 12, y + h / 2, true);
+        if (compact && over) Kx.tip(shownName(n), x + w + 12, y + h / 2, true);
         if (over && Kx.area(id, x, y, w, h)) go(n);
     }
 
@@ -404,17 +414,17 @@ public class KxMenuScreen extends KxScreen {
         for (String n : List.of("Modules", "Sky", "Color Grading", "Keybinds", "Music", "HUD Editor", "Cosmetics", "Friends", "Theme", "Profiles", "Shaders",
                 "Pack Maker", "Mods", "Screenshots", "Settings", "Contact", "About", "Profile")) {
             if (n.equals("Pack Maker") && !PACK_MAKER_VISIBLE) continue;
-            pool.add(new Result(n.equals("Profiles") ? "Configs" : n, "Page", () -> go(n)));
+            pool.add(new Result(n.equals("Profiles") ? "Configs" : shownName(n), "Page", () -> go(n)));
         }
-        for (String[] t : new String[][] {{"Playtime and stats", "Profile"}, {"Skin", "Profile"}, {"Account", "Profile"}})
-            pool.add(new Result(t[0], t[1], () -> go(t[1])));
+        for (String[] t : new String[][] {{"Playtime and stats", "Profile"}, {"Skin", "Profile"}, {"Account", "Profile"}, {"Installed mods", "Mods"}})
+            pool.add(new Result(t[0], shownName(t[1]), () -> go(t[1])));
         String[][] settings = {{"Quick popup", "Settings"}, {"Custom Pause Appearance", "Settings"}, {"Menu key", "Settings"},
                 {"Click sounds", "Settings"}, {"Play launch intro", "Settings"}, {"Custom menu", "Settings"}, {"Custom chat", "Settings"},
                 {"Reduce animations", "Settings"}, {"Reduce blur", "Settings"}, {"Share code", "Profiles"},
                 {"Menu size", "Settings", "Accessibility"}, {"Larger text", "Settings", "Accessibility"},
-                {"High contrast", "Settings", "Accessibility"}, {"Colour-blind friendly", "Settings", "Accessibility"},
+                {"High contrast", "Settings", "Accessibility"}, {"Adaptive HUD text", "Settings", "Accessibility"}, {"Colour-blind friendly", "Settings", "Accessibility"},
                 {"Reset everything", "Settings"}, {"Menu style", "Settings"}, {"New menu colour", "Settings"}, {"Strong glass", "Settings"}, {"Sidebar", "Settings"}, {"Font", "Theme"}, {"RGB wave", "Theme"}, {"Bubbly", "Theme"},
-                {"Accent hue", "Theme"}, {"HUD lyrics", "Music"}, {"Sky lyrics", "Music"}, {"Spotify", "Music"}};
+                {"Accent hue", "Theme"}, {"HUD lyrics", "Music"}, {"Sky lyrics", "Music"}, {"Spotify", "Music"}, {"Music app", "Music"}, {"Apple Music", "Music"}, {"YouTube Music", "Music"}};
         for (String[] t : settings) {
             String tab = t.length > 2 ? t[2] : "General";
             pool.add(new Result(t[0], t[1], () -> jump(t[1], t[1].equals("Settings") ? () -> settingsTab = tab : null)));
@@ -423,6 +433,54 @@ public class KxMenuScreen extends KxScreen {
         List<Result> out = new ArrayList<>();
         for (Result r : pool) if (r.label().toLowerCase().contains(q)) { out.add(r); if (out.size() == 7) break; }
         return out;
+    }
+
+    // ---------------------------------------------------------------- the Mod Menu page (drawn with the deck engine, also in this menu)
+
+    /** Is that page showing in this classic menu, with nothing of the menu's own in front of it? (The new menu passes input on itself.) */
+    private boolean modsHere() { return !deckShell() && page.equals("Mods") && !leaving && !closing && query.isEmpty() && !Kx.confirmOpen(); }
+
+    @Override
+    public boolean mouseClicked(Click click, boolean doubled) {
+        if (modsHere() && click.button() == 0) {
+            String top = DeckHits.top();
+            DeckMods.pressed(top);
+            if (top != null) {
+                Kx.clearFocus();
+                DeckHits.press();
+                return true;
+            }
+        }
+        return super.mouseClicked(click, doubled);
+    }
+
+    @Override
+    public boolean mouseReleased(Click click) {
+        DeckMods.released();
+        return super.mouseReleased(click);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        return modsHere() && DeckMods.wheel((float) vertical) || super.mouseScrolled(x, y, horizontal, vertical);
+    }
+
+    @Override
+    public boolean keyPressed(KeyInput input) {
+        return modsHere() && !Kx.hasFocus() && DeckMods.key(input) || super.keyPressed(input);
+    }
+
+    @Override
+    public boolean charTyped(CharInput input) {
+        if (!modsHere() || Kx.hasFocus()) return super.charTyped(input);
+        if (input.isValidChar()) DeckMods.type(input.asString());
+        return true;
+    }
+
+    /** Mod files dropped on the window while the Mod Menu page shows (in both menus). */
+    @Override
+    public void onFilesDropped(List<Path> files) {
+        if (page.equals("Mods")) DeckMods.dropped(files);
     }
 
     /** Frees what pages loaded (screenshot thumbnails) when the menu goes away. */

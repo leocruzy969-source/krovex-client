@@ -1,5 +1,6 @@
 package com.krovex.launcher.model;
 
+import com.krovex.launcher.ui.LauncherVariant;
 import com.krovex.theme.json.Json;
 
 import java.io.IOException;
@@ -82,7 +83,8 @@ public final class AccountStore {
         change(() -> {
             int i = index(account.accountId());
             if (i < 0) accounts.add(account); else accounts.set(i, account);
-            if (index(activeAccountId) < 0) activeAccountId = account.accountId();
+            int active = index(activeAccountId);
+            if (canPlay(account) && (active < 0 || !canPlay(accounts.get(active)))) activeAccountId = account.accountId();
         });
     }
 
@@ -101,9 +103,13 @@ public final class AccountStore {
     public synchronized void signOut(MicrosoftAccount account) {
         change(() -> {
             accounts.removeIf(a -> a.accountId().equals(account.accountId()));
-            if (account.accountId().equals(activeAccountId)) activeAccountId = accounts.isEmpty() ? null : accounts.get(0).accountId();
+            if (account.accountId().equals(activeAccountId))
+                activeAccountId = accounts.stream().filter(AccountStore::canPlay).map(MicrosoftAccount::accountId).findFirst().orElse(null);
         });
     }
+
+    /** The public launcher starts the game only with a Microsoft account; offline ones (added in the game) are for the game's own switcher. */
+    private static boolean canPlay(MicrosoftAccount a) { return !a.isOffline() || LauncherVariant.offline(); }
 
     private int index(String id) {
         for (int i = 0; i < accounts.size(); i++) if (accounts.get(i).accountId().equals(id)) return i;

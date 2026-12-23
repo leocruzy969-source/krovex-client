@@ -58,11 +58,39 @@ public final class AccountManager {
         return account;
     }
 
+    /**
+     * Minecraft logins are kept in memory only, per account manager. Several parts of the launcher make their own
+     * manager (game launch) or ask often (Friends card, Skins page), so a login made by one is kept here for all of
+     * them: without it every ask logged in to Minecraft again and Minecraft answered HTTP 429 (too many logins).
+     */
+    private record Login(String token, long until) {}
+    private static final java.util.Map<String, Login> LOGINS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** After Minecraft said "too many logins": no new try before this time (ms). */
+    private static volatile long waitUntil;
+    private static final long KEEP_MS = 20L * 60 * 60 * 1000;          // Minecraft logins last 24 hours
+
     public MicrosoftAccount ensureFreshToken(MicrosoftAccount account) throws MicrosoftAuthFlow.AuthException {
         if (account.isOffline() || account.accessTokenValid()) {
             return account;
         }
-        MicrosoftAccount refreshed = this.authFlow.refresh(account);
+        long now = System.currentTimeMillis();
+        Login kept = LOGINS.get(account.accountId());
+        if (kept != null && now < kept.until()) {
+            account.setMinecraftAccessToken(kept.token(), kept.until());
+            return account;
+        }
+        if (now < waitUntil) {
+            long min = Math.max(1, (waitUntil - now + 59_999) / 60_000);
+            throw new MicrosoftAuthFlow.AuthException("Minecraft asked to wait after too many sign-ins. Try again in " + min + " min.");
+        }
+        MicrosoftAccount refreshed;
+        try {
+            refreshed = this.authFlow.refresh(account);
+        } catch (MicrosoftAuthFlow.AuthException error) {
+            if (String.valueOf(error.getMessage()).contains("429")) waitUntil = now + 10 * 60_000L;
+            throw error;
+        }
+        if (refreshed.minecraftAccessToken() != null) LOGINS.put(refreshed.accountId(), new Login(refreshed.minecraftAccessToken(), now + KEEP_MS));
         if (!this.accountStore.updateExisting(refreshed)) {
             // removed in the game while this was running: it stays signed out
             try { this.credentialStore.deleteRefreshToken(refreshed.accountId()); } catch (java.io.IOException ignored) { }
@@ -72,6 +100,7 @@ public final class AccountManager {
     }
 
     public void signOut(MicrosoftAccount account) {
+        LOGINS.remove(account.accountId());
         if (!account.isOffline()) {
             try {
                 this.credentialStore.deleteRefreshToken(account.accountId());

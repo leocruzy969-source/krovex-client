@@ -60,4 +60,8 @@ public final class PauseStyle {
     /** The same switch for the Dock's top right corner (TitleStyle.corner): its list opens downwards. */
     static float width() { return PICKER.width(); }
     static void drawAt(float x, float y) { PICKER.draw(x, y, false); }
+
+    /** For other screens that show this switch (Options, see OptionsStyle): its width, and drawn at any place. */
+    public static float pickerW() { return PICKER.width(); }
+    public static void picker(float x, float y, boolean up) { PICKER.draw(x, y, up); }
 }

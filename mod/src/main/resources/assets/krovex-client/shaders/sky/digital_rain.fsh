@@ -2,112 +2,101 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Digital Rain: columns of small glowing signs falling at several depths, with a ceiling of drifting code above.
+// Digital Rain: streams of glowing signs fall round you at four depths. The signs stand still and the light runs down over them, a
+// white one leads each stream. Above, the streams thin out into calm dark green air.
 
-float bitOf(float value, float place) { return step(0.5, fract(floor(value / place) * 0.5)); }
+const int SIGNS = 23;
+// every sign is four strokes on a grid of 5 by 7 points, two strokes in one number
+const ivec2 STROKES[SIGNS] = ivec2[SIGNS](
+    ivec2(1224745, 1225003), ivec2(7473968, 1081608), ivec2(1048624, 9537816), ivec2(11700914, 706088), ivec2(11703857, 442476), ivec2(2796328, 3179272),
+    ivec2(7441192, 1056946), ivec2(7022880, 106522), ivec2(3181289, 3179272), ivec2(6756640, 374515), ivec2(8588592, 378676), ivec2(9571569, 401506),
+    ivec2(731424, 3256857), ivec2(1048626, 1126675), ivec2(7260952, 725169), ivec2(478512, 475252), ivec2(216368, 1048832), ivec2(1231656, 1048832),
+    ivec2(207136, 274660), ivec2(998641, 1050392), ivec2(9568304, 1196324), ivec2(9118768, 378676), ivec2(199984, 7176448)
+);
 
-float bar(vec2 p, vec2 a, vec2 b) {
+// how far p is from one stroke
+float stroke(vec2 p, int code) {
+    vec2 a = vec2(float(code & 7), float((code >> 3) & 7));
+    vec2 b = vec2(float((code >> 6) & 7), float((code >> 9) & 7));
     vec2 pa = p - a;
     vec2 ba = b - a;
-    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+    return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 0.01), 0.0, 1.0));
 }
 
-// a made-up sign built from a few strokes, p in 0..1; soft = blur in cell units
-float sign2(vec2 p, float seed, float soft) {
-    p = (p - 0.5) * 1.28 + 0.5;
-    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 0.0;
-    float h = floor(hash1(seed * 0.731 + 0.17) * 4096.0);
-    float m = 9.0;
-    float form = hash1(seed * 1.37 + 5.1);
-    if (form < 0.34) {
-        m = min(m, bar(p, vec2(0.18, 0.80), vec2(0.82, 0.80)));
-        m = min(m, bar(p, vec2(0.50, 0.94), vec2(0.50 - 0.28 * bitOf(h, 1.0), 0.10)));
-    } else if (form < 0.67) {
-        m = min(m, bar(p, vec2(0.22, 0.88), vec2(0.22, 0.12)));
-        m = min(m, bar(p, vec2(0.22, 0.50 + 0.38 * bitOf(h, 2.0)), vec2(0.80, 0.50 + 0.38 * bitOf(h, 2.0))));
-    } else {
-        m = min(m, bar(p, vec2(0.80, 0.88), vec2(0.28, 0.12)));
-        m = min(m, bar(p, vec2(0.20, 0.62), vec2(0.80, 0.62)));
-    }
-    if (bitOf(h, 4.0) > 0.5) m = min(m, bar(p, vec2(0.18, 0.12), vec2(0.82, 0.12)));
-    if (bitOf(h, 8.0) > 0.5) m = min(m, bar(p, vec2(0.80, 0.88), vec2(0.80, 0.30)));
-    if (bitOf(h, 16.0) > 0.5) m = min(m, bar(p, vec2(0.30, 0.38), vec2(0.70, 0.38)));
-    if (bitOf(h, 32.0) > 0.5) m = min(m, bar(p, vec2(0.66, 0.30), vec2(0.86, 0.12)));
-    return 1.0 - smoothstep(0.050 - soft * 0.4, 0.065 + soft, m);
+// one sign, p in 0..1 of its cell. soft = size of a pixel in grid steps. x = the sign, y = its shine
+vec2 sign2(vec2 p, float pick, float soft) {
+    float turn = fract(pick * 7.13) < 0.5 ? p.x : 1.0 - p.x;
+    vec2 g = vec2(turn * 7.0 - 1.5, p.y * 8.6 - 1.3);
+    ivec2 code = STROKES[int(pick * float(SIGNS)) % SIGNS];
+    float m = min(min(stroke(g, code.x & 4095), stroke(g, code.x >> 12)), min(stroke(g, code.y & 4095), stroke(g, code.y >> 12)));
+    return vec2(smoothstep(0.36 + soft, 0.36 - soft, m), exp(-m * 1.5));
 }
 
-// one depth of falling columns: x = light of the signs, y = how white (head of the stream)
-vec2 rain(float around, float tall, float columns, float speed, float seed, float soft) {
-    float x = around * columns;
-    float y = tall * columns / TAU;
-    float column = floor(x);
-    float row = floor(y);
-    float r = hash2(vec2(column, seed));
-    float r2 = hash2(vec2(column + 17.0, seed * 3.0));
-    float reach = 26.0 + floor(r * 22.0);
-    float place = (row + Clock.x * speed * (0.65 + 0.8 * r2)) / reach + r * 31.0;
+// one depth of streams. rgb = light, w = how much it hides what is behind
+vec4 rain(vec2 at, float up, float columns, float speed, float filled, float seed, float soft, float shine) {
+    vec2 p = at * columns;
+    p.y /= 1.22;
+    vec2 cell = floor(p);
+    vec2 in1 = p - cell;
+    float r = hash2(vec2(cell.x, seed));
+    float r2 = hash2(vec2(cell.x + 17.0, seed * 3.0));
+    // the streams reach up to different heights
+    float roof = 0.42 + 0.38 * r2;
+    if (up > roof) return vec4(0.0);
+    float reach = 15.0 + floor(r * 17.0);
+    float place = (p.y + Clock.x * speed * (0.70 + 0.70 * r2)) / reach + r * 31.0;
     float lap = floor(place);
-    float s = fract(place);
-    if (hash2(vec2(column + seed * 11.0, mod(lap, 977.0))) > 0.80) return vec2(0.0);
-    float cells = s * reach;
-    float tail = exp(-s * 4.6) * (1.0 - smoothstep(0.80, 1.0, s));
-    float head = (1.0 - smoothstep(0.6, 1.8, cells));
-    float birth = smoothstep(0.0, 0.5, cells);
-    float own = hash2(vec2(column * 1.7 + seed, row + 400.0));
-    float beat = floor(Clock.x * (0.25 + 0.9 * own) + own * 50.0);
-    float shape = sign2(fract(vec2(x, y)), own * 711.0 + mod(beat, 811.0) + seed, soft);
-    float mood = 0.65 + 0.35 * own;
-    return vec2(shape * birth * (tail * mood + head * 0.55), head);
+    if (hash2(vec2(cell.x + seed * 11.0, mod(lap, 977.0))) > filled) return vec4(0.0);
+    float cells = (place - lap) * reach;
+    float s = place - lap;
+    float tail = exp(-s * 3.4) * (1.0 - smoothstep(0.55, 0.96, s));
+    float head = 1.0 - smoothstep(0.7, 1.7, cells);
+    float light = smoothstep(0.0, 0.35, cells) * smoothstep(roof, roof - 0.30, up);
+    if (light * tail < 0.01) return vec4(0.0);
+    float own = hash2(vec2(cell.x * 1.7 + seed, mod(cell.y, 977.0) + 400.0));
+    // some signs change now and then
+    float beat = floor(Clock.x * (0.12 + 0.75 * own * own) + own * 50.0);
+    vec2 sign1 = sign2(in1, hash2(vec2(own * 511.0 + seed, mod(beat, 811.0))), soft);
+    float mood = 0.55 + 0.45 * fract(own * 13.7);
+    vec3 lead = mix(Primary.rgb, vec3(0.94, 1.0, 0.96), 0.82);
+    vec3 col = mix(Primary.rgb * mix(vec3(0.55, 0.80, 0.70), vec3(1.0), tail), lead, head);
+    vec2 middle = (in1 - 0.5) * vec2(1.0, 0.8);
+    float air = exp(-dot(middle, middle) * 9.0);
+    vec3 glow = light * (col * sign1.x * (tail * mood + head * 0.45) + Primary.rgb * (sign1.y * tail * 0.16 + air * (tail * 0.07 + head * 0.24)) * shine);
+    return vec4(glow, light * sat(tail * 1.3) * (0.55 + 0.45 * sign1.x));
 }
 
 void main() {
     vec3 d = normalize(skyPos);
-    float power = Clock.y;
-    float t = Clock.x * 0.05;
-    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.006, 0.072, 0.036), vec3(0.002, 0.022, 0.012));
+    float t = Clock.x;
+    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.003, 0.050, 0.027), vec3(0.001, 0.012, 0.008));
 
-    if (d.y > -0.10 && power > 0.0) {
-        // slow green fog with soft bright places
-        float fog = fbm(vec3(d.x * 2.2 + t, d.y * 2.6 + t * 1.4, d.z * 2.2), 3);
-        float glow = smoothstep(0.42, 0.80, fog);
-        col += power * Primary.rgb * glow * vec3(0.06, 0.085, 0.07) * (1.0 - 0.4 * d.y);
-        col *= 0.80 + 0.40 * fog;
+    if (d.y > -0.08 && Clock.y > 0.0) {
+        vec3 sky = col;
+        float up = max(d.y, 0.0);
+        // slow green air with soft light places, brighter low down where the streams end
+        vec3 q = d * 1.9 + vec3(t * 0.018, t * 0.026, 0.0);
+        float fog = fbm(q + (noise3(q * 0.8 + 7.0) - 0.5) * 0.9, 4);
+        sky *= 0.72 + 0.56 * fog;
+        sky += Primary.rgb * vec3(0.30, 0.42, 0.36) * smoothstep(0.38, 0.85, fog) * (0.12 * exp(-up * 2.2) + 0.060);
+        sky += Primary.rgb * vec3(0.16, 0.30, 0.22) * exp(-up * 5.5) * 0.30;
 
-        float flatLen = max(length(d.xz), 0.04);
-        float around = atan(d.z, d.x) / TAU + 0.5;
-        float side = 1.0 - smoothstep(0.34, 0.66, d.y);
-        vec3 tint = Primary.rgb;
-        vec3 white = mix(Primary.rgb, vec3(0.92, 1.0, 0.95), 0.78);
-        if (side > 0.0) {
-            float tall = log((1.0 + d.y) / flatLen);
-            vec2 far = rain(around, tall, 400.0, 5.0, 3.0, 0.16);
-            vec2 mid = rain(around, tall, 250.0, 6.0, 2.0, 0.09);
-            vec2 close = rain(around, tall, 140.0, 6.5, 1.0, 0.05);
-            float low = 0.45 + 0.55 * smoothstep(0.0, 0.16, d.y);
-            col += power * low * side * far.x * mix(tint, white, far.y * 0.4) * 0.34;
-            col += power * low * side * mid.x * mix(tint, white, mid.y * 0.8) * 0.62;
-            float edge = 1.0 - smoothstep(0.32, 0.60, d.y);
-            col += power * low * edge * close.x * mix(tint, white, close.y) * 0.95;
-            // light of the close streams in the air around them
-            float cx = around * 140.0;
-            float lit = hash2(vec2(floor(cx), 1.0));
-            col += power * edge * low * tint * 0.020 * lit;
+        if (d.y < 0.80 && d.y > 0.0) {
+            float level = max(length(d.xz), 0.05);
+            vec2 at = vec2(atan(d.z, d.x) / TAU + 0.5, log((1.0 + d.y) / level) / TAU);
+            // size of a pixel, larger where the columns stand closer
+            float px = 0.0062 / TAU / level;
+            vec4 a = rain(at, up, 104.0, 5.2, 0.34, 1.0, 104.0 * px, 1.2);
+            vec4 b = rain(at + vec2(0.0, 0.17), up, 180.0, 5.4, 0.56, 2.0, 180.0 * px, 1.0);
+            vec4 c = rain(at + vec2(0.0, 0.31), up, 290.0, 5.0, 0.66, 3.0, 290.0 * px, 0.8);
+            vec4 e = rain(at, up, 450.0, 4.6, 0.72, 4.0, 450.0 * px, 0.5);
+            vec3 sum = a.rgb * 1.15 + (1.0 - 0.80 * a.w) * (b.rgb * 0.98 + (1.0 - 0.80 * b.w) * (c.rgb * vec3(0.52, 0.62, 0.60) + (1.0 - 0.75 * c.w) * e.rgb * vec3(0.20, 0.30, 0.31)));
+            sky += sum * smoothstep(0.0, 0.10, d.y);
         }
-        // ceiling: rows of code far above, waves of light pass through it
-        float above = smoothstep(0.36, 0.72, d.y);
-        if (above > 0.0) {
-            vec2 p = d.xz / max(d.y, 0.3) * 17.0;
-            p += vec2(t * 3.0, t * 5.0);
-            vec2 cell = floor(p);
-            float own = hash2(cell + 9.0);
-            float wave = smoothstep(0.46, 0.80, noise3(vec3(cell * 0.21, Clock.x * 0.22)));
-            float spark = pow(0.5 + 0.5 * sin(Clock.x * (0.4 + own) + own * 60.0), 6.0);
-            float beat = floor(Clock.x * (0.2 + 0.5 * own) + own * 50.0);
-            float shape = sign2(fract(p), own * 533.0 + mod(beat, 811.0), 0.09);
-            float shown = step(0.38, hash2(cell.yx + 71.0));
-            col += power * above * shown * shape * mix(tint, white, spark * wave * 0.5) * (0.05 + 0.30 * wave + 0.45 * spark * wave) * (0.4 + 0.6 * own);
-        }
-        col = mix(col, Horizon.rgb, 0.65 * exp(-max(d.y, 0.0) * 13.0));
+        sky = mix(sky, Horizon.rgb, 0.80 * exp(-up * 22.0));
+        vec3 over = max(sky - 0.85, 0.0);
+        sky = min(sky, 0.85) + 0.15 * over / (over + 0.15);
+        col = mix(col, sky, Clock.y);
     }
     finish(col, d);
 }

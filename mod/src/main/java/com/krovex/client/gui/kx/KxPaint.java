@@ -35,6 +35,8 @@ public final class KxPaint {
     private static int counter;
     /** How much smaller than screen size the next NEW picture may be rasterised (smooth shapes only; reset after use). */
     private static double smoothDown = 1;
+    /** While {@link #rrectGui} draws: screen pixels per GUI pixel. Otherwise 0. */
+    private static float guiPixel;
 
     /** A texture that is sampled with linear filtering, so shapes cached below screen size scale up smoothly. */
     private static final class SmoothTexture extends NativeImageBackedTexture {
@@ -64,6 +66,11 @@ public final class KxPaint {
         if (w < .5f || h < .5f) { smoothDown = 1; return; }
         Entry e = get(key + "@" + pw + "x" + ph, pw, ph, factory);
         if (e == null) return;
+        if (guiPixel > 0) {
+            c.drawTexture(RenderPipelines.GUI_TEXTURED, e.id(), Math.round(x / guiPixel), Math.round(y / guiPixel), 0f, 0f,
+                    Math.round(w / guiPixel), Math.round(h / guiPixel), e.tw(), e.th(), e.tw(), e.th(), Kx.a(tint));
+            return;
+        }
         var m = c.getMatrices();
         m.pushMatrix();
         m.translate(x, y);
@@ -270,6 +277,20 @@ public final class KxPaint {
             }
             return scaleAlpha(col, cover);
         });
+    }
+
+    /**
+     * {@link #rrect} for a shape inside Minecraft's own HUD: the place is in whole GUI pixels and in the draw call itself, with the
+     * GUI matrix as it is. VanillaHUD turns a hotbar on Top, on Right or reversed over by the numbers of the call, so a place that
+     * was only in the matrix ended up somewhere else on the screen. {@code r} and {@code border} stay in screen pixels.
+     */
+    public static void rrectGui(DrawContext c, float gs, int x, int y, int w, int h, float r, Gradient fill, float border, int borderColor, int insetTop) {
+        guiPixel = gs;
+        try {
+            rrect(c, x * gs, y * gs, w * gs, h * gs, r, fill, null, border, borderColor, insetTop, 0);
+        } finally {
+            guiPixel = 0;
+        }
     }
 
     /** How strong the soft edge glow and the soft top highlight are, against the line they replace. */

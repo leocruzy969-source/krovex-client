@@ -330,7 +330,29 @@ extends JDialog {
     /** Opens the dialog on its "Import modpack" step (the Instances tab's Import modpack button). Call before setVisible. */
     public void openImport() { handleImportModpackClicked(); }
 
-    private void handleImportModpackClicked() {
+    /**
+     * Opens the dialog straight on the import preview of this file (a .mrpack the player double-clicked in File
+     * Explorer). Back goes to the first step. Call before setVisible.
+     */
+    /** True while a modpack import runs in this dialog (it must not be closed then). */
+    public boolean importing() { return importing; }
+
+    public void openImport(java.nio.file.Path archive) {
+        importStep(false);
+        showImportPreview(archive);
+    }
+
+    private void showImportPreview(java.nio.file.Path archive) {
+        setImportCard(new ImportModpackPanel(archive, installationStore,
+                () -> showStep("choice", 360), created -> {
+                    onCreated.accept(created);
+                    dispose();
+                }, busy -> importing = busy), "importPreview", 690);
+    }
+
+    private void handleImportModpackClicked() { importStep(true); }
+
+    private void importStep(boolean openExplorer) {
         boolean[] dragOver = {false};
         JPanel target = new JPanel(new BorderLayout(0, 14));
         target.setOpaque(false);
@@ -376,11 +398,7 @@ extends JDialog {
                 hint.setText("Drop one .mrpack or .krovexpack file.");
                 return;
             }
-            setImportCard(new ImportModpackPanel(files.getFirst().toPath(), installationStore,
-                    () -> showStep("choice", 360), created -> {
-                        onCreated.accept(created);
-                        dispose();
-                    }, busy -> importing = busy), "importPreview", 690);
+            showImportPreview(files.getFirst().toPath());
         });
         target.setTransferHandler(drop);
         hint.setTransferHandler(drop);
@@ -396,7 +414,7 @@ extends JDialog {
             }
         } catch (java.util.TooManyListenersException ignored) { }
         setImportCard(target, "importFiles", 340);
-        ExplorerFiles.open(hint::setText);
+        if (openExplorer) ExplorerFiles.open(hint::setText);
     }
 
     private void setImportCard(JPanel panel, String key, int height) {

@@ -27,6 +27,19 @@ public final class HudPreview {
         }
     }
 
+    private static HudElementLayout as;
+
+    /** The size {@code id} has with the settings of {@code layout} (a HUD layout that is not in use). */
+    public static float[] size(String id, HudElementLayout layout) {
+        as = layout;
+        try { return size(id); } finally { as = null; }
+    }
+
+    public static boolean draw(String id, float x, float y, float scale, HudElementLayout layout) {
+        as = layout;
+        try { return draw(id, x, y, scale); } finally { as = null; }
+    }
+
     /** Draws module {@code id} with its top-left at (x, y) in page design units, {@code scale} page units per HUD px. */
     public static boolean draw(String id, float x, float y, float scale) {
         Glass.preview = new float[] {x, y, scale};
@@ -48,8 +61,12 @@ public final class HudPreview {
         if (synced != theme.accentColor()) theme = theme.toBuilder().accentColor(synced).build();
         Glass.theme(theme);
         Glass.accent = com.krovex.client.features.ModuleColour.accent(id, Glass.accent);   // the module's own colour, if picked
-        HudElementLayout layout = KrovexClientMod.hudProfileStore().active().layoutFor(id);
-        Object r = switch (id) {
+        HudElementLayout layout = as != null ? as : KrovexClientMod.hudProfileStore().active().layoutFor(id);
+        boolean music = id.equals("music-widget") || id.equals("hud-lyrics");      // these two see to it themselves
+        if (!music) HudContrast.begin(id, false);
+        Object r;
+        try {
+        r = switch (id) {
             case "fps-counter" -> HudWidgets.chip(c, layout, id, HudWidgets.BOLT, Integer.toString(Math.max(1, client.getCurrentFps())), "FPS");
             case "ping" -> HudWidgets.chip(c, layout, id, HudWidgets.BARS, "42", "MS");
             case "coordinates" -> HudWidgets.chip(c, layout, id, HudWidgets.PIN, client.player == null ? "128 · 64 · -302"
@@ -62,6 +79,7 @@ public final class HudPreview {
             case "item-counter" -> HudWidgets.items(c, client, layout, true);
             case "toggle-sprint" -> HudWidgets.sprint(c, layout, true);
             case "clock" -> HudWidgets.clock(c, layout);
+            case "party-hud" -> HudWidgets.party(c, client, layout, true);
             case "saturation" -> HudWidgets.saturation(c, client, layout, true);
             case "combo-counter" -> CombatWidgets.combo(c, layout, true);
             case "totem-pops" -> CombatWidgets.pops(c, layout, true);
@@ -73,6 +91,7 @@ public final class HudPreview {
             case "hud-lyrics" -> MUSIC.card(c, layout, null, MusicHud.SAMPLE, System.currentTimeMillis() % 16_000, true);
             default -> null;
         };
+        } finally { if (!music) HudContrast.end(id, null, false); }
         return r != null;
     }
 }

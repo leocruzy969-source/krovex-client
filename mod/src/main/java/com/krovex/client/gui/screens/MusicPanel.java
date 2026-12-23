@@ -96,10 +96,10 @@ public final class MusicPanel implements KrovexSubPanel {
                     save(menu);
                 });
         toggle(menu, "Sky lyrics", left, y + 71, w, prefs.skyLyricsEnabled(), prefs::setSkyLyricsEnabled);
-        boolean floating = "FLOATING".equals(prefs.skyStyle());
         skyStyleList.button(menu, "Lyrics style:  ", left, y + 91, w, 18,
-                java.util.List.of(new DropList.Item("Sky"), new DropList.Item("Floating")), floating ? 1 : 0, index -> {
-                    prefs.setSkyStyle(index == 1 ? "FLOATING" : "SKY");
+                java.util.List.of(new DropList.Item("Sky arc"), new DropList.Item("Karaoke wall"), new DropList.Item("Words around you"), new DropList.Item("Stardust")),
+                MusicPreferences.SKY_STYLES.indexOf(prefs.skyStyle()), index -> {
+                    prefs.setSkyStyle(MusicPreferences.SKY_STYLES.get(index));
                     save(menu);
                 });
         toggle(menu, "Sky lyrics follow your view", left, y + 111, w, prefs.skyFollowView(), prefs::setSkyFollowView);

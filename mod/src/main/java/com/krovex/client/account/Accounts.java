@@ -1,10 +1,12 @@
 package com.krovex.client.account;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -31,6 +33,8 @@ public final class Accounts {
     private final String clientId;
     private final MicrosoftSignIn.Web web;
     private final Map<String, Login> logins = new ConcurrentHashMap<>();
+    /** Stored sign-ins Microsoft did not take any more, by {@link AccountFiles#signInTime}: a newer one counts again. */
+    private final Map<String, Long> refused = new ConcurrentHashMap<>();
     private volatile Status status = IDLE;
     private MicrosoftSignIn running;
 
@@ -68,6 +72,21 @@ public final class Accounts {
         logins.remove(a.id());
     }
 
+    /** Blocks. Can this account play online without a new Microsoft sign-in, as far as is known here? */
+    public boolean signedIn(Account a) {
+        Login known = logins.get(a.id());
+        long stored = files.signInTime(a.id());
+        return known != null && valid(known.expiresAt()) || stored != 0 && !refused.getOrDefault(a.id(), 0L).equals(stored);
+    }
+
+    /** Blocks. Adds an account without a sign-in (for offline servers and LAN), the same entry the launcher makes. */
+    public void addOffline(String name) throws AccountException {
+        if (!name.matches("[A-Za-z0-9_]{3,16}")) throw new AccountException("Use 3 to 16 letters, numbers or _.");
+        UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+        try { files.put(new Account("offline:" + id, name, id.toString(), null, true), null); }
+        catch (IOException e) { throw new AccountException("Could not save the account. Try again."); }
+    }
+
     /** Blocks. The launcher plays with this account next. Best effort: the game has switched already. */
     public void setActive(Account a) {
         try { files.setActive(a.id()); } catch (IOException ignored) { }
@@ -80,6 +99,16 @@ public final class Accounts {
 
     /** Blocks. A Minecraft login that works now: the one in memory, else a fresh one from the stored sign-in. */
     public String login(Account a) throws AccountException {
+        long stored = files.signInTime(a.id());
+        try {
+            return freshLogin(a);
+        } catch (AccountException e) {
+            if (e.signInAgain) refused.put(a.id(), stored);
+            throw e;
+        }
+    }
+
+    private String freshLogin(Account a) throws AccountException {
         Login known = logins.get(a.id());
         if (known != null && valid(known.expiresAt())) return known.token();
         if (!canSignIn()) throw new AccountException(UNAVAILABLE);
@@ -135,7 +164,7 @@ public final class Accounts {
                 files.put(r.account(), r.refreshToken());
                 logins.put(r.account().id(), new Login(r.login(), r.expiresAt()));
             }
-            end = new Status(Step.DONE, "Added " + r.account().name() + ".", null);
+            end = new Status(Step.DONE, "Signed in as " + r.account().name() + ".", null);
         } catch (AccountException e) {
             end = new Status(Step.FAILED, e.getMessage(), null);
         } catch (IOException e) {

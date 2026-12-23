@@ -25,7 +25,7 @@ import java.util.Map;
 /**
  * Everything a config holds: every module, on or off, with its options and HUD opacity, Krovex keybinds, all skies with
  * their settings, menu theme and menu choices, HUD colours, music, pause and popup choices, Color Grading with the saved
- * looks, and (for share codes only) the HUD layout. Never
+ * looks, and (for share codes only) the HUD layouts. Never
  * the account, Spotify sign-in, worlds, servers, waypoints, files on this PC, sharing choices or play stats.
  *
  * Share code format: "KRX2-" + base64url(raw deflate(JSON without defaults)), see {@link #encode}; old "KRX1-" + base64(JSON)
@@ -101,7 +101,11 @@ public final class KxSnapshot {
         if (esc != null) m.put("customPause", esc.customPauseAppearanceEnabled());
         // the player's own HUD colours travel whole (a built-in preset is already named by theme.hudTheme)
         if (ts != null && !ts.getActiveTheme().builtin()) m.put("hudColours", ThemeJsonCodec.toMap(ts.getActiveTheme()));
-        if (withHud) m.put("hud", KrovexClientMod.hudProfileStore().active().toMap());
+        if (withHud) {
+            HudProfile hud = KrovexClientMod.hudProfileStore().active();
+            hud.remember(com.krovex.client.hud.HudLayouts.live());
+            putHud(m, hud);
+        }
         return m;
     }
 
@@ -128,8 +132,19 @@ public final class KxSnapshot {
                 ts.findById(id).filter(t -> !t.builtin()).ifPresent(t -> m.put("hudColours", ThemeJsonCodec.toMap(t)));
             } catch (RuntimeException ignored) { }   // a damaged theme file
         }
-        m.put("hud", layout.toMap());
+        putHud(m, layout);
         return m;
+    }
+
+    /**
+     * "hud" = the layout in use, which is all that Krovex versions from before there were several look at; "hudLayouts" =
+     * the full list, only when the config has more than its plain "Main". Words that are not the name of a game mode are
+     * never in there (HudLayout.toMap).
+     */
+    static void putHud(Map<String, Object> m, HudProfile hud) {
+        m.put("hud", hud.inUseMap());
+        Map<String, Object> all = hud.layoutsMap();
+        if (all != null) m.put("hudLayouts", all); else m.remove("hudLayouts");
     }
 
     /** Loads a snapshot into the live settings (and saves every store). The HUD layout is applied only if present. */
@@ -220,6 +235,7 @@ public final class KxSnapshot {
             HudProfile dst = profiles.active();
             if (Boolean.TRUE.equals(m.get("hudFull"))) dst.resetAll();   // short codes leave default positions out
             for (var e : src.allLayouts().entrySet()) dst.putLayout(e.getValue());
+            if (m.get("hudLayouts") instanceof Map<?, ?> all) dst.readLayouts(all);
             profiles.save();
         }
     }
@@ -307,6 +323,9 @@ public final class KxSnapshot {
         m.put("deckSidebar", p.deckSidebar);
         m.put("pauseStyle", p.pauseStyle);
         m.put("titleStyle", p.titleStyle);
+        // a server's spawn only exists on this PC, and which server it is stays private
+        if (!com.krovex.client.lobby.LobbyPlaces.server(p.lobbyScene)) m.put("lobbyScene", p.lobbyScene);
+        m.put("lobbySounds", p.lobbySounds);
         m.put("sceneStyle", p.sceneStyle);
         m.put("scenePhotoLand", p.scenePhotoLand);
         m.put("scenePhotoTree", p.scenePhotoTree);
@@ -338,6 +357,7 @@ public final class KxSnapshot {
         m.put("largerText", p.largerText);
         m.put("highContrast", p.highContrast);
         m.put("colourBlind", p.colourBlind);
+        m.put("hudAdaptiveText", p.hudAdaptiveText);
         m.put("menuScale", p.menuScale);
         m.put("backgroundOpacity", p.backgroundOpacity);
         m.put("sidebarCompact", p.sidebarCompact);
@@ -380,6 +400,7 @@ public final class KxSnapshot {
             p.largerText = bool(in, "largerText", p.largerText);
             p.highContrast = bool(in, "highContrast", p.highContrast);
             p.colourBlind = bool(in, "colourBlind", p.colourBlind);
+            p.hudAdaptiveText = bool(in, "hudAdaptiveText", p.hudAdaptiveText);
             p.sidebarCompact = bool(in, "sidebarCompact", p.sidebarCompact);
             if (in.get("menuScale") instanceof Number n) p.menuScale = Math.clamp(n.intValue(), 80, 130);
             if (in.get("backgroundOpacity") instanceof Number n) p.backgroundOpacity = Math.clamp(n.intValue(), 0, 100);
@@ -400,6 +421,7 @@ public final class KxSnapshot {
             for (var e : in.entrySet()) incoming.put(String.valueOf(e.getKey()), e.getValue());
             incoming.remove("lyricsFilePath");
             incoming.remove("mediaKeysInitialised");
+            if (!incoming.containsKey("skyStyleV3")) incoming.remove("skyStyle");      // saved when the old flat words were the default
             full.putAll(incoming);
             try {
                 music.copySettingsFrom(MusicPreferences.fromMap(full));
@@ -506,7 +528,7 @@ public final class KxSnapshot {
      * the land). Whenever the default of a setting changes, add its key here.
      */
     private static final java.util.Set<String> ALWAYS = java.util.Set.of("menuStyle", "pauseStyle", "titleStyle",
-            "sceneStyle", "sceneLand", "sceneTrees", "enabled", "hudLyricsEnabled");
+            "sceneStyle", "sceneLand", "sceneTrees", "enabled", "hudLyricsEnabled", "skyStyle");
 
     /** Drops what is still at the shipped default, except modules, which always travel (and see {@link #ALWAYS}); {@link #expand} puts it back. */
     @SuppressWarnings("unchecked")
@@ -535,22 +557,32 @@ public final class KxSnapshot {
         stripDefaults(m, "prefs", prefsMap(new KxPrefs()));
         stripDefaults(m, "music", musicMap(new MusicPreferences()));
         if (m.get("hud") instanceof Map<?, ?> hud && hud.get("elements") instanceof Map<?, ?> els) {
-            Map<String, Object> kept = new LinkedHashMap<>();
-            for (var e : els.entrySet()) {
-                String id = String.valueOf(e.getKey());
-                if (same(e.getValue(), new com.krovex.client.hud.HudElementLayout(id).toMap())) continue;
-                Map<String, Object> c = new LinkedHashMap<>((Map<String, Object>) e.getValue());
-                if (same(c.get("opacity"), 1L)) c.remove("opacity");
-                if (Boolean.TRUE.equals(c.get("visible"))) c.remove("visible");
-                if (same(c.get("scale"), 1L)) c.remove("scale");
-                kept.put(id, c);
-            }
             Map<String, Object> h = new LinkedHashMap<>();
-            h.put("elements", kept);
+            h.put("elements", movedOnly(els));
             m.put("hud", h);
             m.put("hudFull", true);   // elements left out are at their default position
         }
+        if (m.get("hudLayouts") instanceof Map<?, ?> all && all.get("list") instanceof List<?> list) {
+            for (Object o : list) if (o instanceof Map<?, ?> l && l.get("elements") instanceof Map<?, ?> els)
+                ((Map<String, Object>) l).put("elements", movedOnly(els));      // round() made these maps, so they are ours
+        }
         return m;
+    }
+
+    /** HUD elements that are not at their shipped place, without the parts that are at their usual value. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> movedOnly(Map<?, ?> els) {
+        Map<String, Object> kept = new LinkedHashMap<>();
+        for (var e : els.entrySet()) {
+            String id = String.valueOf(e.getKey());
+            if (!(e.getValue() instanceof Map<?, ?> v) || same(v, new com.krovex.client.hud.HudElementLayout(id).toMap())) continue;
+            Map<String, Object> c = new LinkedHashMap<>((Map<String, Object>) v);
+            if (same(c.get("opacity"), 1L)) c.remove("opacity");
+            if (Boolean.TRUE.equals(c.get("visible"))) c.remove("visible");
+            if (same(c.get("scale"), 1L)) c.remove("scale");
+            kept.put(id, c);
+        }
+        return kept;
     }
 
     /** Writes the colour a Custom Crosshair, on or off, has when the player never picked one. */

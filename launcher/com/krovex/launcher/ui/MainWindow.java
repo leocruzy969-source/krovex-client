@@ -274,7 +274,7 @@ extends JFrame {
                     } else if (activeInstallation != null) openInstance(activeInstallation);
                     else if ("instances".equals(settingsPreviousTab)) showInstances(null);
                     else showLibrary();
-                }, section));
+                }, this::showSkins, section));
     }
 
     /** Theme or font changed: restyle everything live and keep the user where they were. */
@@ -420,10 +420,29 @@ extends JFrame {
      */
     private com.krovex.launcher.model.MicrosoftAccount freshMinecraftToken(com.krovex.launcher.model.MicrosoftAccount account) {
         try {
-            return new AccountManager(krovexHome, com.krovex.launcher.auth.MicrosoftRegistration.clientId(krovexHome))
-                    .ensureFreshToken(account);
+            // the launcher's own account list, so a refreshed login is kept for the account pill and the next launch too
+            com.krovex.launcher.model.MicrosoftAccount fresh = accountManager.ensureFreshToken(account);
+            javax.swing.SwingUtilities.invokeLater(accountPill::refresh);
+            return fresh;
         } catch (com.krovex.launcher.auth.MicrosoftAuthFlow.AuthException error) {
-            throw new IllegalStateException("session refresh failed");
+            noteSignInProblem(error);
+            throw new IllegalStateException(error.getMessage(), error);
+        }
+    }
+
+    /**
+     * Keeps the reason a sign-in refresh failed in {@code <home>/launcher-errors.log} (the message only: Microsoft's
+     * answers never carry the login in it), so "it says my session ran out" can be looked into. At most 64 KB.
+     */
+    private void noteSignInProblem(Exception error) {
+        try {
+            java.nio.file.Path log = krovexHome.resolve("launcher-errors.log");
+            if (java.nio.file.Files.exists(log) && java.nio.file.Files.size(log) > 64 * 1024) java.nio.file.Files.delete(log);
+            String line = java.time.LocalDateTime.now().withNano(0) + "  sign-in refresh failed: " + error.getMessage()
+                    + (error.getCause() == null ? "" : " [" + error.getCause().getClass().getSimpleName() + "]") + System.lineSeparator();
+            java.nio.file.Files.writeString(log, line, java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (java.io.IOException | RuntimeException ignored) {
         }
     }
 
@@ -525,6 +544,24 @@ extends JFrame {
 
     private void openCreateInstanceDialog() {
         createDialog().setVisible(true);
+    }
+
+    /**
+     * Opens the import screen for a modpack file (double-click on a .mrpack, see {@link MrpackOpen}): brings the
+     * window to the front and shows Create instance on the file's import preview.
+     */
+    public void openImportFile(java.nio.file.Path file) {
+        if (file == null) return;
+        if (getExtendedState() == ICONIFIED) setExtendedState(NORMAL);
+        setVisible(true);
+        toFront();
+        requestFocus();
+        // a Create instance / Import window that is open but idle makes way for the new file (no stacked windows)
+        for (java.awt.Window owned : getOwnedWindows())
+            if (owned instanceof CreateInstanceDialog open && open.isShowing() && !open.importing()) open.dispose();
+        CreateInstanceDialog dialog = createDialog();
+        dialog.openImport(file);
+        dialog.setVisible(true);
     }
 
     /** Create instance, opened on its Import modpack step. */

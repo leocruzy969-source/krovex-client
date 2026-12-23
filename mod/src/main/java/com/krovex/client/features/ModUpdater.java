@@ -93,11 +93,7 @@ public final class ModUpdater {
 
             installOnExit(staged, jar);
             log("{} downloaded, it replaces {} when the game closes", inside, current);
-            MinecraftClient mc = MinecraftClient.getInstance();
-            mc.execute(() -> net.minecraft.client.toast.SystemToast.show(mc.getToastManager(),
-                    net.minecraft.client.toast.SystemToast.Type.PERIODIC_NOTIFICATION,
-                    net.minecraft.text.Text.literal("Krovex " + inside + " is ready"),
-                    net.minecraft.text.Text.literal("It installs when you close the game.")));
+            com.krovex.client.gui.deck.KrovexToast.krovex("Krovex " + inside + " is ready", "It installs when you close the game.");
         } catch (Exception e) {
             log("check failed: {}", e.toString());
         }

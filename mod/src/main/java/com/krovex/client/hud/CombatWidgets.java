@@ -37,8 +37,8 @@ final class CombatWidgets {
             Glass.k = k;
             Glass.panel(0, 0, w, h, 12);
             if (pop > 0) Glass.outline(0, 0, w, h, 12, 1.5f, Glass.alpha(Glass.accent, pop));
-            Glass.icon16(SWORDS, 13, 10, 16, Glass.accent);
-            Glass.mid(value, 13 + 16 + 9, h / 2, 16, 700, pop > 0 ? Glass.mix(Glass.accent, Glass.text, pop * .8f) : Glass.text);
+            Glass.icon16(SWORDS, 13, 10, 16, HudContrast.accent());
+            Glass.mid(value, 13 + 16 + 9, h / 2, 16, 700, pop > 0 ? Glass.mix(HudContrast.accent(), Glass.text, pop * .8f) : Glass.text);
             Glass.spaced(label, 13 + 16 + 9 + m[0] + 9, h / 2 + .5f, 11, 600, Glass.dim, .08f);
         });
     }
@@ -88,7 +88,7 @@ final class CombatWidgets {
         }
         if (addr == null && players == null && tpsText == null) return null;
         final String a = addr, p = players, t = tpsText;
-        final int tpsColour = !Features.flag(id, "quality", true) || tps < 0 || tps >= 18 ? Glass.text : tps >= 15 ? 0xFFFBBF24 : 0xFFFF6B6B;
+        final int tpsColour = !Features.flag(id, "quality", true) || tps < 0 || tps >= 18 ? Glass.text : HudContrast.warning(tps >= 15 ? 0xFFFBBF24 : 0xFFFF6B6B);
         float[] m = HudWidgets.measure(c, layout, () -> new float[] {
                 a == null ? 0 : Math.min(260, Glass.w(a, 15, 700)),
                 p == null ? 0 : Glass.w(p, 15, 700), Glass.spacedW("ONLINE", 11, 600, .08f),
@@ -102,7 +102,7 @@ final class CombatWidgets {
         return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
             Glass.panel(0, 0, w, h, 12);
-            Glass.icon16(GLOBE, 13, 10, 16, Glass.accent);
+            Glass.icon16(GLOBE, 13, 10, 16, HudContrast.accent());
             float x = 13 + 16 + 9;
             if (a != null) { Glass.mid(Glass.fit(a, 260, 15, 700), x, h / 2, 15, 700, Glass.text); x += m[0] + 14; }
             if (p != null) {
@@ -161,7 +161,7 @@ final class CombatWidgets {
                 boolean named = deg % 45 == 0, main = deg % 90 == 0;
                 if (named) {
                     String s = POINTS[deg / 45];
-                    int col = s.equals("N") ? Glass.accent : main ? Glass.text : Glass.dim;
+                    int col = s.equals("N") ? HudContrast.accent() : main ? Glass.text : Glass.dim;
                     Glass.centre(s, x, 15, main ? 15 : 11, main ? 800 : 600, Glass.alpha(col, fade));
                     Glass.rect(x - 1, 27, 2, 7, 1, Glass.alpha(Glass.text, fade * (main ? .9f : .55f)));
                 } else {

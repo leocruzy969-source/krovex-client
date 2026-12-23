@@ -55,6 +55,10 @@ public final class KxLiveViewScreen extends Screen {
                 client.options.setPerspective(Perspective.FIRST_PERSON);
                 com.krovex.client.features.CombatVisuals.preview = "glint";
             }
+            case "hand-animations" -> {                     // your hand swings and draws by itself
+                client.options.setPerspective(Perspective.FIRST_PERSON);
+                com.krovex.client.features.CombatVisuals.preview = com.krovex.client.features.HandAnims.PREVIEW;
+            }
             case "small-held-items" -> {                    // your hand as the pack would draw it, without loading it
                 client.options.setPerspective(Perspective.FIRST_PERSON);
                 com.krovex.client.features.CombatVisuals.preview = "held";

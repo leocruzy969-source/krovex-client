@@ -6,6 +6,7 @@ import com.krovex.client.gui.deck.DeckGfx.Grad;
 import com.krovex.client.gui.deck.DeckHeads;
 import com.krovex.client.gui.deck.DeckHits;
 import com.krovex.client.gui.deck.DeckPauseKit;
+import com.krovex.client.gui.deck.DeckSocial;
 import com.krovex.client.gui.deck.DeckTheme;
 import com.krovex.client.gui.deck.DeckType;
 import com.krovex.client.gui.deck.DeckType.Style;
@@ -14,6 +15,8 @@ import com.krovex.client.gui.kx.KxAccount;
 import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.gui.kx.menu.KxMenuScreen;
 import com.krovex.client.gui.kx.screens.KxHost;
+import com.krovex.client.gui.kx.screens.KxSocialScreen;
+import com.krovex.client.gui.kx.screens.title.TitleStyle;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.world.EditGameRulesScreen;
@@ -34,7 +37,7 @@ import static com.krovex.client.gui.deck.DeckPauseKit.P_TEXT_2;
 
 /**
  * The new pause screen, a copy of the reference pause screen with Krovex branding (design/pause-new/ref/ss12.png):
- * blurred world with a neutral darkening, a top bar (K logo + "KROVEX CLIENT", Cosmetics / Settings icons, name and
+ * blurred world with a neutral darkening, a top bar (K logo + "KROVEX CLIENT", Social, Cosmetics / Settings icons, name and
  * head), a big player model at about 35% of the width whose lower body fades out, a small name card above its head,
  * see-through glass cards in the bottom-left corner (PauseWidgets) and the menu column on the right without a panel.
  * Neutral greys everywhere; only the theme accent (Back to Game, play button, progress, equaliser) follows the menu
@@ -70,6 +73,7 @@ public final class PauseNew implements PauseLook {
 
     // ------------------------------------------------------------------ icons (24x24 SVG paths, stroke)
 
+    private static final String I_PEOPLE = "M9 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20a6.5 6.5 0 0 1 13 0M16 5.3a3.5 3.5 0 0 1 0 6.4M18.5 14.6a6.5 6.5 0 0 1 3 5.4";
     static final String I_BRUSH = "M14.5 5.5l4 4M4 20l1.2-4.8L15.6 4.8a2.1 2.1 0 0 1 3 0l.6.6a2.1 2.1 0 0 1 0 3L8.8 18.8z";
     static final String I_SLIDERS = "M4 8h9M18 8h2M15.5 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM4 16h2M11 16h9M8.5 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z";
     private static final String I_GEAR = "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 2.5l1.6 2.6 3-.7.7 3 2.6 1.6-1.5 2.5 1.5 2.5-2.6 1.6-.7 3-3-.7L12 21.5l-1.6-2.6-3 .7-.7-3-2.6-1.6 1.5-2.5-1.5-2.5 2.6-1.6.7-3 3 .7z";
@@ -147,7 +151,7 @@ public final class PauseNew implements PauseLook {
     private boolean showCards;
     /** Model placement in Kx units: anchor (head top centre + per block), clip box, drag area. */
     private Pic modelAnchor, modelBox, modelDrag;
-    private Pic accountHead, brushPic, slidersPic;
+    private Pic accountHead, brushPic, slidersPic, newsPic;
     private float moreAnchorX, moreAnchorY;
 
     /**
@@ -174,12 +178,12 @@ public final class PauseNew implements PauseLook {
         float gs = Math.max(1e-3f, Kx.guiScale());
         double gmx = Kx.mx * Kx.u / gs, gmy = Kx.my * Kx.u / gs;
         modelAnchor = modelBox = modelDrag = null;
-        accountHead = brushPic = slidersPic = null;
+        accountHead = brushPic = slidersPic = newsPic = null;
 
         // ---- deck pass 1: darkening + layout
         DeckGfx.begin(Kx.c, gmx, gmy);
         try {
-            DeckHits.begin();
+            DeckSocial.titleHits();
             backdrop(t);
         } finally {
             DeckGfx.end();
@@ -202,6 +206,11 @@ public final class PauseNew implements PauseLook {
 
         // ---- Kx: skin heads (textures) and tooltips
         if (accountHead != null) KxAccount.face(accountHead.kx, accountHead.ky, accountHead.kw);
+        if (newsPic != null) {
+            Kx.pushAlpha(ease(t, .3f));
+            TitleStyle.news(newsPic.kx, newsPic.ky);
+            Kx.popAlpha();
+        }
         PauseWidgets.drawPictures();
         if (!moreOpen) {
             if (brushPic != null && DeckHits.isTop("pause:brush")) Kx.tip("Cosmetics", brushPic.kx, brushPic.ky + brushPic.kh + 4, false);
@@ -364,7 +373,7 @@ public final class PauseNew implements PauseLook {
         float lw = DeckPauseKit.logo(lx, cy, 20);
         DeckType.draw(Style.P_WORD, "Krovex Client", lx + lw + 11, cy, P_TEXT);
 
-        // right: brush (Cosmetics), sliders (Settings), username, square skin head
+        // right: Social, brush (Cosmetics), sliders (Settings), username, square skin head
         String name = KxAccount.name();
         float hs = 32, rx = wr - 22;
         // rounded head drawn by the deck from the skin's pixels; the square Kx head only when they can't be read
@@ -378,6 +387,16 @@ public final class PauseNew implements PauseLook {
         slidersPic = topIcon("pause:sliders", I_SLIDERS, sx, cy, is, () -> openMenu("Settings"));
         float bx = sx - 22 - is;
         brushPic = topIcon("pause:brush", I_BRUSH, bx, cy, is, () -> openMenu("Cosmetics"));
+        // Social: icon, word and the number of new things
+        String id = "pause:social", word = "Social";
+        float ww1 = DeckType.width(Style.P_TOPNAME, word), nw = TitleStyle.newsW() * Kx.u / DeckGfx.s(), w = is + 8 + ww1 + (nw > 0 ? 8 + nw : 0);
+        float x = bx - 22 - w;
+        int ink = DeckHits.isTop(id) ? P_TEXT : white(.72);
+        DeckGfx.icon(I_PEOPLE, x, cy - is / 2, is, 1.8f, ink);
+        DeckType.draw(Style.P_TOPNAME, word, x + is + 8, cy, ink);
+        if (nw > 0) newsPic = pic(x + w - nw / 2, cy, 0, 0, 0);
+        DeckHits.add(id, x - 7, cy - is / 2 - 7, w + 14, is + 14, DeckHits.Cursor.HAND, () -> KxHost.later(() -> KxSocialScreen.open(screen, null)));
+        TitleStyle.cornerAt(DeckGfx.physX(x));
     }
 
     /** A bare top-bar icon (no button shape, it only brightens on hover) with a padded hit area. */
@@ -658,7 +677,7 @@ public final class PauseNew implements PauseLook {
                 mc.setScreen(screen);
             }));
         } catch (RuntimeException e) {
-            Kx.toast("World options are not available here");
+            Kx.toastFailed("World options are not available here");
         }
     }
 }

@@ -28,7 +28,8 @@ public final class HotbarSkin {
         int kind = sprite.equals(BAR) ? 0 : sprite.equals(SELECTION) ? 1 : sprite.equals(OFF_LEFT) ? 2 : sprite.equals(OFF_RIGHT) ? 3 : -1;
         if (kind < 0) return false;
         float gs = (float) MinecraftClient.getInstance().getWindow().getScaleFactor();
-        Kx.beginHud(c, gs);                    // one unit = one GUI pixel; KxPaint itself works in screen pixels
+        Kx.beginHud(c, gs);
+        c.getMatrices().scale(gs, gs);         // back to GUI pixels: HUD mods move these pictures by the numbers of the call (see rrectGui)
         try {
             float k = (float) Math.clamp(Features.value(ID, "opacity", .6), 0, 1);
             boolean themed = Features.flag(ID, "accent", true);
@@ -41,8 +42,8 @@ public final class HotbarSkin {
                     int fill = themed ? alpha(accent, .26f) : 0x2EFFFFFF;
                     // two single-colour shapes (fill, then outline): KxPaint tints one cached mask for each, so an
                     // RGB-wave accent makes no new textures
-                    KxPaint.rrect(c, (x + 1) * gs, (y + 1) * gs, 22 * gs, 22 * gs, 5 * gs, Gradient.of(180, fill, fill), null, 0, 0, 0, 0);
-                    KxPaint.rrect(c, (x + 1) * gs, (y + 1) * gs, 22 * gs, 22 * gs, 5 * gs, null, null, Math.max(1.5f, gs * .75f), line, 0, 0);
+                    KxPaint.rrectGui(c, gs, x + 1, y + 1, 22, 22, 5 * gs, Gradient.of(180, fill, fill), 0, 0, 0);
+                    KxPaint.rrectGui(c, gs, x + 1, y + 1, 22, 22, 5 * gs, null, Math.max(1.5f, gs * .75f), line, 0);
                 }
                 case 2 -> slab(c, gs, x, y + 1, 22, 22, k);
                 default -> slab(c, gs, x + 7, y + 1, 22, 22, k);
@@ -54,15 +55,14 @@ public final class HotbarSkin {
     }
 
     /** The glass panel of the HUD modules; at 0% only a light outline is left. */
-    private static void slab(DrawContext c, float gs, float x, float y, float w, float h, float k) {
+    private static void slab(DrawContext c, float gs, int x, int y, int w, int h, float k) {
         float r = 5 * gs, line = Math.max(1f, gs * .5f);
         if (k <= 0f) {
-            KxPaint.rrect(c, x * gs, y * gs, w * gs, h * gs, r, null, null, line, 0x80FFFFFF, 0, 0);
+            KxPaint.rrectGui(c, gs, x, y, w, h, r, null, line, 0x80FFFFFF, 0);
             return;
         }
-        KxPaint.rrect(c, x * gs, y * gs, w * gs, h * gs, r,
-                Gradient.of(180, com.krovex.client.gui.kx.Kx.themed(alpha(0xFF3A3548, .9f * k)), com.krovex.client.gui.kx.Kx.themed(alpha(0xFF1F1A2C, .9f * k))), null,
-                line, alpha(0xFFFFFFFF, .22f * Math.max(k, .5f)), alpha(0xFFFFFFFF, .18f * k), 0);
+        KxPaint.rrectGui(c, gs, x, y, w, h, r, Glass.panelFill(.9f * k, .9f * k),
+                line, alpha(0xFFFFFFFF, .22f * Math.max(k, .5f)), alpha(0xFFFFFFFF, .18f * k));
     }
 
     private static int alpha(int argb, float a) {

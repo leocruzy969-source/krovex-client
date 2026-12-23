@@ -33,6 +33,38 @@ final class Glass {
         accent = t.accentColor() | 0xFF000000;
         text = t.textColor() | 0xFF000000;
         dim = alpha(text, .62f);
+        panel = pickedPanel(t);
+    }
+
+    /** The panel colour the player picked (Theme page, "HUD panel"), or 0 = the standard dark glass. */
+    static int panel = 0;
+    private static java.util.Set<Integer> presetPanels;
+
+    /**
+     * Presets have always carried a panel colour that was never drawn, so a preset (or a Custom set that still has its
+     * preset's panel colour) keeps the standard glass. Only a colour that belongs to no preset was picked by the player.
+     */
+    static int pickedPanel(com.krovex.theme.KrovexTheme t) {
+        if (t.builtin()) return 0;
+        if (presetPanels == null) {
+            var all = new java.util.HashSet<Integer>();
+            for (var p : com.krovex.theme.ThemePresets.all()) all.add(p.panelColor() & 0xFFFFFF);
+            presetPanels = all;
+        }
+        int rgb = t.panelColor() & 0xFFFFFF;
+        return presetPanels.contains(rgb) ? 0 : 0xFF000000 | rgb;
+    }
+
+    /** The fill of every HUD panel (a touch lighter at the top) at these two strengths. */
+    static Gradient panelFill(float top, float bottom) {
+        if (panel == 0) return Gradient.of(180, Kx.themed(alpha(0xFF3A3548, top)), Kx.themed(alpha(0xFF1F1A2C, bottom)));
+        return Gradient.of(180, alpha(mix(panel, 0xFFFFFFFF, .86f), top), alpha(panel, bottom));
+    }
+
+    /** How bright that fill is (0..1), for the text colour (HudContrast). */
+    static float panelBrightness() {
+        if (panel == 0) return .15f;
+        return (.2126f * (panel >> 16 & 255) + .7152f * (panel >> 8 & 255) + .0722f * (panel & 255)) / 255f;
     }
 
     /** Panel strength for a module: its background opacity, but never so faint that the glass stops reading as glass. */
@@ -108,7 +140,7 @@ final class Glass {
             // a clear light line (reads well over the world with nothing behind it); width and colour: Theme page
             var prefs = com.krovex.client.gui.kx.KxPrefs.get();
             float ow = prefs.hudOutlineWidth / 10f;
-            int oc = prefs.hudOutlineTheme ? alpha(accent, .85f) : alpha(mix(0xFFFFFFFF, 0xFF14111C, outlineDark), .5f);
+            int oc = prefs.hudOutlineTheme ? alpha(accent, .85f) : alpha(mix(0xFF14111C, 0xFFFFFFFF, outlineDark), .5f);
             KxPaint.rrect(Kx.c, px(x), px(y), px(w), px(h), px(r), null, null, Math.max(1f, px(ow)), oc, 0, 0);
             return;
         }
@@ -117,7 +149,7 @@ final class Glass {
                 Math.max(1f, px(1)), alpha(accent, .14f * k), 0, 0);
         // linear-gradient(180deg, white .10 -> .03) over rgba(18,13,32,.58), a touch darker since there is no backdrop blur
         KxPaint.rrect(Kx.c, px(x), px(y), px(w), px(h), px(r),
-                Gradient.of(180, Kx.themed(alpha(0xFF3A3548, .68f * k)), Kx.themed(alpha(0xFF1F1A2C, .66f * k))), null,
+                panelFill(.68f * k, .66f * k), null,
                 Math.max(1f, px(1)), alpha(0xFFFFFFFF, .16f * k), alpha(0xFFFFFFFF, .20f * k), 0);
     }
 

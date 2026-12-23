@@ -2,7 +2,7 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Overcast: a silver ceiling of soft round clouds runs away to the horizon, with a bright veiled sun and its ring behind it.
+// Overcast: a silver ceiling of soft round clouds runs away to the horizon, with a bright veiled sun behind it.
 
 const vec3 SUN = vec3(0.72, 0.50, 0.50);
 
@@ -41,28 +41,27 @@ void main() {
     vec3 plain = gradient(d.y * 1.2, vec3(0.86, 0.875, 0.895), vec3(0.72, 0.745, 0.78), vec3(0.60, 0.63, 0.675));
     vec3 col = plain;
     if (d.y > -0.07) {
-        float up = max(d.y, 0.0) + 0.20;
-        vec2 q = d.xz / up * 1.55;
-        vec2 from = normalize(sun.xz / (sun.y + 0.20) - d.xz / up + vec2(0.001));
-        vec2 move = vec2(t * 0.030, -t * 0.018);
+        float up = max(d.y, 0.0) + 0.27;
+        vec2 q = d.xz / up * 2.05;
+        vec2 from = sun.xz / (sun.y + 0.27) - d.xz / up;
+        from /= max(length(from), 0.45);
+        vec2 move = vec2(t * 0.042, -t * 0.025);
         float big = noise3(vec3(q * 0.42 + move * 0.5, 12.0 + t * 0.01));
         vec4 c = relief(q * 1.35 + move, t, true);
         // they come and go in fields
         float field = smoothstep(0.30, 0.55, big);
-        float light = 0.46 + dot(c.xy, from) * mix(0.35, 0.85, field) + (c.z - 0.62) * mix(0.30, 0.75, field) + c.w * 0.42 + (big - 0.5) * 0.40;
-        light = sat(light);
-        vec3 cloud = mix(vec3(0.36, 0.395, 0.46), vec3(0.69, 0.725, 0.775), smoothstep(0.0, 0.46, light));
-        cloud = mix(cloud, vec3(0.975, 0.975, 0.97), smoothstep(0.42, 1.0, light));
+        float light = -0.05 + dot(c.xy, from) * mix(0.60, 1.10, field) + (c.z - 0.62) * mix(0.60, 1.00, field) + c.w * 0.62 + (big - 0.5) * 0.70 + pow(near, 6.0) * 0.22;
+        light = 0.5 + 0.5 * light * 1.6 / sqrt(1.0 + light * light * 2.56);
+        vec3 cloud = mix(Secondary.rgb * vec3(0.80, 0.82, 0.86), Secondary.rgb * vec3(1.16, 1.15, 1.13), smoothstep(0.02, 0.50, light));
+        cloud = mix(cloud, Primary.rgb * vec3(0.965, 0.968, 0.97), smoothstep(0.44, 0.96, light));
         col = mix(col, cloud, smoothstep(0.0, 0.16, d.y));
         // the veiled sun: the disc shows best where the cloud is thin
         float breath = 0.90 + 0.10 * sin(t * 0.25);
         float thin = sat(1.25 - c.z * 0.8 + (big - 0.5) * 0.6);
-        float ring = acos(clamp(dot(d, sun), -1.0, 1.0));
         vec3 warm = vec3(1.0, 0.975, 0.92);
         col = mix(col, warm, sat(pow(near, 12.0) * 0.42 + pow(near, 80.0) * 0.50) * breath);
-        col = mix(col, vec3(1.0), sat((smoothstep(0.9970, 0.9988, near) * 0.75 + pow(near, 260.0) * 0.45) * (0.75 + 0.25 * thin)));
-        col += warm * 0.13 * (smoothstep(0.030, 0.0, abs(ring - 0.40)) + 0.5 * smoothstep(0.11, 0.0, abs(ring - 0.47)) * step(0.40, ring)) * thin;
-        col = mix(col, Horizon.rgb, smoothstep(0.15, 0.0, d.y) * 0.85);
+        col = mix(col, vec3(1.0), sat((smoothstep(0.9975, 0.9992, near) * 0.62 + pow(near, 260.0) * 0.40) * (0.45 + 0.55 * thin)));
+        col = mix(col, Horizon.rgb, smoothstep(0.17, 0.0, d.y) * 0.95);
         col = mix(plain, col, Clock.y);
     }
     finish(col, d);

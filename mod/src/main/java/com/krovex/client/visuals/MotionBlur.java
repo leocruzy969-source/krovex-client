@@ -114,7 +114,7 @@ public final class MotionBlur {
                 double tau = .0002 + .0103 * ease;                             // seconds the trail takes to fade to about a third
                 float k = (float) (Math.round(Math.min(.4, Math.exp(-smoothDt / tau)) * LEVELS) / (double) LEVELS);
                 double shutter = .0002 + .0078 * ease;                         // seconds of camera turn smeared into one frame
-                double fovY = Math.clamp(client.options.getFov().getValue(), 30, 140), fovX = fovY * w / (double) h;
+                double fovY = Math.clamp(client.options.getFov().getValue(), 30, 140), fovX = fovY * com.krovex.client.features.StretchedRes.aspect(w / (double) h);
                 double sx = yawSpeed * shutter * Math.cos(Math.toRadians(pitch)) / Math.min(fovX, 170), sy = pitchSpeed * shutter / fovY;
                 double len = Math.hypot(sx, sy), max = .004 + .031 * strength;
                 if (len > max) { sx *= max / len; sy *= max / len; }

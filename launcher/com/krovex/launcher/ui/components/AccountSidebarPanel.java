@@ -3,6 +3,7 @@ package com.krovex.launcher.ui.components;
 import com.krovex.launcher.auth.AccountManager;
 import com.krovex.launcher.model.MicrosoftAccount;
 import com.krovex.launcher.ui.FrameTimer;
+import com.krovex.launcher.ui.LauncherVariant;
 import com.krovex.launcher.ui.deck.Deck;
 import com.krovex.launcher.ui.deck.DeckButton;
 import com.krovex.launcher.ui.deck.DeckIcons;
@@ -112,6 +113,8 @@ public final class AccountSidebarPanel extends JPanel {
     private final class Row extends JPanel {
         private final MicrosoftAccount account;
         private final boolean inUse;
+        /** An offline account is only for the game's own account window, except in the offline launcher. */
+        private final boolean canPlay;
         private final JButton select;
         private final JButton remove;
         private BufferedImage head;
@@ -127,6 +130,7 @@ public final class AccountSidebarPanel extends JPanel {
             super(null);
             this.account = account;
             this.inUse = inUse;
+            canPlay = account == null || !account.isOffline() || LauncherVariant.offline();
             setOpaque(false);
             setAlignmentX(LEFT_ALIGNMENT);
             String name = name();
@@ -156,8 +160,9 @@ public final class AccountSidebarPanel extends JPanel {
                 add(remove);                                   // first = on top of the row's own button
             }
             plain(select);
-            select.getAccessibleContext().setAccessibleName(inUse ? name + ", " + state() + ", in use" : "Switch to " + name);
-            if (!inUse) select.addActionListener(e -> switchTo(account));
+            select.getAccessibleContext().setAccessibleName(inUse ? name + ", " + state() + ", in use" : canPlay ? "Switch to " + name : name + ", only in the game");
+            if (!canPlay) select.setToolTipText("Offline accounts can be used in the game: click your name on the title screen.");
+            if (!inUse && canPlay) select.addActionListener(e -> switchTo(account));
             else select.setCursor(Cursor.getDefaultCursor());
             add(select);
             loadHead(account, image -> { head = image; repaint(); });
@@ -174,7 +179,7 @@ public final class AccountSidebarPanel extends JPanel {
         }
 
         private boolean hovered() {
-            return !inUse && (select.getModel().isRollover() || remove != null && remove.getModel().isRollover());
+            return !inUse && canPlay && (select.getModel().isRollover() || remove != null && remove.getModel().isRollover());
         }
 
         private String name() { return account == null ? "No account" : account.minecraftUsername(); }
@@ -226,7 +231,7 @@ public final class AccountSidebarPanel extends JPanel {
                 Deck.centredText(g, fit(button, small, text, room - dot), small, Deck.text2(), tx + dot, 36, 20);
             } else {
                 Font name = Deck.sans(500, 14, -.01f), small = Deck.sans(400, 12);
-                String tag = account != null && account.isOffline() ? "Offline" : "";
+                String tag = account != null && account.isOffline() ? canPlay ? "Offline" : "Only in game" : "";
                 float tagW = tag.isEmpty() ? 0 : Deck.textW(button, small, tag) + 8;
                 String shown = fit(button, name, name(), room - tagW);
                 Deck.centredText(g, shown, name, hover > .5f ? Color.WHITE : Deck.c(0xFFE9E5F8), tx, 0, h);

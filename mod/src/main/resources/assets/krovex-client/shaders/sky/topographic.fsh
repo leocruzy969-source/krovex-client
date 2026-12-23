@@ -2,8 +2,8 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// A dark contour map of mountains that slowly change shape: hair-thin even lines, every fifth one stronger,
-// soft relief between them, glowing peaks, a pulse of light that climbs the heights.
+// A dark contour map of wide, calm heights that slowly change shape. Hair-thin even lines, every fifth one stronger, the ground between
+// them laid in soft layers like stacked paper, and quiet light that glides along some of the strong lines.
 
 // smooth noise with its slope: x = value 0..1, yzw = slope. Exact (no texture filtering), so lines drawn from it are clean.
 vec4 land(vec3 p) {
@@ -23,61 +23,71 @@ vec4 land(vec3 p) {
     return vec4(mix(row.x, row.y, u.z), mix(dx.x, dx.y, u.z) * du.x, mix(high.x - low.x, high.y - low.y, u.z) * du.y, (row.y - row.x) * du.z);
 }
 
+// half the width of a screen pixel in the sky
+const float PIXEL = 0.00052;
+const float LEVELS = 46.0;
+
 void main() {
     vec3 d = normalize(skyPos);
-    vec3 deep = vec3(0.020, 0.013, 0.045);
+    vec3 deep = vec3(0.022, 0.014, 0.052);
     vec3 col = gradient(d.y, Horizon.rgb, vec3(0.055, 0.030, 0.115), deep);
     if (d.y > -0.07) {
         float t = Clock.x;
         vec3 main1 = Primary.rgb;
         vec3 ink = Secondary.rgb;
 
-        // the mountains: three sizes, each drifting its own way, so the land changes shape instead of sliding
-        vec3 w1 = d.yzx * 3.7 + vec3(0.0, 2.0, 4.0) + sin(t * 0.021) * 2.0;
-        vec3 w2 = d.zxy * 9.1 + vec3(1.0, 3.0, 5.0) - sin(t * 0.017) * 3.0;
-        vec3 w = d + 0.16 * sin(w1) + 0.05 * sin(w2);
-        vec4 a = land(TURN * w * 2.2 + vec3(t * 0.016, 40.0 - t * 0.013, t * 0.010));
-        vec4 b = land(w.yzx * 4.7 + vec3(-t * 0.022, t * 0.017, 9.0));
-        vec4 c = land(TURN * w.zxy * 9.6 + vec3(5.0, -t * 0.026, t * 0.020));
-        float h = a.x * 0.58 + b.x * 0.28 + c.x * 0.14;
-        vec3 slope = (a.yzw * TURN) * 2.2 * 0.58 + b.wyz * 4.7 * 0.28 + (c.yzw * TURN).yzx * 9.6 * 0.14;
-        slope += 0.592 * (slope * cos(w1)).zxy + 0.455 * (slope * cos(w2)).yzx;
+        // the heights: three sizes, each drifting its own way, so the land changes shape instead of sliding
+        vec3 w1 = d.yzx * 2.6 + vec3(0.0, 2.0, 4.0) + sin(t * 0.021) * 1.4;
+        vec3 w2 = d.zxy * 5.3 + vec3(1.0, 3.0, 5.0) - sin(t * 0.017) * 2.0;
+        vec3 w = d + 0.17 * sin(w1) + 0.045 * sin(w2);
+        vec4 a = land(TURN * w * 2.0 + vec3(t * 0.014, 40.0 - t * 0.012, t * 0.009));
+        vec4 b = land(w.yzx * 4.1 + vec3(-t * 0.019, t * 0.015, 9.0));
+        vec4 c = land(TURN * w.zxy * 8.3 + vec3(5.0, -t * 0.022, t * 0.017));
+        float h = a.x * 0.64 + b.x * 0.27 + c.x * 0.09;
+        vec3 slope = (a.yzw * TURN) * 2.0 * 0.64 + b.wyz * 4.1 * 0.27 + (c.yzw * TURN).yzx * 8.3 * 0.09;
+        slope += 0.442 * (slope * cos(w1)).zxy + 0.2385 * (slope * cos(w2)).yzx;
         slope -= d * dot(slope, d);
-        float pixel = max(length(dFdx(d)) + length(dFdy(d)), 0.00001) * 0.5;
         float steep = max(length(slope), 0.0001);
+        float level = smoothstep(0.24, 0.78, h);
 
-        // relief: light from one side, shade on the other
-        vec3 sun = normalize(vec3(0.55, 0.62, -0.56));
-        float relief = -dot(slope, sun) * 0.55;
-        float peak = smoothstep(0.50, 0.80, h);
-        float level = smoothstep(0.22, 0.80, h);
-        vec3 body = mix(ink * 0.45, main1 * 0.36, level * level) + main1 * peak * peak * 0.30;
-        body *= 0.80 + clamp(relief, -0.60, 1.3);
-        body += deep * 0.6;
-
-        // lines of equal width: distance to the next level divided by the slope
-        float steps = h * 46.0;
-        float off = abs(fract(steps) - 0.5);
-        float thin = (0.5 - off) / (46.0 * steep);
+        // where the lines are: distance to the next level divided by the slope gives every line the same width
+        float steps = h * LEVELS;
         float number = floor(steps + 0.5);
-        float main5 = 1.0 - step(0.5, mod(number, 5.0));
-        float width = mix(0.00085, 0.0017, main5);
-        float line = 1.0 - smoothstep(width - pixel * 0.5, width + pixel, thin);
-        line *= smoothstep(0.02, 0.14, steep);
-        line *= min(1.0, width * 2.0 / max(pixel, 0.0001));
-        float halo = exp(-thin * 130.0) * main5 * smoothstep(0.05, 0.3, steep);
+        float thin = abs(steps - number) / (LEVELS * steep);
+        float strong = 1.0 - step(0.5, mod(number, 5.0));
+        float clean = smoothstep(0.03, 0.16, steep);
 
-        // the pulse climbs from the valleys to the peaks, fading in and out
-        float run = fract(t * 0.055);
-        float pulse = exp(-pow((h - mix(0.18, 0.88, run)) * 17.0, 2.0)) * smoothstep(0.0, 0.15, run) * smoothstep(1.0, 0.80, run);
+        // stacked layers: each one a little lighter than the one below, with a soft shadow at the foot of the next
+        float layer = floor(h * LEVELS / 5.0);
+        float foot = ((layer + 1.0) * 5.0 / LEVELS - h) / steep;
+        float lip = (h - layer * 5.0 / LEVELS) / steep;
+        float tone = sat((layer - 1.4) / 5.6);
+        vec3 sun = normalize(vec3(0.55, 0.62, -0.56));
+        float relief = clamp(-dot(slope, sun) * 0.42, -0.45, 0.75);
+        vec3 body = mix(ink * 0.42, main1 * 0.30, tone * tone) + main1 * 0.34 * smoothstep(0.54, 0.80, h);
+        body = mix(body, mix(ink * 0.42, main1 * 0.36, level * level), 0.45);
+        body *= 0.86 + relief;
+        body *= 1.0 - 0.42 * exp(-foot * 24.0) * clean;
+        body += main1 * exp(-lip * 26.0) * clean * (0.035 + 0.13 * level);
+        body += deep * 0.75;
 
-        vec3 bright = mix(main1, vec3(1.0), 0.45);
-        vec3 lineCol = mix(main1 * 0.70, bright, smoothstep(0.30, 0.78, h));
-        vec3 map = body + main1 * halo * (0.12 + 0.25 * level) + main1 * pulse * 0.16;
-        map = mix(map, lineCol, line * (mix(0.42, 0.85, main5) + 0.15 * level));
-        map += bright * line * pulse * 0.75;
+        // light that glides along some of the strong lines, and a faint swell that climbs the heights
+        float some = step(0.45, hash1(number * 0.37 + 3.0));
+        vec3 q = d * 1.7 + vec3(t * 0.055, -t * 0.040, t * 0.032);
+        float glide = smoothstep(0.56, 0.80, noise3(q) * 0.75 + noise3(q * 2.3 + 9.0) * 0.25) * strong * some;
+        float swell = 0.5 + 0.5 * sin(h * 13.0 - t * 0.33);
+        swell *= swell * swell;
 
-        map = mix(map, Horizon.rgb, smoothstep(0.24, 0.0, d.y) * 0.85);
+        float width = mix(0.00076, 0.00140, strong);
+        float line = smoothstep(width + PIXEL, width - PIXEL, thin) * clean;
+        float halo = strong * clean * exp(-thin * 120.0);
+        vec3 bright = mix(main1, vec3(1.0), 0.48);
+        vec3 lineCol = mix(main1 * 0.84, bright, smoothstep(0.30, 0.80, h) * 0.85);
+        vec3 map = body + main1 * halo * (0.15 + 0.22 * level + 0.40 * glide);
+        map = mix(map, lineCol, line * (mix(0.46, 0.88, strong) + 0.10 * level + 0.10 * swell));
+        map += (bright * line * 0.55 + main1 * exp(-thin * 45.0) * 0.12 * clean) * glide;
+
+        map = mix(map, Horizon.rgb, smoothstep(0.26, 0.0, d.y) * 0.92);
         col = mix(col, map, Clock.y);
     }
     finish(col, d);

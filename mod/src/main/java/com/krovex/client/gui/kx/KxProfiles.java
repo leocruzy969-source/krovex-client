@@ -3,6 +3,7 @@ package com.krovex.client.gui.kx;
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.KrovexConfigPaths;
 import com.krovex.client.config.ConfigFiles;
+import com.krovex.client.hud.HudLayouts;
 import com.krovex.client.hud.HudProfile;
 import com.krovex.theme.json.Json;
 
@@ -17,7 +18,7 @@ import java.util.Map;
 
 /**
  * Settings profiles (the Profiles tab). The list and the active profile are the existing HUD profiles
- * (hud-profiles.json: each keeps its own HUD layout, as before); this store adds what else a profile holds: a settings
+ * (hud-profiles.json: each keeps its own HUD layouts, one or more); this store adds what else a profile holds: a settings
  * snapshot (modules, keybinds, sky, theme, Color Grading), a description and whether the player made it
  * (settings-profiles.json). Switching saves the current settings into the profile being left, then loads the new one.
  * Max 8; any profile can be deleted while one remains. Updates never delete profiles: this file is only ever written
@@ -121,29 +122,35 @@ public final class KxProfiles {
             return KxSnapshot.stored(name, (Map<String, Object>) snap, layout);
         }
         Map<String, Object> m = KxSnapshot.capture(name, false);
-        m.put("hud", layout.toMap());
+        KxSnapshot.putHud(m, layout);
         return m;
     }
 
+    public static void switchTo(String name) { switchTo(name, true); }
+
+    /** Switches config; {@code toast} = the menu note "Config set to" (auto configs show their own game toast). */
     @SuppressWarnings("unchecked")
-    public static void switchTo(String name) {
+    public static void switchTo(String name, boolean toast) {
         var hud = KrovexClientMod.hudProfileStore();
         if (name.equals(active()) || hud.findByName(name).isEmpty()) return;
+        HudLayouts.leaving();
         saveCurrent();
         hud.setActive(name);
         if (entry(name).get("snapshot") instanceof Map<?, ?> snap) KxSnapshot.apply((Map<String, Object>) snap);
-        Kx.toast("Config set to " + name);
+        if (toast) Kx.toast("Config set to " + name);
     }
 
     public static boolean full() { return all().size() >= MAX; }
 
     /** A new profile starting from the current settings and HUD layout. */
     public static String create(String base, String desc, Map<String, Object> snapshot, HudProfile layoutFrom) {
+        HudLayouts.leaving();
         String name = unique(base);
         var hud = KrovexClientMod.hudProfileStore();
         HudProfile p = hud.createProfile(name);
         HudProfile src = layoutFrom != null ? layoutFrom : hud.active();
-        for (var e : src.allLayouts().entrySet()) p.putLayout(copy(e.getValue()));
+        if (src == hud.active()) src.remember(HudLayouts.live());
+        p.copyLayoutsFrom(src);
         hud.save();
         Map<String, Object> en = entry(name);
         en.put("custom", true);
@@ -153,12 +160,22 @@ public final class KxProfiles {
         return name;
     }
 
-    private static com.krovex.client.hud.HudElementLayout copy(com.krovex.client.hud.HudElementLayout l) {
-        return com.krovex.client.hud.HudElementLayout.fromMap(l.elementId(), l.toMap());
+    /**
+     * "+ New config": a copy of the current settings under a new name, in use from now on; the config you were in keeps
+     * those settings too. Nothing is loaded, because what is live is exactly what the new one holds. Returns its name.
+     */
+    public static String createAndUse(String base, String desc) {
+        String old = active();
+        String name = create(base, desc, null, null);
+        saveCurrent();
+        KrovexClientMod.hudProfileStore().setActive(name);
+        Kx.toast("Now using " + name + ". Your settings are also saved in " + old);
+        return name;
     }
 
     @SuppressWarnings("unchecked")
     public static String duplicate(String name) {
+        HudLayouts.leaving();
         if (name.equals(active())) saveCurrent();
         Object snap = entry(name).get("snapshot");
         var src = KrovexClientMod.hudProfileStore().findByName(name).orElse(null);
@@ -176,12 +193,14 @@ public final class KxProfiles {
         boolean wasActive = name.equals(active());
         String next = list.get(i > 0 ? i - 1 : 1).name();
         if (wasActive) {
+            HudLayouts.leaving();
             hud.setActive(next);
             if (entry(next).get("snapshot") instanceof Map<?, ?> snap) KxSnapshot.apply((Map<String, Object>) snap);
         }
         hud.deleteProfile(name);
         forget(name);
         save();
+        AutoConfigs.deleted(name);
         return wasActive ? next : null;
     }
 
@@ -194,7 +213,8 @@ public final class KxProfiles {
         if (old == null) return from;
         boolean wasActive = from.equals(active());
         HudProfile p = hud.createProfile(to);
-        for (var e : old.allLayouts().entrySet()) p.putLayout(copy(e.getValue()));
+        p.copyLayoutsFrom(old);
+        com.krovex.client.gui.kx.menu.ModulesPage.offMoved(old, p);
         Map<String, Object> en = entry(from);
         hud.deleteProfile(from);
         forget(from);
@@ -203,22 +223,26 @@ public final class KxProfiles {
         if (wasActive) hud.setActive(to);
         hud.save();
         save();
+        AutoConfigs.renamed(from, to);
         return to;
     }
 
     /** Import: never overwrites. Current settings go into the active profile; a NEW profile is made, activated, loaded. */
     public static String importSnapshot(Map<String, Object> snap) {
         String old = active();
+        HudLayouts.leaving();
         saveCurrent();
         KxSnapshot.keepOwnColours(snap);
         String base = snap.get("name") instanceof String s && !s.isBlank() && !s.equals("My setup") ? s : "Imported config";
         String name = create(base, "Added from a share code", snap, null);
+        // a code brings all its layouts or, from before layouts existed, the one HUD: never the ones of the config you were in
+        KrovexClientMod.hudProfileStore().findByName(name).ifPresent(HudProfile::onlyMain);
         KrovexClientMod.hudProfileStore().setActive(name);
         try {
             KxSnapshot.apply(snap);
         } catch (RuntimeException e) {                // a damaged or hand-made code: never crash the menu
             org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Krovex: share code could not be applied fully", e);
-            Kx.toast("Part of that code could not be used. Your old settings are saved in " + old);
+            Kx.toastFailed("Part of that code could not be used. Your old settings are saved in " + old);
             return name;
         }
         Kx.toast("Added to your configs. Your old settings are saved in " + old);

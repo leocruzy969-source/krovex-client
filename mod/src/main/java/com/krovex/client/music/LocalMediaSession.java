@@ -13,22 +13,30 @@ import java.nio.file.StandardCopyOption;
 import java.util.Optional;
 
 /**
- * Reads what the Spotify desktop app is playing straight from Windows' media session (the same
+ * Reads what the chosen music app ({@link MusicApp}) is playing straight from Windows' media session (the same
  * source as the volume flyout), so there is nothing to sign in to. A small hidden PowerShell script
  * ({@code krovex-media-session.ps1}) prints one line a second; this class parses it into a
  * {@link SpotifyTrack} and extrapolates the playback position between lines so lyrics stay in sync.
  *
  * Windows only; on anything else (or if PowerShell is missing) it simply never reports a track.
- * Play/pause/next are sent through the same session, so they work for free accounts too.
+ * Play/pause/next are sent through the same session, so they work for free accounts too. A change of the chosen app
+ * reaches the running script within a second.
  */
 public final class LocalMediaSession {
     private static final LocalMediaSession INSTANCE = new LocalMediaSession();
     private static final long STALE_AFTER_MS = 5_000, RESTART_DELAY_MS = 20_000;
 
-    private record Snapshot(SpotifyTrack track, long capturedNanos, String coverToken) {}
+    private record Snapshot(SpotifyTrack track, long capturedNanos, String coverToken, String source, MusicApp app) {}
+
+    /** The song now; null when there is none or it still is from the app chosen before. */
+    private Snapshot now() {
+        Snapshot s = snapshot;
+        return s == null || s.app() != MusicApp.current() ? null : s;
+    }
 
     private volatile Snapshot snapshot;
     private volatile Process process;
+    private volatile MusicApp followed = MusicApp.SPOTIFY;
     private volatile long lastStartAttempt;
     private volatile long firstCall;
     private volatile Path script;
@@ -48,6 +56,7 @@ public final class LocalMediaSession {
      */
     public void ensureRunning() {
         if (!windows()) return;
+        follow(MusicApp.current());
         Process current = process;
         if (current != null && current.isAlive()) return;
         long now = System.currentTimeMillis();
@@ -61,13 +70,26 @@ public final class LocalMediaSession {
         starter.start();
     }
 
+    /** Another app was chosen: forget the old one's song at once and tell the script. */
+    private void follow(MusicApp app) {
+        if (app == followed) return;
+        followed = app;
+        snapshot = null;
+        expectedPlaying = null;
+        seekToMs = -1;
+        Process running = process;
+        if (running != null && running.isAlive()) send("app " + app.sources);     // a script not started yet gets it as it starts
+    }
+
     private void spawn() {
         try {
+            MusicApp app = followed;
             Path file = scriptFile();
             Process started = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-                    "-ExecutionPolicy", "Bypass", "-File", file.toString(), "-CoverPath", coverFile().toString())
+                    "-ExecutionPolicy", "Bypass", "-File", file.toString(), "-App", app.sources, "-CoverPath", coverFile().toString())
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             process = started;
+            if (app != followed) send("app " + followed.sources);         // changed while it was starting
             Thread reader = new Thread(() -> read(started), "krovex-media-session");
             reader.setDaemon(true);
             reader.start();
@@ -110,27 +132,29 @@ public final class LocalMediaSession {
         }
     }
 
-    private static Snapshot parse(String line) {
-        String[] parts = line.split("\t", 6);
-        if (parts.length < 6) return null; // "none": Spotify isn't running or has nothing loaded
+    private Snapshot parse(String line) {
+        String[] parts = line.split("\t", 7);
+        if (parts.length < 7) return null; // "none": the app isn't running or has nothing loaded
+        MusicApp app = followed;
+        if (!app.owns(parts[4])) return null;                       // still from the app chosen before
         try {
             boolean playing = "1".equals(parts[0]);
             long position = Long.parseLong(parts[1]), duration = Long.parseLong(parts[2]);
-            return new Snapshot(new SpotifyTrack(parts[5], parts[4], null, playing, Math.max(0, position), Math.max(0, duration)),
-                    System.nanoTime(), parts[3]);
+            SongTitle song = SongTitle.of(parts[6], parts[5], parts[4]);
+            return new Snapshot(new SpotifyTrack(song.title(), song.artist(), null, playing, Math.max(0, position), Math.max(0, duration)),
+                    System.nanoTime(), parts[3], parts[4], app);
         } catch (NumberFormatException e) {
             return null;
         }
     }
 
-    /** The track Spotify is playing (or has paused), with the position brought up to date. */
     private volatile long lastCommandMs;
     private volatile Boolean expectedPlaying;
     private volatile long expectedAtMs;
 
     /**
      * Play when paused, pause when playing -- sent as an explicit command (not a blind toggle), ignored if pressed again
-     * within a moment, and the expected state is shown right away so a slow Spotify update can't flip it back.
+     * within a moment, and the expected state is shown right away so a slow update from the app can't flip it back.
      */
     public void togglePlayback() {
         long now = System.currentTimeMillis();
@@ -152,7 +176,7 @@ public final class LocalMediaSession {
 
     private volatile long seekToMs = -1, seekAtMs;
 
-    /** Jump to {@code ms} in the current song; the new position shows right away until Spotify reports it. */
+    /** Jump to {@code ms} in the current song; the new position shows right away until the app reports it. */
     public void seek(long ms) {
         long now = System.currentTimeMillis();
         seekToMs = Math.max(0, ms);
@@ -160,8 +184,9 @@ public final class LocalMediaSession {
         send("seek " + seekToMs);
     }
 
+    /** The track the app is playing (or has paused), with the position brought up to date. */
     public Optional<SpotifyTrack> current() {
-        Snapshot s = snapshot;
+        Snapshot s = now();
         if (s == null) return Optional.empty();
         long ageMs = (System.nanoTime() - s.capturedNanos()) / 1_000_000;
         if (ageMs > STALE_AFTER_MS) return Optional.empty();
@@ -171,7 +196,7 @@ public final class LocalMediaSession {
             // until a snapshot taken after the jump arrives, show the position we jumped to
             long at = seekToMs + (t.isPlaying() ? sinceSeek : 0);
             if (t.durationMs() > 0) at = Math.min(at, t.durationMs());
-            boolean fresh = Math.abs(t.progressMs() + (t.isPlaying() ? ageMs : 0) - at) < 1500;   // Spotify already reports the jump
+            boolean fresh = Math.abs(t.progressMs() + (t.isPlaying() ? ageMs : 0) - at) < 1500;   // the app already reports the jump
             if (!fresh) return Optional.of(new SpotifyTrack(t.title(), t.artist(), t.albumArtUrl(), t.isPlaying(), at, t.durationMs()));
         }
         Boolean expected = expectedPlaying;
@@ -179,22 +204,28 @@ public final class LocalMediaSession {
             t = new SpotifyTrack(t.title(), t.artist(), t.albumArtUrl(), expected, t.progressMs(), t.durationMs());
         }
         if (!t.isPlaying()) return Optional.of(t);
-        long position = t.progressMs() + ageMs;
-        if (t.durationMs() > 0) position = Math.min(position, t.durationMs());
+        if (t.durationMs() <= 0) return Optional.of(t);                  // this app does not say where the song is
+        long position = Math.min(t.progressMs() + ageMs, t.durationMs());
         return Optional.of(new SpotifyTrack(t.title(), t.artist(), t.albumArtUrl(), true, position, t.durationMs()));
     }
 
-    /** Changes whenever Spotify's cover image for the current song was (re)written to {@link #coverFile()}; empty = none. */
+    /** Changes whenever the cover image of the current song was (re)written to {@link #coverFile()}; empty = it has none, null = no song. */
     public String coverToken() {
-        Snapshot s = snapshot;
-        return s == null ? "" : s.coverToken();
+        Snapshot s = now();
+        return s == null ? null : s.coverToken();
+    }
+
+    /** The id of the app that plays the current song, "" = no song. */
+    String source() {
+        Snapshot s = now();
+        return s == null ? "" : s.source();
     }
 
     public static Path coverFile() { return KrovexConfigPaths.configDir().resolve("cover.png"); }
 
     public boolean available() { return current().isPresent(); }
 
-    /** "toggle", "next" or "previous", sent to the Spotify app (off the calling thread). */
+    /** "play", "pause", "next", "previous", "seek <ms>" or "app <pattern>", sent to the script (off the calling thread). */
     public void send(String command) {
         if (!windows()) return;
         Thread.ofVirtual().start(() -> {
@@ -214,7 +245,7 @@ public final class LocalMediaSession {
             }
             try {
                 new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-                        "-ExecutionPolicy", "Bypass", "-File", scriptFile().toString(), command)
+                        "-ExecutionPolicy", "Bypass", "-File", scriptFile().toString(), "-Command", command, "-App", followed.sources)
                         .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(ProcessBuilder.Redirect.DISCARD)
                         .start().waitFor();
             } catch (IOException | InterruptedException ignored) {

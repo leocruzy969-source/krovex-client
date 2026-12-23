@@ -190,14 +190,18 @@ final class SettingsPage implements Page {
             pref(p -> p.deckStrongGlass, (p, v) -> p.deckStrongGlass = v), newMenuOnly));
         l.add(new Row(MENU, "Classic menu", "classic-opacity", "Classic menu opacity", "How solid the classic menu background is", "opacity background transparent see-through",
             new Slide(0, 100, 1, "%", () -> KxPrefs.get().backgroundOpacity, v -> KxPrefs.get().backgroundOpacity = v, () -> KxPrefs.get().save()), classicOnly));
-        l.add(new Row(MENU, "Title screen", "title-style", "Title screen", "Scene is a Minecraft landscape you can change, Gateway a stone hall that opens onto your sky, Dock your player with the buttons in a bar. Or the classic Krovex title, or Minecraft's own",
-            "title main menu start screen scene gateway dock bar player hall landscape background vanilla classic",
+        l.add(new Row(MENU, "Title screen", "title-style", "Title screen", "Lobby is a 3D place where you stand with your friends under your sky, Scene a Minecraft landscape you can change, Gateway a stone hall that opens onto your sky, Dock your player with the buttons in a bar. Or the classic Krovex title, or Minecraft's own",
+            "title main menu start screen lobby friends campfire scene gateway dock bar player hall landscape background vanilla classic",
             new Choice(TitleStyle.LABELS, TitleStyle::choice, TitleStyle::setChoice),
             () -> KxPrefs.get().customMenu ? null : "Turn on Krovex screens in General first"));
         l.add(new Row(MENU, "Title screen", "title-scene", "Edit scene", "A real screenshot or a block world: land, trees, time of day and weather", "scene screenshot photo block world style landscape trees time day night weather sunset background customize",
             buttons(new Btn(() -> "Open", SettingsUi.Style.NORMAL, SettingsPage::openSceneEditor)),
             () -> !KxPrefs.get().customMenu || !TitleStyle.landscape() ? "Only for the Scene and Dock title screens"
                 : MinecraftClient.getInstance().world != null ? "Open it from the title screen" : null));
+        l.add(new Row(MENU, "Title screen", "lobby-servers", "Save server spawns for the Lobby", "The spawn of a server you join becomes a place of the Lobby title. Only its blocks, only on this PC, for your last 24 servers", "lobby server spawn place multiplayer world",
+            pref(p -> p.lobbyServers, (p, v) -> p.lobbyServers = v), null));
+        l.add(new Row(MENU, "Title screen", "lobby-sounds", "Lobby sounds", "Quiet sounds of steps and things in the Lobby", "lobby sound volume quiet mute",
+            pref(p -> p.lobbySounds, (p, v) -> p.lobbySounds = v), null));
 
         // Pause
         l.add(new Row(PAUSE, null, "pause-style", "Pause screen", "New, the classic Krovex one, Minecraft's own, Spotlight or Dock", "pause escape menu vanilla spotlight camera dock bar custom pause appearance",
@@ -216,10 +220,21 @@ final class SettingsPage implements Page {
             pref(p -> p.largerText, (p, v) -> p.largerText = v), null));
         l.add(new Row(ACCESSIBILITY, null, "contrast", "High contrast", "Stronger borders and darker panels", "contrast borders visibility",
             pref(p -> p.highContrast, (p, v) -> p.highContrast = v), null));
+        l.add(new Row(ACCESSIBILITY, null, "adaptive-text", "Adaptive HUD text", "HUD text turns dark over bright blocks and light over dark ones",
+            "hud text colour color contrast readable snow sky bright dark black white fps ping",
+            pref(p -> p.hudAdaptiveText, (p, v) -> p.hudAdaptiveText = v), null));
         l.add(new Row(ACCESSIBILITY, null, "colour-blind", "Colour-blind friendly", "ON and OFF text on switches, and a mark on key conflicts", "color colour blind on off",
             pref(p -> p.colourBlind, (p, v) -> p.colourBlind = v), null));
         l.add(new Row(ACCESSIBILITY, null, "reduce-anim", "Reduce animations", "Turn off menu motion and fades", "motion animation fade sensitivity",
             pref(p -> p.reduceAnimations, (p, v) -> p.reduceAnimations = v), null));
+        // Minecraft's own option, not a second one: Features.noFlashing() reads the same value
+        l.add(new Row(ACCESSIBILITY, null, "no-flashing", "No flashing", "No lightning flashes. Same as Minecraft's Hide Sky Flashes",
+            "flash flashing lightning thunder strobe epilepsy photosensitive hide",
+            new Toggle(com.krovex.client.features.Features::noFlashing, v -> {
+                var options = MinecraftClient.getInstance().options;
+                options.getHideLightningFlashes().setValue(v);
+                options.write();
+            }), null));
         l.add(new Row(ACCESSIBILITY, null, "reduce-blur", "Reduce blur", "Solid panels instead of glass blur. Better FPS on slower PCs", "blur glass fps performance solid",
             pref(p -> p.reduceBlur, (p, v) -> p.reduceBlur = v), null));
 
@@ -803,7 +818,7 @@ final class SettingsPage implements Page {
             Files.writeString(backupFile(), KxSnapshot.encode(KxSnapshot.capture("My setup", true)), StandardCharsets.UTF_8);
             Kx.toast("Saved krovex-setup.krovex");
         } catch (Exception e) {
-            Kx.toast("Could not save the file");
+            Kx.toastFailed("Could not save the file");
         }
     }
 

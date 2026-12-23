@@ -83,6 +83,10 @@ public final class KrovexClientMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         com.krovex.client.features.OutfitFeature.register();
+        Thread crashLogs = new Thread(() -> com.krovex.client.config.CrashLogCleaner.cleanFolder(
+                net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir()), "krovex-crash-logs");
+        crashLogs.setDaemon(true);
+        crashLogs.start();
         // first-launch setup: an instance that already had a Krovex config before this version counts as set up (updates
         // never show the setup); only a brand-new instance shows it, once
         boolean hadConfig = java.nio.file.Files.exists(KrovexConfigPaths.configDir().resolve("modules.json"));
@@ -136,18 +140,27 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.Zoom.register(krovexCategory);
         com.krovex.client.features.Waypoints.register(krovexCategory);
         com.krovex.client.features.Freelook.register(krovexCategory);
+        com.krovex.client.features.HandAnims.register(krovexCategory);
+        com.krovex.client.features.MapViewer.register(krovexCategory);
         com.krovex.client.features.Emotes.register(krovexCategory);
         com.krovex.client.stats.CombatTracker.register();
+        com.krovex.client.stats.ServersPlayed.register();
         com.krovex.client.gui.kx.KxKeys.register(krovexCategory);
         com.krovex.client.features.ChatClicks.register();
         com.krovex.client.features.ShulkerPreview.register();
+        com.krovex.client.features.EnderChestPreview.register(krovexCategory);
+        com.krovex.client.hud.HudLayouts.register(krovexCategory);
+        com.krovex.client.features.DurabilityTooltip.register();
         com.krovex.client.features.FriendChat.register();
+        com.krovex.client.features.ServerNotes.register();
+        com.krovex.client.lobby.place.SpawnCatcher.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
         // no corner "Custom menu" switch on any screen: the "Title:" drop-down (VanillaTitleHook) is the way back
         com.krovex.client.visuals.SmallHeldItems.register();
 
         ClientTickEvents.END_CLIENT_TICK.register(this::onEndClientTick);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(c -> com.krovex.client.stats.KxStats.shutdown());
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(c -> com.krovex.client.features.CosmeticsFile.stop());
         // /krovexui test opens the glass GUI component bench (stage A test screen; harmless, client-side only)
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
                 dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("krovexui")
@@ -202,12 +215,16 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.DiscordPresence.tick(client);
         com.krovex.client.features.ModUpdater.tick(client);
         com.krovex.client.gui.kx.DefaultSetup.tick(client);
+        com.krovex.client.features.CosmeticsFile.tick(client);
         com.krovex.client.features.Zoom.tick(client);
         com.krovex.client.features.Waypoints.tick(client);
         com.krovex.client.features.Freelook.tick(client);
+        com.krovex.client.features.PlayerAnims.tick(client);
+        com.krovex.client.features.HandAnims.tick(client);
         com.krovex.client.stats.CombatTracker.tick(client);
         com.krovex.client.features.CombatHud.tick(client);
         com.krovex.client.features.CapeSync.tick(client);
+        com.krovex.client.features.EnderChestPreview.tick(client);
         com.krovex.client.features.Emotes.tick(client);
         com.krovex.client.features.Trails.tick(client);
         com.krovex.client.features.FriendChat.tickLauncherJoin(client);
@@ -215,6 +232,8 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.Borderless.tick(client);
         com.krovex.client.features.CursorGuard.tick(client);
         com.krovex.client.features.LoadGuard.tick(client);
+        com.krovex.client.gui.kx.AutoConfigs.tick(client);
+        com.krovex.client.hud.HudLayouts.tick(client);
         com.krovex.client.features.ToggleSprint.tick(client);
         com.krovex.client.features.HitColour.tick(client);
         com.krovex.client.features.GlintColour.tick(client);

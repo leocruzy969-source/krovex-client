@@ -33,7 +33,12 @@ public final class DeckHeads {
      * Draws {@code skin}'s rounded head into the design square (x, y, size). Inside a deck frame. Returns false (nothing
      * drawn) when the skin's pixels can't be read; the caller then falls back to the square head.
      */
-    public static boolean draw(SkinTextures skin, float x, float y, float size) {
+    public static boolean draw(SkinTextures skin, float x, float y, float size) { return draw(skin, x, y, size, .20); }
+
+    /** The same as a full circle. */
+    static boolean drawRound(SkinTextures skin, float x, float y, float size) { return draw(skin, x, y, size, .5); }
+
+    private static boolean draw(SkinTextures skin, float x, float y, float size, double round) {
         if (skin == null || size <= 0) return false;
         Identifier id;
         try {
@@ -44,8 +49,17 @@ public final class DeckHeads {
         if (id == null) return false;
         int[] face = face(id);
         if (face == null) return false;
-        DeckGfx.image("head|" + id, x, y, size, size, 0xFFFFFFFF, false, (w, h) -> raster(face, w, h));
+        DeckGfx.image((round < .5 ? "head|" : "round|") + id, x, y, size, size, 0xFFFFFFFF, false, (w, h) -> raster(face, w, h, round));
         return true;
+    }
+
+    /** The 64 pixels of a skin's face with its hat layer, null while they can't be read; for {@link #raster} on another thread. */
+    static int[] pixels(SkinTextures skin) {
+        try {
+            return skin == null || skin.body() == null ? null : face(skin.body().texturePath());
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** The 8x8 face (hat layer composited over it), straight ARGB, or null when it can't be read (yet). */
@@ -121,10 +135,10 @@ public final class DeckHeads {
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
-    /** The face scaled nearest-neighbour to w x h, clipped to a rounded square (radius 20%), straight ARGB. */
-    private static int[] raster(int[] face, int w, int h) {
+    /** The face scaled nearest-neighbour to w x h, clipped to a rounded square (radius = {@code round} of its size), straight ARGB. */
+    static int[] raster(int[] face, int w, int h, double round) {
         int[] out = new int[w * h];
-        double r = Math.min(w, h) * .20;
+        double r = Math.min(w, h) * round;
         for (int py = 0; py < h; py++) {
             int fy = Math.min(7, py * 8 / h);
             for (int px = 0; px < w; px++) {

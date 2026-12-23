@@ -48,7 +48,7 @@ final class HudWidgets {
         return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
             Glass.panel(0, 0, w, h, 12);
-            Glass.icon16(icon, 13, 10, 16, Glass.accent);
+            Glass.icon16(icon, 13, 10, 16, HudContrast.accent());
             Glass.mid(value, 13 + 16 + 9, h / 2, 16, 700, Glass.text);
             Glass.spaced(label, 13 + 16 + 9 + m[0] + 9, h / 2 + .5f, 11, 600, Glass.dim, .08f);
         });
@@ -112,12 +112,92 @@ final class HudWidgets {
             float x = 8 + 28 + 10;
             Glass.mid(name, x, h / 2, 15, 700, Glass.text);
             x += m[0] + 10;
-            Glass.icon16(BARS, x, 13, 16, Glass.accent);
+            Glass.icon16(BARS, x, 13, 16, HudContrast.accent());
             x += 16 + 10;
             Glass.mid(num, x, h / 2, 14, 600, Glass.text);
             Glass.mid(" ms", x + m[1], h / 2 + 1.5f, 11, 600, Glass.dim);
         });
     }
+
+    // ------------------------------------------------------------------ party
+
+    private record Member(net.minecraft.entity.player.SkinTextures skin, String name, String where, int dot, boolean leader) {}
+
+    private static java.util.UUID uuidOf(String plain) {
+        try {
+            String s = plain.replace("-", "");
+            return java.util.UUID.fromString(s.substring(0, 8) + "-" + s.substring(8, 12) + "-" + s.substring(12, 16) + "-" + s.substring(16, 20) + "-" + s.substring(20));
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private static Member member(MinecraftClient client, String plain, String name, boolean leader) {
+        java.util.UUID id = uuidOf(plain);
+        var net = client.getNetworkHandler();
+        var entry = id == null || net == null ? null : net.getPlayerListEntry(id);
+        var skin = entry != null ? entry.getSkinTextures()
+                : defaultSkin(id, name);
+        if (entry != null) return new Member(skin, name, "Here", 0xFF4ADE80, leader);
+        com.krovex.client.features.Friends.Friend f = com.krovex.client.features.Friends.friend(plain);
+        if (f != null && f.online()) {
+            String server = com.krovex.client.features.StreamerMode.friend(f.server());
+            return new Member(skin, name, server == null || server.isBlank() ? "Online" : server, 0xFFFACC15, leader);
+        }
+        return new Member(skin, name, "Offline", 0xFF6B7280, leader);
+    }
+
+    /** Party HUD: your party (leader with a crown), each with face, name and where they are. */
+    static Rectangle party(DrawContext c, MinecraftClient client, HudElementLayout layout, boolean editor) {
+        java.util.List<Member> rows = new java.util.ArrayList<>();
+        String me = client.player != null ? client.player.getGameProfile().name() : client.getSession().getUsername();
+        var mySkin = client.player != null ? client.player.getSkin() : defaultSkin(null, "Friend");
+        if (com.krovex.client.features.Party.inParty()) {
+            if (com.krovex.client.features.Party.leading()) {
+                rows.add(new Member(mySkin, me, "You", 0xFF4ADE80, true));
+                for (var e : com.krovex.client.features.Party.members().entrySet()) rows.add(member(client, e.getKey(), e.getValue(), false));
+            } else {
+                rows.add(member(client, com.krovex.client.features.Party.leader(), com.krovex.client.features.Party.leaderName(), true));
+                rows.add(new Member(mySkin, me, "You", 0xFF4ADE80, false));
+            }
+        } else if (editor) {
+            rows.add(new Member(mySkin, me, "You", 0xFF4ADE80, true));
+            rows.add(new Member(defaultSkin(null, "Friend"), "Friend", "Here", 0xFF4ADE80, false));
+            rows.add(new Member(defaultSkin(null, "Friend"), "Friend 2", "Online", 0xFFFACC15, false));
+        } else {
+            return null;
+        }
+        String title = "PARTY \u00b7 " + rows.size();
+        float[] m = measure(c, layout, () -> {
+            float nw = 0, ww = 0;
+            for (Member r : rows) { nw = Math.max(nw, Glass.w(r.name(), 13, 700) + (r.leader() ? 16 : 0)); ww = Math.max(ww, Glass.w(r.where(), 11, 600)); }
+            return new float[] {nw, ww, Glass.spacedW(title, 11, 600, .08f)};
+        });
+        float rowH = 26, top = 30;
+        float w = Glass.quant(Math.max(12 + m[2] + 12, 10 + 20 + 9 + Math.max(m[0], m[1] + 12) + 12)), h = top + rows.size() * rowH + 6;
+        float k = Glass.strength("party-hud");
+        return Glass.place(c, layout, w, h, () -> {
+            Glass.k = k;
+            Glass.panel(0, 0, w, h, 12);
+            Glass.spaced(title, 12, 15, 11, 600, Glass.dim, .08f);
+            for (int i = 0; i < rows.size(); i++) {
+                Member r = rows.get(i);
+                float y = top + i * rowH;
+                int fx = Math.round(Kx.px(10)), fy = Math.round(Kx.px(y + 1)), fs = Math.round(Kx.px(20));
+                net.minecraft.client.gui.PlayerSkinDrawer.draw(c, r.skin(), fx, fy, fs);
+                float x = 10 + 20 + 9;
+                if (r.leader()) { Glass.icon16(CROWN, x, y + 1, 12, HudContrast.accent()); x += 16; }
+                Glass.text(r.name(), x, y - 1, 13, 700, Glass.text);
+                Glass.rect(10 + 20 + 9, y + 15.5f, 6, 6, 3, r.dot());
+                Glass.text(r.where(), 10 + 20 + 9 + 10, y + 12.5f, 11, 600, Glass.dim);
+            }
+        });
+    }
+
+    private static net.minecraft.entity.player.SkinTextures defaultSkin(java.util.UUID id, String name) {
+        return net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(
+                new com.mojang.authlib.GameProfile(id != null ? id : new java.util.UUID(0, 0), name == null || name.isEmpty() ? "Player" : name));
+    }
+
+    static final String CROWN = "M2 12h12l1-8-4 3-3-5-3 5-4-3z";
 
     // ------------------------------------------------------------------ potion timers
 
@@ -189,7 +269,7 @@ final class HudWidgets {
                     c.drawGuiTexture(RenderPipelines.GUI_TEXTURED, r.sprite(), sx, sy, ss, ss);
                 }
                 float timeW = Glass.w(r.time(), 14, 700), tx = w - 8 - 6 - timeW;
-                Glass.mid(r.time(), tx, y + 20, 14, 700, r.urgent() ? 0xFFFF8A8A : Glass.text);
+                Glass.mid(r.time(), tx, y + 20, 14, 700, r.urgent() ? HudContrast.warning(0xFFFF8A8A) : Glass.text);
                 float nameRight = tx - 11;
                 if (!r.level().isEmpty()) {
                     // roomy badge (text + 18% + padding) so "II" / "256" never spill out, whatever the theme font
@@ -489,8 +569,9 @@ final class HudWidgets {
                         if (horizontal) Glass.centre(texts[i], tx + 2, ty + 2, AFS, 800, 0xC0000000);
                         else Glass.mid(texts[i], tx + 2, ty + 2, AFS, 800, 0xC0000000);
                     }
-                    if (horizontal) Glass.centre(texts[i], tx, ty, AFS, 800, col);
-                    else Glass.mid(texts[i], tx, ty, AFS, 800, col);
+                    int shown = col == Glass.text ? col : HudContrast.warning(col);
+                    if (horizontal) Glass.centre(texts[i], tx, ty, AFS, 800, shown);
+                    else Glass.mid(texts[i], tx, ty, AFS, 800, shown);
                 }
             }
         });

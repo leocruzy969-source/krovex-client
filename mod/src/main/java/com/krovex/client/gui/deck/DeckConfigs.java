@@ -2,6 +2,7 @@ package com.krovex.client.gui.deck;
 
 import com.krovex.client.gui.deck.DeckHits.Cursor;
 import com.krovex.client.gui.deck.DeckType.Style;
+import com.krovex.client.gui.kx.AutoConfigs;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxProfiles;
 import com.krovex.client.gui.kx.KxSnapshot;
@@ -26,7 +27,7 @@ final class DeckConfigs {
     private static final float TOP = ROW_Y + ROW_H + 14, BOTTOM = DeckMenuScreen.FOOT_T - 6;
     private static final float CARD_W = (W - 28) / 3, CARD_H = 172, GAP = 14;
 
-    private static final int NONE = 0, SHARE = 1, PASTE = 2, DELETE = 3;
+    private static final int NONE = 0, SHARE = 1, PASTE = 2, DELETE = 3, LINK = 4;
     private static int window = NONE;
     private static float scroll, maxScroll;
     private static String renaming;              // config being renamed, or null
@@ -63,7 +64,19 @@ final class DeckConfigs {
         bx = button("cfg:paste", "Paste a code", bx, ROW_Y, ROW_H, () -> openPaste("")) + 10;
         bx = button("cfg:save", "Save to file", bx, ROW_Y, ROW_H, DeckConfigs::saveFile) + 10;
         button("cfg:open", "Open file", bx, ROW_Y, ROW_H, DeckConfigs::openFile);
-        DeckType.drawRight(Style.VALUE, names.size() + " / " + KxProfiles.MAX, DeckMenuScreen.RIGHT, ROW_Y + ROW_H / 2, DeckTheme.MUTED);
+        String count = names.size() + " / " + KxProfiles.MAX;
+        DeckType.drawRight(Style.VALUE, count, DeckMenuScreen.RIGHT, ROW_Y + ROW_H / 2, DeckTheme.MUTED);
+        // master switch of auto configs (default off), left of the count
+        boolean auto = AutoConfigs.enabled();
+        float swx = DeckMenuScreen.RIGHT - DeckType.width(Style.VALUE, count) - 24 - 40;
+        DeckControls.toggle(swx, ROW_Y + (ROW_H - 24) / 2, DeckAnim.smooth("cfg:auto:t", auto ? 1 : 0).to(auto ? 1 : 0, 160));
+        String autoLabel = "Auto configs";
+        float lw = DeckType.width(Style.LABEL, autoLabel);
+        DeckType.draw(Style.LABEL, autoLabel, swx - 10 - lw, ROW_Y + ROW_H / 2, auto ? DeckTheme.TEXT : DeckTheme.TEXT_2);
+        DeckHits.add("cfg:auto", swx - 10 - lw, ROW_Y, lw + 10 + 40, ROW_H, Cursor.HAND, () -> {
+            AutoConfigs.setEnabled(!AutoConfigs.enabled());
+            Kx.toast(AutoConfigs.enabled() ? "Auto configs on: linked configs switch when you join" : "Auto configs off");
+        });
 
         int cards = names.size() + (KxProfiles.full() ? 0 : 1);
         int rows = (cards + 2) / 3;
@@ -106,6 +119,15 @@ final class DeckConfigs {
             }
         }
         DeckType.draw(Style.DESC, DeckPauseKit.fit(Style.DESC, KxProfiles.desc(name), CARD_W - 38), x + 19, y + 88, DeckTheme.TEXT_2);
+        // auto config: where this config switches on by itself; click to link a server or singleplayer
+        String places = AutoConfigs.summary(name);
+        String linkId = "cfg:link:" + name;
+        boolean overLink = DeckHits.isTop(linkId);
+        String linkText = places.isEmpty() ? "+ Link to a server" : "Auto: " + places;
+        String linkShown = DeckPauseKit.fit(Style.LABEL, linkText, CARD_W - 38);
+        int linkColour = overLink ? DeckTheme.TEXT : places.isEmpty() ? DeckTheme.MUTED : AutoConfigs.enabled() ? DeckTheme.TEXT_2 : DeckTheme.MUTED;
+        DeckType.draw(Style.LABEL, linkShown, x + 19, y + 110, linkColour);
+        DeckHits.add(linkId, x + 19, y + 100, DeckType.width(Style.LABEL, linkShown) + 8, 20, Cursor.HAND, () -> openLink(name));
 
         float by = y + CARD_H - 48, bx = x + 19;
         if (active) {
@@ -132,8 +154,7 @@ final class DeckConfigs {
         DeckGfx.box(x, y, CARD_W, CARD_H, 16, DeckControls.solid(DeckTheme.a(0xFFFFFF, over ? .07 : .03)), DeckTheme.LINE_2, 0);
         DeckType.drawCentre(Style.BUTTON, "+ New config", x + CARD_W / 2, y + CARD_H / 2, over ? DeckTheme.TEXT : DeckTheme.TEXT_2);
         DeckHits.add(id, x, y, CARD_W, CARD_H, Cursor.HAND, () -> {
-            String made = KxProfiles.create("Custom " + (count + 1), "Your own layout", null, null);
-            Kx.toast("New config created");
+            String made = KxProfiles.createAndUse("Custom " + (count + 1), "Your own layout");
             renaming = made;
             draft = made;
         });
@@ -171,12 +192,13 @@ final class DeckConfigs {
         float[] win = DeckGfx.window();
         DeckGfx.rect(win[0], win[1], win[2], win[3], DeckTheme.a(DeckTheme.BG, .72));
         DeckHits.add("cfg:dim", win[0], win[1], win[2], win[3], Cursor.ARROW, DeckConfigs::reset);
-        float w = 600, h = window == SHARE ? 340 : window == PASTE ? 330 : 190;
+        List<String> linked = window == LINK ? AutoConfigs.placesOf(target) : List.of();
+        float w = 600, h = window == SHARE ? 340 : window == PASTE ? 330 : window == LINK ? 316 + Math.max(1, linked.size()) * 38 : 190;
         // centred on the window (the dim covers it), not the panel: they differ with the sidebar on
         float x = win[0] + (win[2] - w) / 2, y = win[1] + (win[3] - h) / 2, ix = x + 28, iw = w - 56;
         DeckPauseKit.panel(x, y, w, h);
         DeckHits.add("cfg:window", x, y, w, h, Cursor.ARROW, null);
-        String title = window == SHARE ? "Share " + target : window == PASTE ? "Paste a code" : "Delete " + target + "?";
+        String title = window == SHARE ? "Share " + target : window == PASTE ? "Paste a code" : window == LINK ? "Auto config: " + target : "Delete " + target + "?";
         DeckType.draw(Style.PV_TITLE, DeckPauseKit.fit(Style.PV_TITLE, title, iw - 50), ix, y + 36, DeckTheme.TEXT);
         DeckPauseKit.iconButton("cfg:close", "M7 7l10 10M17 7L7 17", x + w - 60, y + 20, 32, true, 14, 2, DeckConfigs::close);
 
@@ -209,6 +231,8 @@ final class DeckConfigs {
             float bw = (iw - 12) / 2;
             flat("cfg:cancel", "Cancel", ix, y + h - 62, bw, DeckConfigs::close);
             DeckPauseKit.primary("cfg:add", "Add to my configs", ix + bw + 12, y + h - 62, bw, 40, ok, DeckConfigs::add);
+        } else if (window == LINK) {
+            linkWindow(linked, x, y, w, h, ix, iw);
         } else {
             text("The settings and HUD layout saved in it are removed. This cannot be undone.", ix, y + 72, iw);
             float bw = (iw - 12) / 2;
@@ -240,7 +264,52 @@ final class DeckConfigs {
         DeckHits.add(id, x, y, w, 40, Cursor.HAND, press);
     }
 
+    /** The auto config window: the places this config is linked to, and ways to add one. */
+    private static void linkWindow(List<String> linked, float x, float y, float w, float h, float ix, float iw) {
+        text(AutoConfigs.enabled()
+                ? "Joining a linked place switches to this config. Leaving puts your earlier config back. Only on join and leave."
+                : "Auto configs are off. Turn them on at the top of the page, then joining a linked place switches to this config.", ix, y + 70, iw);
+        float ly = y + 124;
+        if (linked.isEmpty()) {
+            DeckType.draw(Style.DESC, "Not linked yet.", ix, ly + 14, DeckTheme.MUTED);
+        }
+        for (String place : linked) {
+            DeckGfx.box(ix, ly, iw, 30, 10, DeckControls.solid(DeckTheme.INPUT_BG), DeckTheme.LINE_2, 0);
+            DeckType.draw(Style.NAV, DeckPauseKit.fit(Style.NAV, AutoConfigs.shown(place), iw - 120), ix + 14, ly + 15, DeckTheme.TEXT);
+            String id = "cfg:unlink:" + place;
+            boolean over = DeckHits.isTop(id);
+            DeckType.drawRight(Style.LABEL, "Remove", ix + iw - 14, ly + 15, over ? 0xFFFF9C9C : DeckTheme.TEXT_2);
+            DeckHits.add(id, ix + iw - 80, ly, 80, 30, Cursor.HAND, () -> AutoConfigs.unlink(place));
+            ly += 38;
+        }
+        if (linked.isEmpty()) ly += 38;
+        // add: singleplayer, the server you are on, or a typed address
+        float by = ly + 8;
+        String here = AutoConfigs.currentPlace(MinecraftClient.getInstance());
+        float bx = button("cfg:link:sp", "Singleplayer", ix, by, 34, () -> linkPlace(AutoConfigs.SINGLEPLAYER)) + 8;
+        if (here != null && !AutoConfigs.SINGLEPLAYER.equals(here)) button("cfg:link:here", "This server", bx, by, 34, () -> linkPlace(here));
+        field("cfg:addr", code, "Server address, e.g. play.example.net", ix, by + 46, iw - 92, 40, true, () -> {});
+        flat("cfg:link:add", "Add", ix + iw - 82, by + 46, 82, () -> linkPlace(code));
+        DeckPauseKit.primary("cfg:link:done", "Done", ix + iw - 160, y + h - 62, 160, 40, true, DeckConfigs::close);
+    }
+
+    private static void linkPlace(String place) {
+        String p = AutoConfigs.normalise(place);
+        if (p == null) { Kx.toast("Type a server address first"); return; }
+        String before = AutoConfigs.configFor(p);
+        AutoConfigs.link(p, target);
+        code = "";
+        Kx.toast(before != null && !before.equals(target) ? AutoConfigs.shown(p) + " moved from " + before : "Linked " + AutoConfigs.shown(p));
+    }
+
     // ------------------------------------------------------------------ actions
+
+    private static void openLink(String card) {
+        commitRename();
+        target = named(card);
+        code = "";
+        window = LINK;
+    }
 
     private static void close() {
         window = NONE;
@@ -291,7 +360,7 @@ final class DeckConfigs {
             Files.writeString(backupFile(), KxSnapshot.encode(KxSnapshot.capture("My setup", true)), StandardCharsets.UTF_8);
             Kx.toast("Saved krovex-setup.krovex in the game folder");
         } catch (Exception e) {
-            Kx.toast("Could not save the file");
+            Kx.toastFailed("Could not save the file");
         }
     }
 
@@ -339,14 +408,16 @@ final class DeckConfigs {
         if (key == 256) {                                   // Esc
             if (window != NONE) close(); else renaming = null;
         } else if (key == 257 || key == 335) {              // Enter
-            if (window == PASTE) add(); else if (renaming != null) commitRename();
+            if (window == PASTE) add(); else if (window == LINK) linkPlace(code); else if (renaming != null) commitRename();
         } else if (key == 259) {                            // Backspace
             boolean all = (modifiers & 2) != 0;
             if (window == PASTE) setCode(all || code.isEmpty() ? "" : code.substring(0, code.length() - 1));
+            else if (window == LINK) code = all || code.isEmpty() ? "" : code.substring(0, code.length() - 1);
             else if (renaming != null) draft = all || draft.isEmpty() ? "" : draft.substring(0, draft.length() - 1);
         } else if (key == 86 && (modifiers & 2) != 0) {     // Ctrl+V
             String clip = MinecraftClient.getInstance().keyboard.getClipboard();
             if (window == PASTE) setCode(clip);
+            else if (window == LINK) code = clip == null ? "" : clip.strip();
             else if (renaming != null) type(clip);
         }
         return true;
@@ -357,6 +428,7 @@ final class DeckConfigs {
         for (char c : s.toCharArray()) {
             if (Character.isISOControl(c)) continue;
             if (window == PASTE) setCode(code + c);
+            else if (window == LINK) { if (code.length() < 253) code += c; }
             else if (renaming != null && draft.length() < 32) draft += c;
         }
         return true;

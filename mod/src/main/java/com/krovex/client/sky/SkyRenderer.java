@@ -80,6 +80,9 @@ public final class SkyRenderer implements AutoCloseable {
         return preset.intensity() > 0 ? preset : null;
     }
 
+    /** The clock of the sky that is showing, so the same sky drawn somewhere else (the puddles) has its clouds in the same place. */
+    public static double seconds() { return lastActive == null ? 0 : lastActive.flow; }
+
     /** Fog / horizon colour for a preset, so distant terrain fades into the custom sky instead of vanilla's orange. */
     public static int horizonColor(SkyPreset preset) {
         if (preset.isImageSky()) return ImageSky.palette(preset.imagePath()).horizon();
@@ -252,7 +255,8 @@ public final class SkyRenderer implements AutoCloseable {
         var uniformSlices = new ArrayList<com.mojang.blaze3d.buffers.GpuBufferSlice>();
         // how far from the view direction something can still be on screen (diagonal half-angle of the view + a margin for FOV effects)
         var client = MinecraftClient.getInstance();
-        double aspect = Math.max(1.0, client.getWindow().getFramebufferWidth() / (double) Math.max(1, client.getWindow().getFramebufferHeight()));
+        double aspect = Math.max(1.0, com.krovex.client.features.StretchedRes.aspect(
+                client.getWindow().getFramebufferWidth() / (double) Math.max(1, client.getWindow().getFramebufferHeight())));
         double halfV = Math.min(Math.toRadians(client.options.getFov().getValue() / 2.0 + 18.0), Math.toRadians(80));
         double halfDiag = Math.atan(Math.tan(halfV) * Math.sqrt(1 + aspect * aspect));
         Matrix4f base = skyMatrix();
@@ -774,6 +778,11 @@ public final class SkyRenderer implements AutoCloseable {
     /** A layer that also slides vertically over time (period-wrapped particle fields: snow, embers, bubbles, rain). */
     private void emitRising(Mesh m, float spin, Curve pulse, Curve drift, Curve rise) { m.layer(layers, spin, pulse, drift, rise, false); }
 
+    /** A layer that flashes: it stays dark while Minecraft's Hide Lightning Flashes is on. */
+    private static Curve lightning(Curve flash) {
+        return t -> com.krovex.client.features.Features.noFlashing() ? 0f : flash.at(t);
+    }
+
     private static Curve breathe(float phase, float speed, float depth) {
         return t -> 1f - depth + depth * (float) (.5 + .5 * Math.sin(t * speed + phase));
     }
@@ -1069,14 +1078,14 @@ public final class SkyRenderer implements AutoCloseable {
         double[] periods = {6.7, 9.3, 12.1, 15.7};
         for (int k = 0; k < periods.length; k++) {
             double period = periods[k], offset = k * 2.7;
-            Curve flash = t -> {
+            Curve flash = lightning(t -> {
                 double tt = (t + offset) % period;
                 if (tt < .07) return 1f;
                 if (tt < .13) return .15f;
                 if (tt < .22) return .95f;
                 if (tt < .42) return (float) (.55 * (1 - (tt - .22) / .2));
                 return 0f;
-            };
+            });
             float az = r.nextFloat() * TAU;
             puff(m, az, .50f, 0, 0, .70f, .46f, 0xFFA9BDFF, 72, r);     // the cloud the bolt starts in glows blue-white
             puff(m, az, .46f, 0, 0, .30f, .22f, 0xFFE8EEFF, 120, r);
@@ -1089,14 +1098,14 @@ public final class SkyRenderer implements AutoCloseable {
         for (int k = 0; k < sheet.length; k++) {
             double period = sheet[k], offset = k * 1.9 + .6;
             puff(m, r.nextFloat() * TAU, .12f + r.nextFloat() * .3f, 0, 0, .55f + r.nextFloat() * .3f, .24f, 0xFF9FB4F0, 58, r);
-            emit(m, .5f, t -> {
+            emit(m, .5f, lightning(t -> {
                 double tt = (t + offset) % period;
                 if (tt < .05) return .9f;
                 if (tt < .11) return .2f;
                 if (tt < .2) return .7f;
                 if (tt < .45) return (float) (.5 * (1 - (tt - .2) / .25));
                 return 0f;
-            }, null);
+            }), null);
         }
     }
     /** A row of cumulonimbus towers: flat dark bases, billowing shaded sides, bright sunlit crowns and anvil tops. */
@@ -1768,14 +1777,14 @@ public final class SkyRenderer implements AutoCloseable {
         for (int k = 0; k < periods.length; k++) {
             double period = periods[k], offset = k * 3.9;
             puff(m, r.nextFloat() * TAU, .55f + r.nextFloat() * .3f, 0, 0, .9f, .5f, 0xFFB4C8FF, 70, r);
-            emit(m, .2f, t -> {
+            emit(m, .2f, lightning(t -> {
                 double tt = (t + offset) % period;
                 if (tt < .06) return 1f;
                 if (tt < .14) return .1f;
                 if (tt < .24) return .8f;
                 if (tt < .6) return (float) (.45 * (1 - (tt - .24) / .36));
                 return 0f;
-            }, null);
+            }), null);
         }
     }
 
@@ -1825,10 +1834,10 @@ public final class SkyRenderer implements AutoCloseable {
                 }
             }
             final double period = 1.3 + group * .55, offset = group * .7;
-            emit(m, .06f, t -> {
+            emit(m, .06f, lightning(t -> {
                 double tt = (t + offset) % period;
                 return tt < .08 ? 1f : tt < .15 ? .15f : tt < .26 ? .85f : 0f;
-            }, null);
+            }), null);
         }
         // sparks and dust drawn toward the tear
         for (int group = 0; group < 3; group++) {
@@ -2622,7 +2631,7 @@ public final class SkyRenderer implements AutoCloseable {
 
     /** The lightning flash envelope used by buildStorm: a double strike then a fading afterglow, once per period. */
     private static Curve flash(double period, double offset) {
-        return t -> {
+        return lightning(t -> {
             double tt = (t + offset) % period;
             if (tt < 0.07) {
                 return 1.0F;
@@ -2633,7 +2642,7 @@ public final class SkyRenderer implements AutoCloseable {
             } else {
                 return tt < 0.42 ? (float)(0.55 * (1.0 - (tt - 0.22) / 0.2)) : 0.0F;
             }
-        };
+        });
     }
 
     // ---------------------------------------------------------------------------------------------

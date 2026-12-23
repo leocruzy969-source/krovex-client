@@ -1,6 +1,9 @@
 package com.krovex.client.features;
 
+import com.krovex.client.gui.deck.KrovexToast;
 import com.krovex.client.gui.kx.Kx;
+import com.krovex.client.gui.kx.screens.KxSocialScreen;
+import com.krovex.client.gui.kx.screens.KxTitleScreen;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -12,7 +15,6 @@ import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
 import net.minecraft.client.network.ServerAddress;
 import net.minecraft.client.network.ServerInfo;
-import net.minecraft.client.toast.SystemToast;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.nbt.NbtString;
 import net.minecraft.text.ClickEvent;
@@ -22,6 +24,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -103,7 +106,8 @@ public final class FriendChat {
         viewingAt = System.nanoTime();
     }
 
-    private static boolean onScreen(String friendUuid) {
+    /** Is the conversation with this friend on screen now? */
+    public static boolean isViewing(String friendUuid) {
         return friendUuid != null && friendUuid.equals(viewing) && System.nanoTime() - viewingAt < 1_000_000_000L
                 && MinecraftClient.getInstance().currentScreen != null;
     }
@@ -130,9 +134,9 @@ public final class FriendChat {
     }
 
     private static void incoming(Friends.Message m) {
-        if (onScreen(m.friend())) return;
+        if (isViewing(m.friend())) return;
         String name = nameOf(m);
-        if (Friends.notifyOnline()) toast(name, cut(m.text(), 90));
+        if (Friends.notifyOnline()) toast(m.friend(), name, KrovexToast.Mark.CHAT, name, cut(m.text(), 90), cut(m.text(), 90));
         if (chatLines()) chat(prefix().append(Text.literal(name + ": ").formatted(Formatting.WHITE))
                 .append(Text.literal(m.text()).formatted(Formatting.GRAY)));
     }
@@ -144,7 +148,7 @@ public final class FriendChat {
         long now = System.currentTimeMillis();
         INVITES.values().removeIf(i -> i.until() < now);
         INVITES.put(address, new Invite(name, now + INVITE_MS));
-        if (Friends.notifyOnline()) toast(name + " invited you", "Join " + StreamerMode.address(address) + " from chat or the Friends page");
+        if (Friends.notifyOnline()) toast(m.friend(), name, KrovexToast.Mark.SERVER, name + " invited you", "Play together on " + StreamerMode.address(address), "Join " + StreamerMode.address(address) + " from chat or the Friends page");
         if (chatLines()) {
             MutableText join = Text.literal("[Join]").formatted(Formatting.GREEN).styled(s -> s
                     .withClickEvent(new ClickEvent.Custom(Identifier.of("krovex", JOIN), Optional.of(NbtString.of(address))))
@@ -168,7 +172,7 @@ public final class FriendChat {
         error = reason == null ? "" : reason;
         errorFriend = friendUuid == null ? "" : friendUuid;
         errorAt = System.nanoTime();
-        Kx.toast(error);
+        Kx.toastFailed(error);
     }
 
     private static MutableText prefix() {
@@ -182,9 +186,9 @@ public final class FriendChat {
         mc.inGameHud.getChatHud().addMessage(line);
     }
 
-    private static void toast(String title, String line) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        SystemToast.show(mc.getToastManager(), SystemToast.Type.PERIODIC_NOTIFICATION, Text.literal(title), Text.literal(line));
+    /** On a title screen a click on it opens the talk ({@code line}); anywhere else it only tells ({@code plain}). */
+    private static void toast(String friend, String name, KrovexToast.Mark mark, String title, String line, String plain) {
+        KrovexToast.friends(List.of(new KrovexToast.Who(friend, name)), mark, title, line, plain);
     }
 
     // ------------------------------------------------------------------------------------------------ joining
@@ -196,6 +200,7 @@ public final class FriendChat {
 
     /** A krovex:friend_join click from chat (see ChatClicks). Returns false when the click is not ours. */
     public static boolean click(String what, String address) {
+        if (Party.click(what, address)) return true;
         if (!JOIN.equals(what)) return false;
         Invite inv = address == null ? null : INVITES.get(address);
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -209,21 +214,21 @@ public final class FriendChat {
     }
 
     /**
-     * Opens the question "Join [address]?" (the address is always shown; inside a world it says you will leave it).
+     * Opens the question "Join [address]?" (the address is always shown; inside a world: "Leave this world and join ...?").
      * Only Yes connects. who = the friend's name ("" = unknown), invited = they sent an invite (else they just play there).
      */
     public static void askJoin(String address, String who, boolean invited) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (!joinable(address)) { Kx.toast("That server address can't be joined."); return; }
+        if (!joinable(address)) { Kx.toastFailed("That server address can't be joined."); return; }
         Screen from = mc.currentScreen instanceof ChatScreen ? null : mc.currentScreen;
         boolean inWorld = mc.world != null;
         String why = who == null || who.isEmpty() ? "" : invited ? who + " invited you to this server. " : who + " is playing on this server. ";
-        String leave = !inWorld ? "" : mc.isInSingleplayer() ? "You will leave the world you are in now."
-                : "You will leave the server you are on now.";
+        boolean own = inWorld && mc.isInSingleplayer();
+        String ask = !inWorld ? "Join " : own ? "Leave this world and join " : "Leave this server and join ", leave = own ? "Your world is saved first." : "";
         mc.setScreen(new ConfirmScreen(yes -> {
             if (!yes) { mc.setScreen(from); return; }
-            connect(address);
-        }, Text.literal("Join " + StreamerMode.address(address) + "?"), Text.literal((why + leave).trim()),
+            connect(address, from);
+        }, Text.literal(ask + StreamerMode.address(address) + "?"), Text.literal((why + leave).trim()),
                 Text.literal("Join"), Text.literal("Cancel")));
     }
 
@@ -235,7 +240,7 @@ public final class FriendChat {
      */
     public static void tickLauncherJoin(MinecraftClient mc) {
         if (launcherJoinChecked || mc.world != null || mc.getOverlay() != null
-                || !(mc.currentScreen instanceof TitleScreen || mc.currentScreen instanceof com.krovex.client.gui.kx.screens.KxTitleScreen)) return;
+                || !(mc.currentScreen instanceof TitleScreen || mc.currentScreen instanceof KxTitleScreen)) return;
         launcherJoinChecked = true;
         try {
             java.nio.file.Path file = com.krovex.client.KrovexConfigPaths.configDir().resolve("join-on-start.txt");
@@ -244,18 +249,20 @@ public final class FriendChat {
             String address = java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8).trim();
             java.nio.file.Files.deleteIfExists(file);
             if (age < 0 || age > 600_000L || !address.matches("[A-Za-z0-9._\\-:\\[\\]]{1,255}") || !joinable(address)) return;
-            connect(address);
+            connect(address, mc.currentScreen);
         } catch (java.io.IOException | RuntimeException ignored) {
             // no join: the title screen stays
         }
     }
 
-    private static void connect(String address) {
+    /** {@code from} = where Join was pressed: a title screen (also under Social) is the one Cancel and an error lead back to. */
+    private static void connect(String address, Screen from) {
         MinecraftClient mc = MinecraftClient.getInstance();
         try {
-            // same call as the pause menu's Disconnect button; it ends on the title / multiplayer screen
-            if (mc.world != null) mc.disconnect(ClientWorld.QUITTING_MULTIPLAYER_TEXT);
-            Screen back = mc.currentScreen == null || mc.currentScreen instanceof ConfirmScreen ? new TitleScreen() : mc.currentScreen;
+            // same call as the pause menu's Disconnect / Save and Quit button (it waits until a world of your own is saved)
+            if (mc.world != null) { mc.disconnect(ClientWorld.QUITTING_MULTIPLAYER_TEXT); from = null; }
+            if (from instanceof KxSocialScreen s) from = s.title();
+            Screen back = from instanceof KxTitleScreen || from instanceof TitleScreen ? from : new TitleScreen();
             ConnectScreen.connect(back, mc, ServerAddress.parse(address),
                     new ServerInfo(address, address, ServerInfo.ServerType.OTHER), false, null);
         } catch (RuntimeException e) {

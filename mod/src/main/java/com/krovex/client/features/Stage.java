@@ -32,7 +32,7 @@ public final class Stage {
     public static final java.util.Set<String> IDS = java.util.Set.of("hit-colour", "hit-particles", "hitboxes",
             "kill-effects", "freelook", "player-outline", "own-nametag", "projectile-trails", "item-physics",
             "block-outline", "block-overlay", "glint-colour", "small-held-items", "shield-size", "totem-size",
-            "low-fire", "time-changer", "clear-view", "waypoints", "zoom");
+            "low-fire", "time-changer", "clear-view", "waypoints", "zoom", "hand-animations");
 
     /** Modules drawn as a screen element; they are only switched on for the preview. */
     private static final java.util.Set<String> SCREEN = java.util.Set.of("chat-plus", "chat-heads", "better-tab",
@@ -40,7 +40,7 @@ public final class Stage {
             "custom-crosshair", "crosshair-indicator", "shulker-preview");
 
     /** Previews that show your first-person hand. */
-    private static final java.util.Set<String> HAND = java.util.Set.of("glint-colour", "small-held-items", "shield-size", "totem-size");
+    private static final java.util.Set<String> HAND = java.util.Set.of("hand-animations", "glint-colour", "small-held-items", "shield-size", "totem-size");
 
     private static boolean unhid, hudWasHidden;
     private static String want, id;
@@ -142,6 +142,7 @@ public final class Stage {
             case "totem-size" -> CombatVisuals.preview = CombatVisuals.TOTEM;
             case "glint-colour" -> CombatVisuals.preview = "glint";
             case "small-held-items" -> CombatVisuals.preview = "held";
+            case "hand-animations" -> CombatVisuals.preview = HandAnims.PREVIEW;
             case "low-fire" -> wasOnFire = mc.player.isOnFire();
             case "block-outline", "block-overlay" -> placeBlock(mc);
             case "player-outline", "freelook" -> {                         // exactly what F5 shows

@@ -2,99 +2,182 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Meteor Shower: deep starry night with a faint milky way, a warm horizon and elegant meteors from one radiant.
+// Meteor Shower: the milky way stands over soft hills in the last light of dusk, while meteors keep falling out of one point high up:
+// faint short ones, long thin ones, and now and then a bright fireball that leaves a glowing trail.
 
-const vec3 RADIANT = vec3(0.4456, 0.7833, 0.4339);
-const vec3 BAND = vec3(0.66, -0.42, 0.623);
+const vec3 RADIANT = vec3(0.6900, 0.6950, -0.2020);
+const vec3 BAND = vec3(-0.1994, -0.4941, 0.8462);
+const vec3 CORE = vec3(0.8723, 0.2955, 0.3895);
+const vec2 DUSK = vec2(0.955, 0.296);
+
+// The few brightest stars: a sharp point with a little shine around it. rgb = light
+vec3 gems(vec3 d, float scale, float amount) {
+    vec3 cell = floor(d * scale);
+    vec3 rnd = hash33(cell + 71.0);
+    if (rnd.x > amount) return vec3(0.0);
+    vec3 centre = cell + 0.5 + (hash33(cell + 19.7) - 0.5) * 0.4;
+    float off = length(cross(d, normalize(centre)));
+    float size = 0.0010 + 0.0008 * rnd.y;
+    float core = exp(-off * off / (size * size));
+    float shine = max(exp(-off / (size * 2.6)) - 0.06, 0.0) * 0.38;
+    float beat = 0.82 + 0.18 * sin(Clock.x * (0.7 + 1.9 * rnd.z) + rnd.y * 40.0);
+    vec3 hue = mix(vec3(0.72, 0.85, 1.0), vec3(1.0, 0.90, 0.76), smoothstep(0.55, 0.95, rnd.z));
+    return (vec3(core) + hue * shine) * (0.45 + 0.75 * rnd.y) * beat;
+}
+
+// rolling hills round the sky, 0..1
+float hills(vec2 ring, float size, float seed) {
+    vec3 p = vec3(ring * size, seed);
+    return noise3(p) * 0.60 + noise3(p * 2.3 + 5.0) * 0.27 + noise3(p * 5.7 + 9.0) * 0.10 + noise3(p * 19.0 + 2.0) * 0.03;
+}
+
+// one meteor on its way out from the radiant. way = turn round it, life 0..1 = burning, up to 1.65 = the trail fades
+vec3 meteor(vec3 d, vec3 toward, float life, float begin, float travel, float size, float wide, float reach, vec3 hue) {
+    float run = min(life, 1.0);
+    float at = begin + travel * run * (1.12 - 0.12 * run);
+    vec3 head = RADIANT * cos(at) + toward * sin(at);
+    if (dot(d, head) < 0.5) return vec3(0.0);
+    vec3 ahead = toward * cos(at) - RADIANT * sin(at);
+    float along = -dot(d, ahead);
+    float across = dot(d, cross(head, ahead));
+    // the head burns up at the end, the trail stays a moment longer and thins out
+    float start = smoothstep(0.0, 0.14, life);
+    float burn = start * (1.0 - smoothstep(0.74, 1.0, life));
+    float stay = start * (1.0 - smoothstep(0.80, 1.65, life));
+    float trail = min(reach, at - begin + 0.004);
+    vec3 light = vec3(0.0);
+    if (along > 0.0 && along < trail) {
+        float x = along / trail;
+        float thin = wide * (1.0 - 0.72 * x) * (0.55 + 0.45 * smoothstep(0.0, 0.05, x));
+        float y = across / thin;
+        float fade = 1.0 - x;
+        float body = exp(-y * y) * fade * sqrt(fade);
+        float veil = exp(-abs(y) * 0.42) * fade * fade * fade;
+        vec3 tint = mix(mix(vec3(1.0), hue, smoothstep(0.0, 0.22, x)), mix(Primary.rgb, vec3(0.72, 0.52, 0.95), 0.55), smoothstep(0.25, 0.95, x));
+        light += tint * (body * 0.95 + veil * (0.15 + 0.12 * size)) * mix(stay * 0.60, 1.0, burn);
+    }
+    float gap = length(vec2(along * (along > 0.0 ? 0.55 : 1.0), across));
+    float near = gap / (wide * 1.12);
+    light += (vec3(1.0, 0.99, 0.96) * exp(-near * near) * 1.15 + hue * max(exp(-gap / (wide * 3.6)) - 0.07, 0.0) * 0.36) * burn;
+    return light;
+}
+
+const float LANES = 26.0;
+
+// all meteors that are up now
+vec3 shower(vec3 d, float t) {
+    vec3 light = vec3(0.0);
+    vec3 side = normalize(cross(RADIANT, vec3(0.0, 1.0, 0.0)));
+    vec3 lift = cross(side, RADIANT);
+    vec2 place = vec2(dot(d, side), dot(d, lift));
+    // every meteor keeps to its own lane round the radiant, so only the nearest lanes matter here
+    float lane = atan(place.y, place.x) / TAU * LANES;
+    float first = floor(lane - 0.5);
+    float round1 = length(place) * TAU / LANES;
+    for (int i = 0; i < 4; i++) {
+        float half1 = float(i / 2);
+        float here = first + float(i % 2);
+        float k = mod(here, LANES) + half1 * 40.0;
+        float period = 4.2 + 2.4 * fract(k * 0.618);
+        float clock = t / period + fract(k * 0.381 + half1 * 0.5);
+        float turn = floor(clock);
+        float seconds = (clock - turn) * period;
+        if (seconds > 3.5) continue;
+        vec3 rnd = hash33(vec3(mod(turn, 997.0) + 3.0, k + 11.0, 5.0));
+        float spot = here + 0.2 + 0.6 * rnd.x;
+        if (abs(lane - spot) * round1 > 0.038) continue;
+        float way = spot / LANES * TAU;
+        float size = rnd.z * (0.30 + 0.70 * rnd.z);
+        float more = fract(rnd.y * 7.3 + rnd.x * 3.1);
+        vec3 hue = mix(vec3(0.62, 0.86, 1.0), Primary.rgb, smoothstep(0.35, 0.75, more));
+        light += meteor(d, side * cos(way) + lift * sin(way), seconds / (1.15 + 0.95 * rnd.y), 0.20 + 1.51 * more, 0.34 + 0.46 * size + 0.12 * rnd.x,
+            size, 0.0014 + 0.0024 * size, 0.17 + 0.36 * size + 0.08 * rnd.x, hue) * (0.50 + 0.90 * size);
+    }
+    // the fireball
+    float clock = t / 21.0 + 0.44;
+    float seconds = fract(clock) * 21.0;
+    if (seconds < 4.4) {
+        float way = (0.50 + 0.31 * hash1(mod(floor(clock), 997.0) + 3.0)) * TAU;
+        light += meteor(d, side * cos(way) + lift * sin(way), seconds / 2.7, 0.30, 0.95, 1.6, 0.0040, 0.66, vec3(0.62, 1.0, 0.86)) * 1.35;
+    }
+    return light * smoothstep(0.03, 0.15, d.y);
+}
 
 void main() {
     vec3 d = normalize(skyPos);
-    float power = Clock.y;
     float t = Clock.x;
-    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.055, 0.062, 0.190), vec3(0.010, 0.014, 0.060));
+    vec3 col = gradient(d.y * 1.05, Horizon.rgb, vec3(0.058, 0.066, 0.190), vec3(0.012, 0.018, 0.070));
+    if (d.y > -0.08 && Clock.y > 0.0) {
+        vec3 sky = col;
+        float up = max(d.y, 0.0);
+        float level = max(length(d.xz), 0.05);
+        vec2 ring = d.xz / level;
+        float el = d.y / level;
 
-    if (d.y > -0.10 && power > 0.0) {
-        // warm afterglow, stronger on one side
-        vec2 flat2 = d.xz / max(length(d.xz), 0.05);
-        float warm = 0.5 + 0.5 * dot(flat2, vec2(0.82, 0.57));
-        float low = exp(-max(d.y, 0.0) * 6.5);
-        col += power * low * smoothstep(-0.02, 0.26, d.y) * warm * mix(Primary.rgb, vec3(1.0, 0.46, 0.40), 0.55) * 0.50;
+        // the last light: gold right over the hills, then rose, then violet
+        float warm = 0.5 + 0.5 * dot(ring, DUSK);
+        warm *= warm;
+        sky += mix(Primary.rgb, vec3(1.0, 0.52, 0.30), 0.62) * exp(-up * 15.0) * warm * warm * 0.62;
+        sky += vec3(0.62, 0.23, 0.32) * exp(-up * 7.0) * warm * 0.40;
+        sky += vec3(0.11, 0.05, 0.20) * exp(-up * 3.6);
 
         // milky way
         float off = dot(d, BAND);
-        float river = exp(-off * off * 13.0);
-        float n = fbm(d * 3.9 + 4.0, 3);
-        float core = exp(-off * off * 70.0);
-        float lane = smoothstep(0.44, 0.68, fbm(d * 6.2 + 40.0, 3)) * core;
-        float high = smoothstep(0.04, 0.40, d.y);
-        float milk = river * smoothstep(0.28, 0.76, n) * (1.0 - 0.78 * lane) * high;
-        col += power * milk * mix(vec3(0.13, 0.15, 0.36), vec3(0.42, 0.36, 0.42), core * n * 1.35);
+        float heart = max(dot(d, CORE), 0.0);
+        heart *= heart;
+        float high = smoothstep(0.06, 0.34, d.y);
+        float river = exp(-off * off * (24.0 - 9.0 * heart));
+        float dust = 0.0;
+        if (river > 0.03 && high > 0.0) {
+            vec3 q = d * 4.6 + 7.0;
+            float n = fbm(q, 4);
+            float n2 = fbm(q * vec3(1.7) + n * 1.2 + 21.0, 5);
+            // dark clouds of dust wind along the middle
+            float lane = exp(-pow((off + (n - 0.5) * 0.34) * 11.0, 2.0)) * smoothstep(0.34, 0.60, n2);
+            dust = smoothstep(0.05, 0.80, lane) * (0.45 + 0.55 * heart);
+            float milk = river * (0.34 + 1.25 * smoothstep(0.30, 0.75, n)) * high;
+            vec3 glow = mix(vec3(0.085, 0.105, 0.260), vec3(0.46, 0.35, 0.40), sat(river * river * (0.18 + 0.95 * heart) * smoothstep(0.25, 0.7, n)));
+            sky += glow * milk * (1.0 - 0.80 * dust);
+            sky += vec3(0.50, 0.12, 0.26) * smoothstep(0.62, 0.78, n2) * river * high * 0.16 * (1.0 - dust);
+        }
 
         // stars
-        float clear = smoothstep(0.0, 0.24, d.y);
-        vec2 dust = stars(d, 175.0, 0.12 + 0.34 * river, 0.2);
-        vec2 mid = stars(d, 98.0, 0.19, 0.5);
-        vec2 big = stars(d, 35.0, 0.09, 0.45);
-        vec3 star = dust.x * 0.45 * vec3(0.82, 0.88, 1.0);
-        star += mid.x * mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.90, 0.78), step(0.65, mid.y));
-        star += big.x * big.x * big.x * 1.6 * mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.86, 0.70), step(0.6, big.y));
-        col += power * clear * star;
+        float clear = smoothstep(0.07, 0.30, d.y);
+        if (clear > 0.0) {
+            vec2 fine = stars(d.yzx, 235.0, 0.05 + 0.55 * river * (1.0 - dust), 0.1);
+            vec2 small = stars(d, 175.0, 0.13 + 0.24 * river * (1.0 - dust), 0.2);
+            vec2 mid = stars(d.zxy, 96.0, 0.15, 0.5);
+            vec3 star = vec3(0.80, 0.86, 1.0) * (fine.x * 0.34 + small.x * 0.50) + mid.x * 0.95 * mix(vec3(0.74, 0.86, 1.0), vec3(1.0, 0.88, 0.76), step(0.7, mid.y));
+            star += gems(d, 34.0, 0.12);
+            sky += star * clear * (1.0 - 0.35 * dust);
+        }
+        sky += shower(d, t);
 
-        // thin cloud strokes low down, lit by the glow
-        if (d.y < 0.50) {
-            float s = t * 0.012;
-            vec3 p = vec3(d.x, d.y * 4.2, d.z) * 2.6;
-            float w = noise3(p * 0.8 + vec3(s, 3.0, 0.0));
-            float a = fbm(p + vec3(w * 1.8 + s * 2.0, w, -s), 4);
-            float cover = smoothstep(0.50, 0.78, a) * (1.0 - smoothstep(0.16, 0.50, d.y));
-            vec3 cloud = mix(vec3(0.075, 0.062, 0.160), mix(Primary.rgb, vec3(0.98, 0.45, 0.50), 0.72) * 0.95, warm * exp(-max(d.y, 0.0) * 5.0) * 0.85);
-            col = mix(col, cloud, cover * 0.72 * power);
+        // thin clouds low down, lit from below by the dusk
+        if (d.y < 0.34) {
+            vec3 p = vec3(d.x, d.y * 7.0, d.z) * 2.2 + vec3(t * 0.011, 0.0, t * 0.007);
+            float w = noise3(p * 0.7 + 3.0);
+            float n = fbm(p + vec3(w * 1.4, w * 0.6, 0.0), 4);
+            float cover = smoothstep(0.50, 0.72, n) * smoothstep(0.34, 0.12, d.y) * smoothstep(0.0, 0.05, d.y);
+            vec3 cloud = mix(vec3(0.115, 0.082, 0.205), mix(Primary.rgb, vec3(1.0, 0.46, 0.38), 0.75), warm * warm * exp(-up * 8.0) * (1.15 - 0.55 * smoothstep(0.55, 0.85, n)));
+            sky = mix(sky, cloud, cover * 0.62);
         }
 
-        // meteors: every slot waits, then one slides away from the radiant
-        vec3 side = normalize(cross(RADIANT, vec3(0.0, 1.0, 0.0)));
-        vec3 lift = cross(side, RADIANT);
-        for (int i = 0; i < 10; i++) {
-            float k = float(i);
-            float big2 = i == 0 ? 1.0 : 0.0;
-            float period = i == 0 ? 13.0 : 4.4 + 2.6 * fract(k * 0.618);
-            float clock = t / period + fract(k * 0.381 + 0.2);
-            float seconds = fract(clock) * period;
-            if (seconds > 3.0) continue;
-            float lap = mod(floor(clock), 1000.0);
-            float r1 = hash2(vec2(lap + 3.0, k));
-            float r2 = hash2(vec2(lap + 5.0, k + 31.0));
-            float lasts = mix(1.1 + 0.9 * r2, 3.0, big2);
-            if (seconds > lasts) continue;
-            float life = seconds / lasts;
-            // neighbours in time leave in different directions
-            float way = (k * 0.618 + r1 * 0.8 + lap * 0.37) * TAU;
-            vec3 toward = side * cos(way) + lift * sin(way);
-            float begin = 0.16 + 0.95 * r2;
-            float travel = mix(0.42 + 0.35 * r1, 0.80, big2);
-            float at = begin + travel * (life * (1.15 - 0.15 * life));
-            vec3 head = RADIANT * cos(at) + toward * sin(at);
-            if (dot(d, head) < 0.55) continue;
-            vec3 ahead = toward * cos(at) - RADIANT * sin(at);
-            float along = -dot(d, ahead);
-            float across = abs(dot(d, cross(head, ahead)));
-            float longTail = mix(0.28 + 0.20 * r1, 0.62, big2) * smoothstep(0.0, 0.35, life);
-            longTail = min(longTail, at - begin + 0.02);
-            float shine = smoothstep(0.0, 0.18, life) * (1.0 - smoothstep(0.62, 1.0, life)) * mix(0.70 + 0.45 * r2, 1.25, big2);
-            shine *= smoothstep(0.02, 0.14, head.y);
-            float wide = mix(0.0023 + 0.0013 * r2, 0.0055, big2);
-            float x = sat(along / max(longTail, 0.001));
-            float inTail = step(0.0, along) * step(along, longTail);
-            float taper = wide * (1.0 - 0.75 * x);
-            float body = exp(-pow(across / taper, 2.0)) * inTail * pow(1.0 - x, 1.7);
-            float veil = exp(-pow(across / (taper * 3.8), 2.0)) * inTail * pow(1.0 - x, 2.4);
-            float gap = length(vec2(along, across));
-            float dot2 = exp(-pow(gap / (wide * 1.25), 2.0));
-            float halo = exp(-gap / (wide * 4.5)) * 0.30;
-            vec3 tailHue = mix(mix(Primary.rgb, vec3(0.72, 0.92, 1.0), step(0.6, r1) * 0.8), vec3(0.55, 0.60, 1.0), x * 0.6);
-            col += power * shine * (vec3(1.0, 0.98, 0.94) * dot2 * 1.1 + tailHue * (body * 0.85 + veil * 0.28 + halo));
+        // hills, three deep, the far ones lost in the violet air
+        if (el < 0.17) {
+            for (int i = 0; i < 3; i++) {
+                float k = float(i);
+                float crest = 0.006 + (0.150 - 0.036 * k) * smoothstep(0.30, 0.86, hills(ring, 2.1 + 0.9 * k, 3.0 + 13.0 * k));
+                float below = crest - el;
+                if (below < -0.002) continue;
+                vec3 land = mix(vec3(0.150, 0.095, 0.215), vec3(0.030, 0.024, 0.075), k * 0.5);
+                land += vec3(0.50, 0.24, 0.20) * exp(-below * 90.0) * warm * warm * (0.24 - 0.08 * k);
+                land = mix(land, Horizon.rgb, exp(-max(el, 0.0) * (16.0 + 14.0 * k)));
+                sky = mix(sky, land, smoothstep(-0.0012, 0.0012, below));
+            }
         }
-        col = mix(col, Horizon.rgb, 0.60 * exp(-max(d.y, 0.0) * 14.0));
+        sky = mix(sky, Horizon.rgb, 0.80 * exp(-up * 34.0));
+        col = mix(col, sky, Clock.y);
     }
     finish(col, d);
 }

@@ -62,6 +62,8 @@ public final class KxPrefs {
     /** Outline of HUD modules whose background is at 0%: width in tenths of a design px (10..60) and white or theme colour. */
     public int hudOutlineWidth = 25;
     public boolean hudOutlineTheme;
+    /** HUD text turns dark over a bright world and light over a dark one (HudContrast). */
+    public boolean hudAdaptiveText;
     /**
      * Pause screen look: the new one (STYLE_NEW, default), the classic Krovex pause (STYLE_CLASSIC),
      * Minecraft's own (STYLE_VANILLA), Spotlight or Dock. A choice saved in ui-settings.json is kept as it is.
@@ -99,10 +101,15 @@ public final class KxPrefs {
     }
     /**
      * Title screen look when Custom menu is on: the classic Krovex title (default), the Scene (a Minecraft landscape
-     * you can change), the Gateway (a stone hall that opens onto your sky), the Dock (your player, the buttons in a bar), or Minecraft's own. The strings are saved in ui-settings.json, so never rename one.
+     * you can change), the Gateway (a stone hall that opens onto your sky), the Dock (your player, the buttons in a bar), the Lobby (a place where you stand with your friends), or Minecraft's own. The strings are saved in ui-settings.json, so never rename one.
      */
-    public static final String TITLE_SCENE = "scene", TITLE_GATEWAY = "gateway", TITLE_DOCK = "dock", TITLE_CLASSIC = "classic", TITLE_VANILLA = "vanilla";
+    public static final String TITLE_SCENE = "scene", TITLE_GATEWAY = "gateway", TITLE_DOCK = "dock", TITLE_CLASSIC = "classic", TITLE_VANILLA = "vanilla", TITLE_LOBBY = "lobby";
     public String titleStyle = TITLE_CLASSIC;
+    /** Lobby title: the key of the place it is in (lobby.LobbyPlaces), and whether Quit asks first. */
+    public String lobbyScene = "campfire";
+    public boolean lobbyQuitAsk = true;
+    /** Lobby title: small sounds of steps and things, and whether the spawns of servers you join are saved as places. */
+    public boolean lobbySounds = true, lobbyServers = true;
     /** Scene title background: "photo" (Screenshot) or "world" (Block world); "" = not chosen yet, SceneSpec.style decides. */
     public String sceneStyle = "";
     /** Scene title, Screenshot style: land and tree kind; "" = not picked there yet, taken from the block world's if possible. */
@@ -179,6 +186,7 @@ public final class KxPrefs {
             p.deckSidebar = bool(m, "deckSidebar", false);
             p.hudOutlineWidth = Math.clamp(num(m, "hudOutlineWidth", 25), 10, 60);
             p.hudOutlineTheme = bool(m, "hudOutlineTheme", false);
+            p.hudAdaptiveText = bool(m, "hudAdaptiveText", false);
             // the test builds 0.1.253 - 0.1.269 saved "classic" as their default, which nobody picked: those get the new one
             boolean classic = STYLE_CLASSIC.equals(m.get("pauseStyle"))
                     && !(m.get("lastVersion") instanceof String v && v.matches("0\\.1\\.2(5[3-9]|6\\d)"));
@@ -241,8 +249,13 @@ public final class KxPrefs {
         m.put("deckSidebar", deckSidebar);
         m.put("hudOutlineWidth", hudOutlineWidth);
         m.put("hudOutlineTheme", hudOutlineTheme);
+        m.put("hudAdaptiveText", hudAdaptiveText);
         m.put("pauseStyle", pauseStyle);
         m.put("titleStyle", titleStyle);
+        m.put("lobbyScene", lobbyScene);
+        m.put("lobbyQuitAsk", lobbyQuitAsk);
+        m.put("lobbySounds", lobbySounds);
+        m.put("lobbyServers", lobbyServers);
         m.put("sceneStyle", sceneStyle);
         m.put("scenePhotoLand", scenePhotoLand);
         m.put("scenePhotoTree", scenePhotoTree);
@@ -282,7 +295,11 @@ public final class KxPrefs {
      * what {@code p} has, so older files load with the defaults.
      */
     public static void loadTitle(KxPrefs p, Map<?, ?> m) {
-        if (m.get("titleStyle") instanceof String s && (TITLE_SCENE.equals(s) || TITLE_GATEWAY.equals(s) || TITLE_DOCK.equals(s) || TITLE_CLASSIC.equals(s) || TITLE_VANILLA.equals(s))) p.titleStyle = s;
+        if (m.get("titleStyle") instanceof String s && (TITLE_SCENE.equals(s) || TITLE_GATEWAY.equals(s) || TITLE_DOCK.equals(s) || TITLE_CLASSIC.equals(s) || TITLE_VANILLA.equals(s) || TITLE_LOBBY.equals(s))) p.titleStyle = s;
+        if (m.get("lobbyScene") instanceof String s && com.krovex.client.lobby.LobbyPlaces.valid(s)) p.lobbyScene = s;
+        if (m.get("lobbyQuitAsk") instanceof Boolean b) p.lobbyQuitAsk = b;
+        if (m.get("lobbySounds") instanceof Boolean b) p.lobbySounds = b;
+        if (m.get("lobbyServers") instanceof Boolean b) p.lobbyServers = b;
         if (m.get("sceneStyle") instanceof String || m.get("sceneLand") instanceof String) {
             // a scene from before there were two styles only has a land and trees: those decide the style (SceneSpec.style)
             p.sceneStyle = m.get("sceneStyle") instanceof String s && SceneSpec.validStyle(s) ? s : "";

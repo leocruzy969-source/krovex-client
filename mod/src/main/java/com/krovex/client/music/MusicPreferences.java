@@ -13,7 +13,7 @@ import java.util.Map;
  * Section 3's Music settings. Defaults to OFF, and stays off unless explicitly turned
  * on in-game or via an imported Krovex Settings bundle that enables it (section 3:
  * "Music defaults to OFF unless I explicitly import Krovex settings that enable it").
- * Turning it off must not pause whatever is actually playing in Spotify -- this class
+ * Turning it off must not pause whatever is actually playing -- this class
  * only ever gates Krovex's own widget/lyrics/shortcuts, never sends a pause command.
  */
 public final class MusicPreferences {
@@ -31,14 +31,31 @@ public final class MusicPreferences {
     private String playPauseKeybind = null;    // null = unassigned, per spec default
     private String nextTrackKeybind = null;    // null = unassigned, per spec default
     private String hudLyricsStyle = "SPOTLIGHT";   // SPOTLIGHT (no cover) or SONG_COVER
-    private String skyStyle = "FLOATING";           // SKY or FLOATING
-    private boolean skyFollowView = false;          // false: a word stays where it appeared in the world
-    private boolean skyOutline = false;             // false: text filled with the theme colour, true: outlined
+    /** SKY = arc over the horizon, WALL = karaoke wall, FLOATING = words around you, STARS = written by a comet. */
+    public static final java.util.List<String> SKY_STYLES = java.util.List.of("SKY", "WALL", "FLOATING", "STARS");
+    public static final java.util.List<String> SKY_COLOURS = java.util.List.of("THEME", "CUSTOM", "COVER");
+    private String skyStyle = "SKY";
+    private boolean skyFollowView = false;          // false: the text hangs in the sky and turns after you, true: always in front of you
+    private boolean skyOutline = false;             // false: letters shaded in the colour, true: white letters with a line around them
+    private float skyHeight = 26;                   // degrees over the horizon
+    private float skyGlow = 1;                      // 0 .. 2
+    private String skyColour = "THEME";
+    private int skyCustomColour = 0x8A4FFF;
+    private boolean skyThrough = true;              // shows faintly behind hills and roofs, so a line can always be read
     private float skyScale = 1.0f;
     private float skyLetterSpacing = 2.5f;          // extra pixels between letters of a sky word (in a 28px letter), 0 .. 8
     private boolean autoLyrics = true;        // look lyrics up automatically for the playing song
     private boolean mediaKeysInitialised = false; // one-time: give the music keys their arrow-key defaults
     private String lyricsFilePath = null;      // imported .lrc file for the current track, null = none loaded
+
+    /** The app whose songs are shown; see {@link MusicApp}. */
+    private MusicApp musicApp = MusicApp.SPOTIFY;
+    /** Also look lyrics up for a browser / "Whatever is playing", which sends the names of videos to LRCLIB: off by default. */
+    private boolean videoLyrics;
+    public MusicApp musicApp() { return musicApp; }
+    public void setMusicApp(MusicApp v) { this.musicApp = v; }
+    public boolean videoLyrics() { return videoLyrics; }
+    public void setVideoLyrics(boolean v) { this.videoLyrics = v; }
 
     public boolean enabled() { return enabled; }
     public void setEnabled(boolean v) { this.enabled = v; }
@@ -74,11 +91,21 @@ public final class MusicPreferences {
     public String hudLyricsStyle() { return hudLyricsStyle; }
     public void setHudLyricsStyle(String v) { this.hudLyricsStyle = "SONG_COVER".equals(v) ? "SONG_COVER" : "SPOTLIGHT"; }
     public String skyStyle() { return skyStyle; }
-    public void setSkyStyle(String v) { this.skyStyle = "FLOATING".equals(v) ? "FLOATING" : "SKY"; }
+    public void setSkyStyle(String v) { this.skyStyle = v != null && SKY_STYLES.contains(v) ? v : "SKY"; }
     public boolean skyFollowView() { return skyFollowView; }
     public void setSkyFollowView(boolean v) { this.skyFollowView = v; }
     public boolean skyOutline() { return skyOutline; }
     public void setSkyOutline(boolean v) { this.skyOutline = v; }
+    public float skyHeight() { return skyHeight; }
+    public void setSkyHeight(float v) { this.skyHeight = Math.max(10f, Math.min(60f, v)); }
+    public float skyGlow() { return skyGlow; }
+    public void setSkyGlow(float v) { this.skyGlow = Math.max(0f, Math.min(2f, v)); }
+    public String skyColour() { return skyColour; }
+    public void setSkyColour(String v) { this.skyColour = v != null && SKY_COLOURS.contains(v) ? v : "THEME"; }
+    public int skyCustomColour() { return skyCustomColour; }
+    public void setSkyCustomColour(int rgb) { this.skyCustomColour = rgb & 0xFFFFFF; }
+    public boolean skyThrough() { return skyThrough; }
+    public void setSkyThrough(boolean v) { this.skyThrough = v; }
     public float skyScale() { return skyScale; }
     public void setSkyScale(float v) { this.skyScale = Math.max(0.4f, Math.min(2.0f, v)); }
     public float skyLetterSpacing() { return skyLetterSpacing; }
@@ -90,10 +117,11 @@ public final class MusicPreferences {
     public String lyricsFilePath() { return lyricsFilePath; }
     public void setLyricsFilePath(String v) { this.lyricsFilePath = v; }
 
-    /** Takes over every setting of {@code o}; the imported lyrics file and the one-time key setup stay as they are. */
+    /** Takes over every setting of {@code o}; the imported lyrics file, the one-time key setup, the music app and the video lyrics choice stay as they are. */
     public void copySettingsFrom(MusicPreferences o) {
         String lyrics = lyricsFilePath;
-        boolean keys = mediaKeysInitialised;
+        boolean keys = mediaKeysInitialised, videos = videoLyrics;
+        MusicApp app = musicApp;
         for (var f : MusicPreferences.class.getDeclaredFields()) {
             if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || java.lang.reflect.Modifier.isFinal(f.getModifiers())) continue;
             try { f.set(this, f.get(o)); }
@@ -101,6 +129,8 @@ public final class MusicPreferences {
         }
         lyricsFilePath = lyrics;
         mediaKeysInitialised = keys;
+        videoLyrics = videos;
+        musicApp = app;
     }
 
     public Map<String, Object> toMap() {
@@ -120,13 +150,21 @@ public final class MusicPreferences {
         m.put("playPauseKeybind", playPauseKeybind);
         m.put("nextTrackKeybind", nextTrackKeybind);
         m.put("autoLyrics", autoLyrics);
+        m.put("musicApp", musicApp.key);
+        m.put("videoLyrics", videoLyrics);
         m.put("hudLyricsStyle", hudLyricsStyle);
         m.put("skyStyle", skyStyle);
         m.put("skyFollowView", skyFollowView);
         m.put("skyOutline", skyOutline);
         m.put("skyScale", (double) skyScale);
         m.put("skyLetterSpacing", (double) skyLetterSpacing);
+        m.put("skyHeight", (double) skyHeight);
+        m.put("skyGlow", (double) skyGlow);
+        m.put("skyColour", skyColour);
+        m.put("skyCustomColour", (double) skyCustomColour);
+        m.put("skyThrough", skyThrough);
         m.put("skyDefaultsV2", true);
+        m.put("skyStyleV3", true);
         m.put("musicOnV2", true);
         m.put("mediaKeysInitialised", mediaKeysInitialised);
         m.put("lyricsFilePath", lyricsFilePath);
@@ -157,6 +195,8 @@ public final class MusicPreferences {
         prefs.playPauseKeybind = stringOrNull(m, "playPauseKeybind");
         prefs.nextTrackKeybind = stringOrNull(m, "nextTrackKeybind");
         prefs.autoLyrics = boolOr(m, "autoLyrics", true);
+        prefs.musicApp = MusicApp.of(stringOrNull(m, "musicApp"));
+        prefs.videoLyrics = boolOr(m, "videoLyrics", false);
         prefs.setHudLyricsStyle(stringOrNull(m, "hudLyricsStyle"));
         prefs.setSkyStyle(stringOrNull(m, "skyStyle"));
         prefs.skyFollowView = boolOr(m, "skyFollowView", true);
@@ -168,6 +208,14 @@ public final class MusicPreferences {
             prefs.skyOutline = true;
             prefs.skyScale = 1.0f;
         }
+        // before 0.1.327 "FLOATING" was the default (flat words at random spots), so it says nothing about what a player wants:
+        // everyone starts with the new arc once
+        if (!boolOr(m, "skyStyleV3", false)) prefs.skyStyle = "SKY";
+        prefs.setSkyHeight((float) doubleOr(m, "skyHeight", 26));
+        prefs.setSkyGlow((float) doubleOr(m, "skyGlow", 1));
+        prefs.setSkyColour(stringOrNull(m, "skyColour"));
+        prefs.setSkyCustomColour((int) Math.round(doubleOr(m, "skyCustomColour", 0x8A4FFF)));
+        prefs.skyThrough = boolOr(m, "skyThrough", true);
         prefs.mediaKeysInitialised = boolOr(m, "mediaKeysInitialised", false);
         prefs.lyricsFilePath = stringOrNull(m, "lyricsFilePath");
         return prefs;

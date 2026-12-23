@@ -613,7 +613,7 @@ public final class KxScreenshotEditor extends Screen {
             final boolean good = ok;
             mc.execute(() -> {
                 busy = null;
-                Kx.toast(message);
+                Kx.toast(good, message);
                 if (good && !toClipboard) {
                     SAVES.incrementAndGet();
                     if (!closed) {

@@ -111,7 +111,7 @@ final class ModuleSettingsScreen extends Screen {
                 slider(lx, y, "Puddles", "density", 0, 1, .55, ModuleSettingsScreen::two); y += 24;
                 slider(lx, y, "Fog", "haze", 0, 1, 1.0, ModuleSettingsScreen::two); y += 24;
                 slider(lx, y, "Glow", "glow", 0, 1, .65, ModuleSettingsScreen::two); y += 24;
-                flagSwitch(lx, y, "Rain", "rain", false); y += 24;
+                flagSwitch(lx, y, "Falling weather", "rain", false); y += 24;
                 flagSwitch(lx, y, "Always on (ignore weather)", "always", false); y += 24;
                 int ry = top;
                 flagSwitch(rx, ry, "Color grade", "grade", true); ry += 24;

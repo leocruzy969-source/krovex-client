@@ -1,6 +1,8 @@
 package com.krovex.launcher.ui.deck;
 
+import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.ui.Glass;
+import com.krovex.launcher.ui.InstanceIcons;
 
 import javax.swing.*;
 import java.awt.*;
@@ -16,6 +18,7 @@ public class DeckTile extends DeckComponent {
     private final int radius;
     private final String icon;
     private int top, bottom;
+    private java.nio.file.Path instanceDir;      // set by instance(...): a custom instance icon wins when there is one
 
     public DeckTile(int size, int radius, String icon) {
         this.size = size;
@@ -26,6 +29,15 @@ public class DeckTile extends DeckComponent {
 
     /** A tile with the white K logo (instance tiles). */
     public static DeckTile logo(int size, int radius) { return new DeckTile(size, radius, null); }
+
+    /**
+     * Shows this instance's tile: its custom icon (Instance icon editor, stored in the instance folder) or, without
+     * one, the K tile in the instance colour.
+     */
+    public DeckTile instance(Installation instance) {
+        this.instanceDir = instance == null ? null : instance.gameDirectory();
+        return instanceColour(instance == null ? null : instance.logoId());
+    }
 
     public DeckTile colours(int top, int bottom) { this.top = top; this.bottom = bottom; repaint(); return this; }
 
@@ -55,6 +67,10 @@ public class DeckTile extends DeckComponent {
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = Deck.aa(graphics);
         float x = (getWidth() - size) / 2f, y = (getHeight() - size) / 2f;
+        if (instanceDir != null && InstanceIcons.paint(g, instanceDir, x, y, size, radius)) {
+            g.dispose();
+            return;
+        }
         Deck.tile(g, x, y, size, radius, top, bottom);
         if (icon == null) {
             float k = size * .5f;
@@ -75,6 +91,12 @@ public class DeckTile extends DeckComponent {
         Deck.tile(g, x, y, size, radius, c[0], c[1]);
         float k = size * .5f;
         DeckIcons.logo(g, x + (size - k * 30 / 28f) / 2f, y + (size - k) / 2f + size * .02f, k, false);
+    }
+
+    /** {@link #paint} for an instance: its custom icon when it has one. */
+    public static void paint(Graphics2D g, float x, float y, int size, int radius, Installation instance) {
+        if (instance != null && InstanceIcons.paint(g, instance.gameDirectory(), x, y, size, radius)) return;
+        paint(g, x, y, size, radius, instance == null ? null : instance.logoId());
     }
 
     static int themed(int argb) { return Glass.themed(argb); }

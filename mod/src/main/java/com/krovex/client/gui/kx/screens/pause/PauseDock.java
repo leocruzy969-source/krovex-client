@@ -6,6 +6,7 @@ import com.krovex.client.gui.deck.DeckGfx.Grad;
 import com.krovex.client.gui.deck.DeckHeads;
 import com.krovex.client.gui.deck.DeckHits;
 import com.krovex.client.gui.deck.DeckPauseKit;
+import com.krovex.client.gui.deck.DeckSocial;
 import com.krovex.client.gui.deck.DeckTheme;
 import com.krovex.client.gui.deck.DeckType;
 import com.krovex.client.gui.deck.DeckType.Style;
@@ -35,7 +36,7 @@ import java.util.List;
  * The "Dock" look of the pause and the title screen (design/pause-4/2-dock.png): the Scene landscape (or your world),
  * blurred, behind your waist-up player with the cosmetics you wear, the world name on the left, the song, FPS and your
  * session on the right, and every button in one bar at the bottom. Top right, as on every title: the look switch,
- * Customize (the Scene editor) and the player card with the account switcher.
+ * Social, Skins and Customize (the Scene editor; these three on the title only) and the player card with the account switcher.
  * All colours are the menu theme's (DeckTheme), so it follows every theme. Like PauseNew, each entry presses the REAL
  * vanilla button through KxHost; buttons that do not exist are left out and everything else sits in the More popup.
  *
@@ -247,7 +248,7 @@ public final class PauseDock implements PauseLook {
         Pic anchor, box, drag;
         DeckGfx.begin(Kx.c, gmx, gmy);
         try {
-            DeckHits.begin();
+            DeckSocial.titleHits();
             layout(v);
             dockTop = DeckGfx.physY(dockY) / Kx.u;
             back();
@@ -287,7 +288,7 @@ public final class PauseDock implements PauseLook {
             DeckGfx.end();
         }
 
-        // top right, in the same places as on every title: the look switch, Customize, the player card with the account switcher
+        // top right, in the same places as on every title: the look switch, Social, Skins, Customize, the player card (the pause screen has no Skins and Customize)
         if (editing()) {
             if (onEditor) Kx.beginModal();
             if (SceneEditor.draw(ex, ey, SceneEditor.WIDTH, eh, true, title == null)) editing(false);
@@ -295,7 +296,8 @@ public final class PauseDock implements PauseLook {
             return;
         }
         Kx.enter(t - .1f, .5f, 12, .97f, Kx.W - 260, 70);
-        float[] at = TitleStyle.cards(screen, barEnd + 20, title != null ? TitleStyle.pickerW() : PauseStyle.width(), () -> editing(true));
+        float[] at = TitleStyle.cards(screen, barEnd + 20, title != null ? TitleStyle.pickerW() : PauseStyle.width(),
+                title != null ? () -> editing(true) : null);       // no Customize on the pause screen: it shows your game
         if (title != null) TitleStyle.picker(at[0], at[1], false); else PauseStyle.drawAt(at[0], at[1]);
         Kx.endEnter();
     }
@@ -305,8 +307,8 @@ public final class PauseDock implements PauseLook {
 
     private static boolean in(float x, float y, float w, float h, float px, float py) { return px >= x && py >= y && px < x + w && py < y + h; }
 
-    /** Your world is behind the Dock (pause screen, Customize > Background). */
-    private boolean world() { return title == null && KxPrefs.get().dockWorld; }
+    /** Your world is behind the Dock: always on the pause screen (blurred); the title keeps its Scene landscape. */
+    private boolean world() { return title == null; }
 
     /** The Scene landscape, blurred or sharp, or the blurred world. Everything after this is drawn over the blur. */
     private void background(float t) {

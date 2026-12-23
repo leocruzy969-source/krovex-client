@@ -25,7 +25,12 @@ public final class Friends {
     private Friends() {}
 
     /** offline = an offline (non-Microsoft) account: label it, its name is not verified by Mojang. */
-    public record Friend(String uuid, String name, boolean mutual, boolean online, String server, boolean offline) {}
+    /** agoMs = time since a mutual friend was last online (-1 = unknown or online now). */
+    public record Friend(String uuid, String name, boolean mutual, boolean online, String server, boolean offline, long agoMs) {
+        public Friend(String uuid, String name, boolean mutual, boolean online, String server, boolean offline) {
+            this(uuid, name, mutual, online, server, offline, -1);
+        }
+    }
     public record Request(String uuid, String name, boolean offline) {}
 
     /**
@@ -125,10 +130,11 @@ public final class Friends {
         boolean on = on();
         long now = System.nanoTime();
         if (!on) {
-            if (wasOn) { wasOn = false; onlineBefore = null; run(() -> CapeSync.call("DELETE", "/presence", null)); }
+            if (wasOn) { wasOn = false; onlineBefore = null; Party.reset(); run(() -> CapeSync.call("DELETE", "/presence", null)); }
             return;
         }
         wasOn = true;
+        Party.tick();
         if (CapeSync.localOnly()) { status = CapeSync.accountNote(); return; }
         if (now - lastBeat > 30_000_000_000L || lastBeat == 0) {
             lastBeat = now;
@@ -150,6 +156,7 @@ public final class Friends {
 
     /** Another account is in use now: its own friends and messages are read from the start. */
     static void accountChanged() {
+        Party.reset();
         friends = List.of();
         requests = List.of();
         status = "";
@@ -184,7 +191,8 @@ public final class Friends {
             if (o.get("friends") instanceof List<?> l)
                 for (Object x : l) if (x instanceof Map<?, ?> m)
                     f.add(new Friend(str(m.get("uuid")), str(m.get("name")), Boolean.TRUE.equals(m.get("mutual")),
-                            Boolean.TRUE.equals(m.get("online")), str(m.get("server")), Boolean.TRUE.equals(m.get("offline"))));
+                            Boolean.TRUE.equals(m.get("online")), str(m.get("server")), Boolean.TRUE.equals(m.get("offline")),
+                            m.get("ago") instanceof Number n ? n.longValue() : -1));
             List<Request> q = new ArrayList<>();
             if (o.get("requests") instanceof List<?> l)
                 for (Object x : l) if (x instanceof Map<?, ?> m)
@@ -218,7 +226,7 @@ public final class Friends {
             String key = v.replace("-", "").matches("[0-9a-fA-F]{32}") ? "uuid" : "name";
             HttpResponse<String> r = CapeSync.call("POST", "/friends", "{\"" + key + "\":" + Json.write(v, false) + "}");
             if (r == null) status = noAccount();
-            else if (r.statusCode() == 404) status = v + " has not used Krovex yet (they need Krovex with sharing on once).";
+            else if (r.statusCode() == 404) status = v + " has not used Krovex yet. They need to play once with Krovex and cosmetics sharing on.";
             else if (r.statusCode() == 400) {
                 Object e = Json.parseObject(r.body()).get("error");
                 status = "that is you".equals(e) ? "That's you." : "too many friends".equals(e) ? "Your friends list is full (200)." : "Could not add " + v + ".";
@@ -328,6 +336,21 @@ public final class Friends {
         return n;
     }
 
+    /** Sends a play-together party message ("invite", "accept", "leave" or "go:<address>"); see {@link Party}. */
+    static void sendParty(String to, String what) {
+        String t = norm(to);
+        if (!t.matches("[0-9a-f]{32}")) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                HttpResponse<String> r = CapeSync.call("POST", "/messages", "{\"to\":\"" + t + "\",\"party\":" + Json.write(what, false) + "}");
+                int code = r == null ? 0 : r.statusCode();
+                if (code != 200) onGame(() -> Party.sendFailed(t, code));
+            } catch (Exception e) {
+                onGame(() -> Party.sendFailed(t, 0));
+            }
+        });
+    }
+
     private static void send(String to, String field, String value) {
         if (!to.matches("[0-9a-f]{32}")) return;
         Thread.ofVirtual().start(() -> {
@@ -386,6 +409,13 @@ public final class Friends {
         long id = idn.longValue();
         if (id > cursor) cursor = id;
         String kind = str(m.get("kind"));
+        if ("party".equals(kind)) {               // play-together parties: handled by Party, never part of a conversation
+            if (m.get("to") instanceof String) return;         // our own party messages
+            String from = norm(str(m.get("from"))), what = str(m.get("text")), who = clean(str(m.get("name")));
+            if (!from.matches("[0-9a-f]{32}") || !SEEN.add(id)) return;
+            if (live) onGame(() -> Party.incoming(from, who, what));
+            return;
+        }
         boolean invite = "invite".equals(kind);
         if (!invite && !"text".equals(kind)) return;
         boolean mine = m.get("to") instanceof String;
@@ -483,10 +513,8 @@ public final class Friends {
                 : came.size() == 2 ? came.get(0).name() + " and " + came.get(1).name() + " are online"
                 : came.get(0).name() + " and " + (came.size() - 1) + " more friends are online";
         String line = came.size() == 1 && !came.get(0).server().isEmpty() ? "Playing on " + StreamerMode.friend(came.get(0).server()) : "Krovex friends";
-        MinecraftClient mc = MinecraftClient.getInstance();
-        mc.execute(() -> net.minecraft.client.toast.SystemToast.show(mc.getToastManager(),
-                net.minecraft.client.toast.SystemToast.Type.PERIODIC_NOTIFICATION,
-                net.minecraft.text.Text.literal(title), net.minecraft.text.Text.literal(line)));
+        com.krovex.client.gui.deck.KrovexToast.friends(came.stream().map(f -> new com.krovex.client.gui.deck.KrovexToast.Who(f.uuid(), f.name())).toList(),
+                com.krovex.client.gui.deck.KrovexToast.Mark.ONLINE, title, line, line);
     }
 
     private static String str(Object o) { return o == null ? "" : String.valueOf(o); }

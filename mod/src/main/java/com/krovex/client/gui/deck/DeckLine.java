@@ -30,6 +30,7 @@ public final class DeckLine {
             else set(text.substring(0, text.offsetByCodePoints(text.length(), -1)));
             return true;
         }
+        if (input.key() == 261 && all()) { set(""); return true; }   // Delete
         if (input.isSelectAll()) { all = true; return true; }
         if (input.isPaste()) { type(mc.keyboard.getClipboard()); return true; }
         if (input.isCopy() || input.isCut()) {

@@ -9,6 +9,7 @@ import com.krovex.launcher.ui.deck.DeckField;
 import com.krovex.launcher.ui.deck.DeckIcons;
 import com.krovex.launcher.ui.deck.DeckPage;
 import com.krovex.launcher.ui.deck.DeckScroll;
+import com.krovex.launcher.ui.deck.DeckStepper;
 import com.krovex.launcher.ui.deck.DeckSwitch;
 import com.krovex.launcher.ui.deck.DeckText;
 import com.krovex.launcher.ui.deck.DeckTile;
@@ -45,6 +46,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
     static final String TILT = "appearance.tilt";
     private final Supplier<MicrosoftAccount> account;
     private final Runnable changed;
+    private final Runnable openSkins;
     private final Map<String, Runnable> sections = new LinkedHashMap<>();
     private final PageHead head;
     private final JPanel navList = new JPanel();
@@ -69,11 +71,12 @@ final class LauncherSettings extends JPanel implements DeckPage {
      * @param accents  theme name -> swatch colour (Glass.THEMES), shown as the Theme picker
      * @param setAccent saves and applies a theme
      * @param setFont  saves and applies a font (Glass.FONTS)
+     * @param openSkins shows the Skins page (Features > Skins)
      * @param start    section to open (null = Appearance); the window reopens the same section after a live restyle
      */
     LauncherSettings(LauncherPreferences prefs, Path home, Map<String, Color> accents,
                      Consumer<String> setAccent, Consumer<String> setFont, Supplier<MicrosoftAccount> account,
-                     Runnable changed, Runnable back, String start) {
+                     Runnable changed, Runnable back, Runnable openSkins, String start) {
         super(new BorderLayout());
         this.prefs = prefs;
         this.home = home;
@@ -82,6 +85,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
         this.setFont = setFont;
         this.account = account;
         this.changed = changed;
+        this.openSkins = openSkins;
         setOpaque(false);
 
         section("Appearance", this::appearance);
@@ -255,7 +259,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
         tabs.rows(toggleRow("Files tab", "Browse the instance directory.", "tabs.files", true),
                 toggleRow("Worlds tab", "Open the instance\u2019s saves folder.", "tabs.worlds", true),
                 toggleRow("Screenshots tab", "Open the instance\u2019s screenshots folder.", "tabs.screenshots", false));
-        card("user", "Skin selector", "Skin management is currently unavailable.").control(new DeckChip("Unavailable").caps());
+        card("user", "Skins", "Keep your skins, wear one and pick your cape. It is all on the Skins page.")
+                .control(new DeckButton("Open Skins", Deck.Look.NORMAL, openSkins).height(34).padX(15));
     }
 
     private void behavior() {
@@ -268,6 +273,74 @@ final class LauncherSettings extends JPanel implements DeckPage {
         Card window = card("window", "Window", "How the launcher window looks.");
         window.rows(toggleRow("Themed title bar", "The top bar follows the launcher theme. Off: the plain Windows title bar. Applies after a restart.",
                 "window.themedTitleBar", true));
+        mrpackCard();
+    }
+
+    /**
+     * "Open .mrpack files with Krovex": registers the file type for this Windows user only (see MrpackOpen). The switch
+     * shows what the registry really says (read off the event thread), not only the saved setting.
+     */
+    private void mrpackCard() {
+        Card files = card("download", "Open .mrpack files with Krovex",
+                "Double-click a modpack file in File Explorer and Krovex opens on its import screen. Only for your Windows account. "
+                        + "Off puts back the app that opened these files before.");
+        DeckText status = DeckText.wrap("", Deck.sans(400, 12.5f), Deck.text2(), 0);
+        boolean[] quiet = {false};
+        DeckSwitch[] holder = new DeckSwitch[1];
+        holder[0] = new DeckSwitch(prefs.flag(MrpackOpen.KEY, false), on -> {
+            if (quiet[0]) return;
+            holder[0].setEnabled(false);
+            status.setColour(Deck.text2());
+            status.setText(on ? "Setting up..." : "Putting the old app back...");
+            Thread worker = new Thread(() -> {
+                String problem = on ? MrpackOpen.register(home) : MrpackOpen.unregister();
+                String choice = problem == null && on ? MrpackOpen.userChoice() : null;
+                SwingUtilities.invokeLater(() -> {
+                    holder[0].setEnabled(true);
+                    if (problem != null) {
+                        quiet[0] = true;
+                        holder[0].setSelected(!on);
+                        quiet[0] = false;
+                        problem(status, problem);
+                        return;
+                    }
+                    save(MrpackOpen.KEY, Boolean.toString(on));
+                    showMrpackState(status, on, choice);
+                });
+            }, "Krovex file type");
+            worker.setDaemon(true);
+            worker.start();
+        });
+        holder[0].getAccessibleContext().setAccessibleName("Open .mrpack files with Krovex");
+        files.control(holder[0]);
+        files.body(status);
+        Thread check = new Thread(() -> {
+            boolean on = MrpackOpen.registered();
+            String choice = on ? MrpackOpen.userChoice() : null;
+            SwingUtilities.invokeLater(() -> {
+                if (holder[0].isSelected() != on) {
+                    quiet[0] = true;
+                    holder[0].setSelected(on);
+                    quiet[0] = false;
+                }
+                showMrpackState(status, on, choice);
+            });
+        }, "Krovex file type check");
+        check.setDaemon(true);
+        check.start();
+    }
+
+    private static void showMrpackState(DeckText status, boolean on, String userChoice) {
+        if (!on) {
+            status.setColour(Deck.text2());
+            status.setText("Off. .mrpack files open with whatever app Windows has for them.");
+        } else if (userChoice != null) {
+            problem(status, "Windows still opens .mrpack files with the app you picked before (\"" + userChoice + "\"). "
+                    + "Right-click a .mrpack file, choose Open with > Choose another app, pick Krovex Launcher and tick Always.");
+        } else {
+            status.setColour(Deck.live());
+            status.setText("On. Double-clicking a .mrpack opens it in Krovex.");
+        }
     }
 
     private void language() {
@@ -409,8 +482,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
         Card java = card("cpu", "Java and memory", "Defaults for newly created instances. Leave the Java path blank to detect Java automatically.");
         DeckField path = new DeckField("Detect automatically", false).width(320).height(36);
         path.setText(prefs.text("java.path", ""));
-        Stepper minimum = new Stepper(prefs.integer("memory.min", 512), 256, 65536, 256, "Minimum memory");
-        Stepper maximum = new Stepper(prefs.integer("memory.max", 4096), 256, 65536, 256, "Maximum memory");
+        DeckStepper minimum = new DeckStepper(prefs.integer("memory.min", 512), 256, 65536, 256, "Minimum memory");
+        DeckStepper maximum = new DeckStepper(prefs.integer("memory.max", 4096), 256, 65536, 256, "Maximum memory");
         DeckText status = new DeckText("", Deck.sans(400, 12.5f), Deck.text2());
         java.rows(row("Java executable", "An absolute path to java.exe or javaw.exe.", path),
                 row("Minimum memory (MB)", "For newly created instances.", minimum),
@@ -437,8 +510,8 @@ final class LauncherSettings extends JPanel implements DeckPage {
 
     private void gameWindow() {
         Card window = card("window", "Game window", "The window size new instances start with.");
-        Stepper width = new Stepper(prefs.integer("window.width", 1280), 320, 8192, 16, "Default width");
-        Stepper height = new Stepper(prefs.integer("window.height", 720), 240, 8192, 16, "Default height");
+        DeckStepper width = new DeckStepper(prefs.integer("window.width", 1280), 320, 8192, 16, "Default width");
+        DeckStepper height = new DeckStepper(prefs.integer("window.height", 720), 240, 8192, 16, "Default height");
         DeckSwitch full = new DeckSwitch(prefs.flag("window.fullscreen", false), null);
         full.getAccessibleContext().setAccessibleName("Full screen");
         DeckText status = new DeckText("", Deck.sans(400, 12.5f), Deck.text2());
@@ -721,52 +794,6 @@ final class LauncherSettings extends JPanel implements DeckPage {
             Graphics2D g = Deck.aa(graphics);
             Deck.divider(g, 0, 0, getWidth());
             g.dispose();
-        }
-    }
-
-    /** A number box with - and + pills (memory and window sizes). */
-    private static final class Stepper extends JPanel {
-        private final int minimum, maximum, step;
-        private final DeckField field = new DeckField("", false).width(96).height(34);
-        private int value;
-
-        Stepper(int start, int minimum, int maximum, int step, String name) {
-            super(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-            this.minimum = minimum;
-            this.maximum = maximum;
-            this.step = step;
-            setOpaque(false);
-            field.setHorizontalAlignment(SwingConstants.CENTER);
-            field.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
-            field.getAccessibleContext().setAccessibleName(name);
-            set(start);
-            field.addActionListener(e -> commit());
-            field.addFocusListener(new java.awt.event.FocusAdapter() {
-                @Override public void focusLost(java.awt.event.FocusEvent e) { commit(); }
-            });
-            DeckButton less = DeckButton.iconButton("min", "Less", () -> { commit(); set(value - step); }).height(34);
-            DeckButton more = DeckButton.iconButton("plus", "More", () -> { commit(); set(value + step); }).height(34);
-            add(less);
-            add(field);
-            add(more);
-        }
-
-        private void commit() {
-            try {
-                set(Integer.parseInt(field.getText().strip()));
-            } catch (NumberFormatException error) {
-                set(value);
-            }
-        }
-
-        private void set(int v) {
-            value = Math.max(minimum, Math.min(maximum, v));
-            field.setText(Integer.toString(value));
-        }
-
-        int value() {
-            commit();
-            return value;
         }
     }
 

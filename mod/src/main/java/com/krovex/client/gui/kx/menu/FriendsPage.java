@@ -4,6 +4,15 @@ import com.krovex.client.KrovexClientMod;
 import com.krovex.client.features.CapeSync;
 import com.krovex.client.features.FriendChat;
 import com.krovex.client.features.Friends;
+import com.krovex.client.features.Party;
+import com.krovex.client.features.Capes;
+import com.krovex.client.features.Outfits;
+import com.krovex.client.features.Pets;
+import com.krovex.client.features.Trails;
+import com.krovex.client.features.StreamerMode;
+import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.realms.util.RealmsUtil;
+import net.minecraft.util.Identifier;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.Kx.Pill;
 
@@ -28,6 +37,8 @@ final class FriendsPage implements Page {
     private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
 
     private String addName = "";
+    /** The friend whose profile card is open (null = none). */
+    private String profile;
 
     // the open conversation (null = the list)
     private String chat;
@@ -105,8 +116,10 @@ final class FriendsPage implements Page {
             closeChat();
         }
 
+        if (profile != null && (!Friends.on() || Friends.friend(profile) == null)) profile = null;
+        if (profile != null) Kx.modalComing();
         Kx.enter(t, .5f, 12, .97f, x + w / 2, y + 60);
-        float top = Friends.on() ? 276 : 110;
+        float top = Friends.on() ? 316 : 110;
         Kx.glass(x, y, w, top, 22);
         Kx.head("Friends", x + 22, y + 20, 15, 500, 0xFFFFFFFF);
         if (Friends.on()) ConnChip.draw("fr-conn", x + w - 22, y + 12);
@@ -130,9 +143,12 @@ final class FriendsPage implements Page {
         Kx.text("Show friend messages in chat", x + 22, y + 180, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean lines = Kx.toggle("fr-chatlines", x + w - 22 - 56, y + 168, FriendChat.chatLines());
         if (lines != FriendChat.chatLines()) { s.setFlag("friendsChat", lines); store.save(); }
+        Kx.text("Highlight friends in Tab and above their heads", x + 22, y + 220, Kx.sz(13), 600, 0xFFFFFFFF);
+        boolean hl = Kx.toggle("fr-highlight", x + w - 22 - 56, y + 208, com.krovex.client.features.FriendHighlight.flag());
+        if (hl != com.krovex.client.features.FriendHighlight.flag()) { s.setFlag("friendsHighlight", hl); store.save(); }
         float aw = Ui.pillW("Add friend");
-        addName = Kx.field("fr-add", addName, "Minecraft name", x + 22, y + 212, w - 44 - aw - 10, 44, 22, null, 16);
-        if (Ui.whitePill("fr-add-btn", "Add friend", x + w - 22 - aw, y + 212, aw, 44) && !addName.isBlank()) {
+        addName = Kx.field("fr-add", addName, "Minecraft name", x + 22, y + 252, w - 44 - aw - 10, 44, 22, null, 16);
+        if (Ui.whitePill("fr-add-btn", "Add friend", x + w - 22 - aw, y + 252, aw, 44) && !addName.isBlank()) {
             Friends.add(addName);
             addName = "";
         }
@@ -140,7 +156,7 @@ final class FriendsPage implements Page {
         Friends.pageOpen();
         Friends.setChatOpen(true);
 
-        List<Friends.Request> reqs = Friends.requests();
+        List<Friends.Request> reqs = Friends.requests().stream().filter(r -> !com.krovex.client.features.FriendRequests.ignored(r.uuid())).toList();
         List<Friends.Friend> fr = Friends.friends();
         String address = Friends.inviteAddress();
 
@@ -162,6 +178,7 @@ final class FriendsPage implements Page {
             }
             ly += 50;
         } else if (!st.isEmpty()) { Kx.text(Kx.fit(st, w - 8, Kx.sz(13), 600), x + 4, ly, Kx.sz(13), 600, Kx.SUB); ly += 26; }
+        if (Party.inParty()) ly = partyCard(x, ly, w) + 10;
 
         float rh = 64, gap = 10;
         int count = reqs.size() + fr.size();
@@ -202,6 +219,29 @@ final class FriendsPage implements Page {
                 float cw = Ui.pillW("Chat");
                 rx -= 8 + cw;
                 if (Ui.smallPill("fr-chat-" + i, "Chat", rx, py, cw, 40)) open = f.uuid();
+                if (Party.invitedBy(f.uuid())) {
+                    float pw = Ui.pillW("Accept party");
+                    rx -= 8 + pw;
+                    if (Ui.whitePill("fr-pacc-" + i, "Accept party", rx, py, pw, 40)) Party.accept(f.uuid());
+                } else if (Party.leading() && Party.with(f.uuid())) {
+                    // not "Remove": that is the pill at the end of the row, which removes the friend
+                    float pw = Ui.pillW("Kick");
+                    rx -= 8 + pw;
+                    if (Kx.hover("fr-kick-" + i + "#tip", rx, py, pw, 40)) Kx.tip("Remove " + f.name() + " from your party", rx, py, false);
+                    if (Ui.smallPill("fr-kick-" + i, "Kick", rx, py, pw, 40)) {
+                        Party.kick(f.uuid());
+                        Kx.toast(f.name() + " is no longer in your party", f.uuid());
+                    }
+                } else if (f.online() && !Party.with(f.uuid()) && Party.leader().isEmpty()) {
+                    boolean waiting = Party.invited(f.uuid());
+                    String pl = waiting ? "Invited" : "Party";
+                    float pw = Ui.pillW(pl);
+                    rx -= 8 + pw;
+                    if (Kx.hover("fr-party-" + i + "#tip", rx, py, pw, 40))
+                        Kx.tip(waiting ? "Waiting for " + f.name() + " to accept" : "Play together: " + f.name()
+                                + " gets a Join link every time you join a server", rx, py, false);
+                    if (pill("fr-party-" + i, pl, rx, py, pw, 40, !waiting)) Party.invite(f.uuid(), f.name());
+                }
                 if (f.online()) {
                     float iw = Ui.pillW("Invite");
                     rx -= 8 + iw;
@@ -209,7 +249,7 @@ final class FriendsPage implements Page {
                         Kx.tip("Join a multiplayer server first, then you can invite friends to it", rx, py, false);
                     if (pill("fr-inv-" + i, "Invite", rx, py, iw, 40, !address.isEmpty())) {
                         Friends.sendInvite(f.uuid(), address);
-                        Kx.toast("Inviting " + f.name() + " to " + address);
+                        Kx.toast("Inviting " + f.name() + " to " + StreamerMode.address(address), f.uuid());
                     }
                 }
                 Friends.Message inv = Friends.activeInvite(f.uuid());
@@ -224,8 +264,11 @@ final class FriendsPage implements Page {
                     if (Ui.whitePill("fr-join-" + i, "Join", rx, py, jw, 40)) FriendChat.askJoin(f.server(), f.name(), false);
                 }
             }
-            // the rest of the row opens the conversation (drawn after the buttons so they take their own clicks)
+            // the name opens the profile card, the rest of the row the conversation (after the buttons: they take their own clicks)
             float tw = Math.max(60, rx - 12 - (x + 36));
+            float pw0 = Math.min(tw, Kx.textW(Kx.fit(f.name(), tw, 15, 800), 15, 800)) + 36;
+            if (Kx.hover("fr-prof-" + i + "#tip", x + 8, ry + 8, pw0, 26)) Kx.tip("See " + f.name() + "'s profile", x + 8, ry + 8, false);
+            if (Kx.area("fr-prof-" + i, x + 8, ry + 8, pw0, 26)) profile = f.uuid();
             if (f.mutual()) {
                 String id = "fr-open-" + i;
                 float hv = Kx.fade(id + "#h", Kx.hover(id, x, ry, rx - 8 - x, rh), .15f);
@@ -243,7 +286,9 @@ final class FriendsPage implements Page {
             if (f.offline()) Kx.chip("OFFLINE ACCOUNT", nx, ry + 12, Kx.CHIP, 10);
             String line = !f.mutual() ? "Waiting for them to add you back"
                     : unread > 0 ? (unread == 1 ? "1 new message" : unread + " new messages")
-                    : !f.online() ? "Offline"
+                    : Party.with(f.uuid()) && !f.online() ? "In your party \u00b7 offline"
+                    : !f.online() ? (f.agoMs() >= 0 ? "Last online " + ago(f.agoMs()) : "Offline")
+                    : Party.with(f.uuid()) ? "In your party" + (f.server().isEmpty() ? "" : " \u00b7 " + StreamerMode.friend(f.server()))
                     : f.server().isEmpty() ? "Online" : "Playing on " + com.krovex.client.features.StreamerMode.friend(f.server());
             Kx.text(Kx.fit(line, tw, Kx.sz(13), 500), x + 36, ry + 36, Kx.sz(13), 500, Kx.SUB);
             ry += rh + gap;
@@ -254,6 +299,159 @@ final class FriendsPage implements Page {
                 x + 4, ry + 4, w - 8, Kx.sz(12), 500, Kx.SUB, 1.5f);
         Kx.endScroll();
         if (open != null) openChat(open);
+        if (profile != null) drawProfile(x, y, w, h);
+    }
+
+    // ------------------------------------------------------------------------------------------------ party
+
+    /** "Your party" / "In X's party" card above the list. Returns its bottom. */
+    private static float partyCard(float x, float y, float w) {
+        float h = 64, py = y + (h - 40) / 2;
+        Kx.glass(x, y, w, h, 20);
+        Kx.rectRaw(x + 18, y + 18, 10, 10, 5, Kx.solid(0xFF4ADE80));
+        float rx = x + w - 18;
+        String title, line;
+        if (Party.leading()) {
+            title = "Your party";
+            line = "With " + String.join(", ", Party.members().values()) + ". They get a Join link when you join a server.";
+            float ew = Ui.pillW("End party");
+            rx -= ew;
+            if (Ui.smallPill("fr-party-end", "End party", rx, py, ew, 40)) Party.leave();
+        } else {
+            title = "In " + Party.leaderName() + "'s party";
+            String addr = Party.leaderAddress();
+            line = addr.isEmpty() ? "You get a Join link when they join a server." : "They are on " + StreamerMode.address(addr) + ".";
+            float lw = Ui.pillW("Leave");
+            rx -= lw;
+            if (Ui.smallPill("fr-party-leave", "Leave", rx, py, lw, 40)) Party.leave();
+            if (!addr.isEmpty() && FriendChat.joinable(addr)) {
+                float jw = Ui.pillW("Join");
+                rx -= 8 + jw;
+                if (Ui.whitePill("fr-party-join", "Join", rx, py, jw, 40)) FriendChat.askJoin(addr, Party.leaderName(), true);
+            }
+        }
+        float tw = rx - 12 - (x + 36);
+        Kx.text(Kx.fit(title, tw, 15, 800), x + 36, y + 14, 15, 800, 0xFFFFFFFF);
+        Kx.text(Kx.fit(line, tw, Kx.sz(13), 500), x + 36, y + 36, Kx.sz(13), 500, Kx.SUB);
+        return y + h;
+    }
+
+    // ------------------------------------------------------------------------------------------------ profile card
+
+    private void drawProfile(float x, float y, float w, float h) {
+        Friends.Friend f = Friends.friend(profile);
+        if (f == null) { profile = null; return; }
+        Kx.beginModal();
+        try {
+            Kx.rect(x - 8, y - 8, w + 16, h + 16, 22, 0x99000000);
+            float cw = Math.min(460, w - 40), ch = 360, cx = x + (w - cw) / 2, cy = y + Math.max(20, (h - ch) / 2);
+            Kx.glass(cx, cy, cw, ch, 24);
+            float face = 72;
+            face(f.uuid(), cx + 24, cy + 24, face);
+            float tx = cx + 24 + face + 18, tw = cw - (tx - cx) - 24;
+            Kx.text(Kx.fit(f.name(), tw, 20, 800), tx, cy + 30, 20, 800, 0xFFFFFFFF);
+            int dot = !f.mutual() ? 0xFF6B6B80 : f.online() ? 0xFF4ADE80 : 0xFF8A8A99;
+            Kx.rectRaw(tx, cy + 64, 10, 10, 5, Kx.solid(dot));
+            String status = !f.mutual() ? "Waiting for them to add you back"
+                    : f.online() ? (f.server().isEmpty() ? "Online now" : "Online \u00b7 playing on " + StreamerMode.friend(f.server()))
+                    : f.agoMs() >= 0 ? "Last online " + ago(f.agoMs()) : "Offline";
+            Kx.text(Kx.fit(status, tw - 16, Kx.sz(13), 600), tx + 16, cy + 60, Kx.sz(13), 600, Kx.SUB);
+            if (Party.with(f.uuid())) Kx.chip("IN YOUR PARTY", tx, cy + 82, Kx.CHIP, 10);
+            else if (f.offline()) Kx.chip("OFFLINE ACCOUNT", tx, cy + 82, Kx.CHIP, 10);
+
+            // what they wear (from the cape server)
+            float oy = cy + 124;
+            Kx.text("KROVEX OUTFIT", cx + 24, oy, Kx.sz(11), 800, Kx.SUB);
+            int[] o = CapeSync.profileOutfit(java.util.UUID.fromString(dashed(f.uuid())));
+            oy += 22;
+            if (o == null) Kx.text("Loading...", cx + 24, oy, Kx.sz(13), 600, 0xFFFFFFFF);
+            else {
+                int cape = o[0];
+                float cap = 0;
+                if (cape >= 0) { drawCape(cape, cx + 24, oy, 36, 58); cap = 50; }
+                String capeName = cape < 0 ? "None" : Capes.nameOf(cape);
+                String[][] rows = {{"Cape", capeName}, {"Wings", o[1] == Outfits.WING_SKY && o.length > 5 ? "Sky: " + com.krovex.client.features.SkyCloth.name(o[5]) : name(Outfits.WING_NAMES, o[1])}, {"Hat", name(Outfits.HAT_NAMES, o[2])},
+                        {"Pet", name(Pets.NAMES, o[3])}, {"Trail", name(Trails.NAMES, o[4])}};
+                boolean any = cape >= 0 || o[1] > 0 || o[2] > 0 || o[3] > 0 || o[4] > 0;
+                float lx = cx + 24 + cap, lw = cw - 48 - cap;
+                if (!any) Kx.text("Not wearing any Krovex cosmetics right now.", lx, oy, Kx.sz(13), 500, Kx.SUB);
+                else for (int i = 0; i < rows.length; i++) {
+                    float ry = oy + i * 22;
+                    Kx.text(rows[i][0], lx, ry, Kx.sz(13), 600, Kx.SUB);
+                    Kx.text(Kx.fit(rows[i][1], lw - 70, Kx.sz(13), 700), lx + 70, ry, Kx.sz(13), 700, 0xFFFFFFFF);
+                }
+            }
+
+            // buttons
+            float by = cy + ch - 24 - 40, bx = cx + cw - 24;
+            float clw = Ui.pillW("Close");
+            bx -= clw;
+            boolean close = Ui.smallPill("fr-prof-close", "Close", bx, by, clw, 40);
+            if (f.mutual()) {
+                float mw = Ui.pillW("Chat");
+                bx -= 8 + mw;
+                if (Ui.smallPill("fr-prof-chat", "Chat", bx, by, mw, 40)) { profile = null; openChat(f.uuid()); return; }
+                if (Party.invitedBy(f.uuid())) {
+                    float pw = Ui.pillW("Accept party");
+                    bx -= 8 + pw;
+                    if (Ui.whitePill("fr-prof-pacc", "Accept party", bx, by, pw, 40)) Party.accept(f.uuid());
+                } else if (f.online() && !Party.with(f.uuid()) && Party.leader().isEmpty()) {
+                    boolean waiting = Party.invited(f.uuid());
+                    String pl = waiting ? "Invited" : "Invite to party";
+                    float pw = Ui.pillW(pl);
+                    bx -= 8 + pw;
+                    if (pill("fr-prof-party", pl, bx, by, pw, 40, !waiting)) Party.invite(f.uuid(), f.name());
+                }
+                if (f.online() && joinable(f.server())) {
+                    float jw = Ui.pillW("Join");
+                    bx -= 8 + jw;
+                    if (Ui.whitePill("fr-prof-join", "Join", bx, by, jw, 40)) { profile = null; FriendChat.askJoin(f.server(), f.name(), false); return; }
+                }
+            }
+            Kx.area("fr-prof-card", cx, cy, cw, ch);                       // the card itself swallows clicks
+            if (close || Kx.area("fr-prof-bg", x - 8, y - 8, w + 16, h + 16)) profile = null;
+        } finally {
+            Kx.endModal();
+        }
+    }
+
+    private static String name(String[] names, int i) { return i > 0 && i < names.length ? names[i] : "None"; }
+
+    private static String dashed(String u) {
+        return u.length() != 32 ? u : u.substring(0, 8) + "-" + u.substring(8, 12) + "-" + u.substring(12, 16) + "-" + u.substring(16, 20) + "-" + u.substring(20);
+    }
+
+    static String ago(long ms) {
+        long m = ms / 60_000;
+        if (m < 1) return "just now";
+        if (m < 60) return m + (m == 1 ? " minute ago" : " minutes ago");
+        long hr = m / 60;
+        if (hr < 24) return hr + (hr == 1 ? " hour ago" : " hours ago");
+        long d = hr / 24;
+        return d + (d == 1 ? " day ago" : " days ago");
+    }
+
+    private static void face(String uuid, float x, float y, float size) {
+        Kx.rect(x, y, size, size, 16, Kx.grad(145, Kx.L2, Kx.ACC3));
+        try {
+            var m = Kx.c.getMatrices();
+            m.pushMatrix();
+            m.translate(Kx.px(x + 8), Kx.px(y + 8));
+            RealmsUtil.drawPlayerHead(Kx.c, 0, 0, Math.round(Kx.px(size - 16)), java.util.UUID.fromString(dashed(uuid)));
+            m.popMatrix();
+        } catch (IllegalArgumentException ignored) {}
+        Kx.outline(x, y, size, size, 16, 1, 0x4DFFFFFF);
+    }
+
+    private static void drawCape(int style, float x, float y, float w, float h) {
+        Identifier id = Capes.texture(style);
+        if (id == null) return;
+        var m = Kx.c.getMatrices();
+        m.pushMatrix();
+        m.translate(Kx.px(x), Kx.px(y));
+        m.scale(Kx.px(w) / 10f, Kx.px(h) / 16f);
+        Kx.c.drawTexture(RenderPipelines.GUI_TEXTURED, id, 0, 0, 1f, 1f, 10, 16, 64, 32, Kx.raw(0xFFFFFFFF));
+        m.popMatrix();
     }
 
     private static boolean joinable(String server) {
@@ -289,7 +487,7 @@ final class FriendsPage implements Page {
                 Kx.tip("Join a multiplayer server first, then you can invite friends to it", rx, y + 12, false);
             if (pill("fr-chat-inv", "Invite", rx, y + 12, iw, 40, !address.isEmpty())) {
                 Friends.sendInvite(f.uuid(), address);
-                Kx.toast("Inviting " + f.name() + " to " + address);
+                Kx.toast("Inviting " + f.name() + " to " + StreamerMode.address(address), f.uuid());
             }
             rx -= 8;
         }

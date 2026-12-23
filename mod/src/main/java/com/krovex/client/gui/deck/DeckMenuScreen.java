@@ -430,8 +430,11 @@ public final class DeckMenuScreen extends KxMenuScreen {
             pendingSettingsTab = null;
         }
         boolean configs = DeckConfigs.PAGE.equals(hosted);          // drawn with the deck engine, not the classic page
+        boolean packs = DeckPackMaker.PAGE.equals(hosted);          // the Pack Maker too
+        boolean mods = DeckMods.PAGE.equals(hosted);                // and the Mod Menu page
         if (!configs) DeckConfigs.reset();
-        Page hostedPage = hosted == null || configs ? null : pageFor(hosted);
+        if (!packs) DeckPackMaker.reset();
+        Page hostedPage = hosted == null || configs || packs || mods ? null : pageFor(hosted);
         if (hostedPage != null && hostedPage.modal()) Kx.modalComing();
         float rise = DeckAnim.rise(0);
         DeckGfx.begin(frameCtx != null ? frameCtx : Kx.c, frameMouseX, frameMouseY);
@@ -449,6 +452,11 @@ public final class DeckMenuScreen extends KxMenuScreen {
                 safe(DeckAside::draw);
             } else if (configs) {
                 safe(DeckConfigs::draw);
+            } else if (packs) {
+                safe(DeckPackMaker::draw);
+            } else if (mods) {
+                safe(() -> DeckMods.draw(HOST_X0, BODY_T + 12, HOST_X1 - HOST_X0, FOOT_T - 10 - BODY_T - 12, FOOT_CY,
+                        HOST_X1 - HOST_X0 - DeckType.width(Style.VALUE, "beta \u00b7 v" + version()) - 16));
             } else {
                 float u = Kx.u;
                 hostRect[0] = DeckGfx.physX(HOST_X0) / u;
@@ -466,7 +474,18 @@ public final class DeckMenuScreen extends KxMenuScreen {
             if (!Kx.confirmOpen()) DeckHits.applyCursor();
             DeckGfx.end();
         }
-        if (hostedPage == null && !configs && DeckAside.hasKxPreview()) {
+        if (packs) {
+            // the Pack Maker's preview pictures are GPU textures: drawn with Kx right after the deck frame
+            Kx.pushAlpha(rise);
+            try {
+                DeckPackMaker.drawPictures();
+            } catch (RuntimeException e) {
+                if (!warned) { warned = true; LOG.warn("Krovex Pack Maker preview failed", e); }
+            } finally {
+                Kx.popAlpha();
+            }
+        }
+        if (hostedPage == null && !configs && !packs && !mods && DeckAside.hasKxPreview()) {
             // the aside's real module preview is Kx drawing: between the two deck passes, then the live chip on top
             Kx.pushAlpha(rise);
             try {
@@ -721,7 +740,7 @@ public final class DeckMenuScreen extends KxMenuScreen {
             float ax = GRID_LEFT + DeckType.width(Style.HEADING, title) + DeckType.space(Style.HEADING);
             DeckType.draw(Style.HEADING_EM, accent, ax, HEADING_CY, DeckTheme.MUTED);
         }
-        if (pills) categoryPills();
+        if (pills) allOffPill(categoryPills());
         if (back) backPill();
         DeckGfx.rect(IN_X, DIVIDER_Y, IN_R - IN_X, 1, DeckTheme.LINE);
     }
@@ -731,9 +750,10 @@ public final class DeckMenuScreen extends KxMenuScreen {
         return null;
     }
 
-    private void categoryPills() {
+    /** Returns the left edge of the group. */
+    private float categoryPills() {
         List<DeckModules.Category> cats = DeckModules.categories();
-        if (cats.isEmpty()) return;
+        if (cats.isEmpty()) return RIGHT;
         float[] pw = new float[cats.size()];
         float groupW = 10;
         for (int i = 0; i < cats.size(); i++) {
@@ -754,6 +774,17 @@ public final class DeckMenuScreen extends KxMenuScreen {
             DeckHits.add(id, x, PILL_Y, pw[i], PILL_H, Cursor.HAND, () -> pickCategory(c.key()));
             x += pw[i] + PILL_GAP;
         }
+        return gx;
+    }
+
+    /** "Turn all off" / "Turn back on", left of the category pills, drawn like the Back pill. */
+    private void allOffPill(float right) {
+        String label = com.krovex.client.gui.kx.menu.ModulesPage.allOffLabel(this);
+        float pw = DeckType.width(Style.PILL, label) + 2 * PILL_PAD, gx = right - RIGHT_GAP - pw - 10;
+        DeckGfx.box(gx, PILLS_GROUP_Y, pw + 10, PILLS_GROUP_H, DeckTheme.R_CATEGORY_GROUP, Grad.solid(DeckTheme.CHIP_BG), DeckTheme.LINE, 0);
+        boolean over = DeckHits.isTop("shell:alloff");
+        DeckType.draw(Style.PILL, label, gx + 5 + PILL_PAD, PILL_CY, over ? DeckTheme.TEXT : DeckTheme.TEXT_2);
+        DeckHits.add("shell:alloff", gx + 5, PILL_Y, pw, PILL_H, Cursor.HAND, () -> com.krovex.client.gui.kx.menu.ModulesPage.allOffPressed(this));
     }
 
     private void pickCategory(String key) {
@@ -801,6 +832,15 @@ public final class DeckMenuScreen extends KxMenuScreen {
     /** The Krovex K (one solid outline in a 30 x 28 box), the same as the launcher's DeckIcons.kShape and the app icon. */
     private static final double[][] K = {{2, 1}, {9, 1}, {7.5, 12}, {21, 1}, {29, 1}, {15.5, 13}, {26, 27}, {17.5, 27},
             {9.8, 16.8}, {8.4, 27}, {1.5, 27}};
+    /** The same outline as a filled icon (24 x 24). */
+    public static final String K_ICON = kIcon();
+
+    private static String kIcon() {
+        StringBuilder b = new StringBuilder();
+        for (double[] p : K) b.append(b.isEmpty() ? 'M' : 'L').append(Math.round(p[0] * 80) / 100.0).append(' ').append(Math.round(p[1] * 80 + 80) / 100.0);
+        return b.append('Z').toString();
+    }
+
     private static final int K_FROM = 0xFFFFFFFF, K_TO = 0xFFC9CDE0;
 
     static int[] kLogo(int w, int h) {
@@ -886,7 +926,7 @@ public final class DeckMenuScreen extends KxMenuScreen {
      */
     @Override
     public void close() {
-        if (DeckState.searchFocused && menuKeyDown()) return;
+        if ((DeckState.searchFocused || DeckMods.PAGE.equals(hosted) && DeckMods.typing()) && menuKeyDown()) return;
         closeMenu();
     }
 
@@ -916,6 +956,23 @@ public final class DeckMenuScreen extends KxMenuScreen {
             }
             return true;
         }
+        if (DeckPackMaker.PAGE.equals(hosted)) {
+            if (click.button() == 0) {
+                DeckState.mouseDown = true;
+                DeckState.searchFocused = "shell:search".equals(top);
+                DeckPackMaker.pressed(top);
+                safeBool(DeckHits::press);
+            }
+            return true;
+        }
+        if (DeckMods.PAGE.equals(hosted)) {
+            if (click.button() == 0) {
+                DeckState.searchFocused = "shell:search".equals(top);
+                DeckMods.pressed(top);
+                safeBool(DeckHits::press);
+            }
+            return true;
+        }
         Page hp = hostedPage();
         if (hp != null && hp.modal()) { Kx.mousePressed(click.x(), click.y(), click.button()); return true; }
         if (click.button() == 0) {
@@ -940,6 +997,7 @@ public final class DeckMenuScreen extends KxMenuScreen {
         if (click.button() == 0) {
             DeckState.mouseDown = false;
             safe(DeckGrid::mouseReleased);
+            DeckMods.released();
         }
         Kx.mouseReleased(click.x(), click.y(), click.button());
         return true;
@@ -964,6 +1022,14 @@ public final class DeckMenuScreen extends KxMenuScreen {
             DeckConfigs.wheel((float) vertical);
             return true;
         }
+        if (!Kx.confirmOpen() && DeckPackMaker.PAGE.equals(hosted)) {
+            DeckPackMaker.wheel((float) vertical);
+            return true;
+        }
+        if (!Kx.confirmOpen() && DeckMods.PAGE.equals(hosted)) {
+            DeckMods.wheel((float) vertical);
+            return true;
+        }
         Kx.scrolled(vertical);
         return true;
     }
@@ -973,6 +1039,14 @@ public final class DeckMenuScreen extends KxMenuScreen {
         if (Kx.confirmOpen()) return super.keyPressed(input);
         int key = input.key();
         if (DeckConfigs.PAGE.equals(hosted) && !DeckState.searchFocused && DeckConfigs.key(key, input.modifiers())) {
+            swallowChar = false;
+            return true;
+        }
+        if (DeckPackMaker.PAGE.equals(hosted) && !DeckState.searchFocused && DeckPackMaker.key(key, input.modifiers())) {
+            swallowChar = false;
+            return true;
+        }
+        if (DeckMods.PAGE.equals(hosted) && !DeckState.searchFocused && DeckMods.key(input)) {
             swallowChar = false;
             return true;
         }
@@ -1031,6 +1105,14 @@ public final class DeckMenuScreen extends KxMenuScreen {
         if (swallowChar) { swallowChar = false; return true; }
         if (DeckConfigs.PAGE.equals(hosted) && !DeckState.searchFocused && DeckConfigs.busy()) {
             if (input.isValidChar()) DeckConfigs.type(input.asString());
+            return true;
+        }
+        if (DeckPackMaker.PAGE.equals(hosted) && !DeckState.searchFocused && DeckPackMaker.busy()) {
+            if (input.isValidChar()) DeckPackMaker.type(input.asString());
+            return true;
+        }
+        if (DeckMods.PAGE.equals(hosted) && !DeckState.searchFocused) {      // typing searches the mods
+            if (input.isValidChar()) DeckMods.type(input.asString());
             return true;
         }
         if (DeckState.listeningId != null) return true;           // typed characters never reach the search while listening

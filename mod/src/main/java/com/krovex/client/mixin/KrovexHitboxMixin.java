@@ -1,8 +1,8 @@
 package com.krovex.client.mixin;
 
+import com.krovex.client.features.BlockOutline;
 import com.krovex.client.features.BlockOverlay;
 import com.krovex.client.features.CombatVisuals;
-import com.krovex.client.features.Features;
 import com.krovex.client.features.Stage;
 import net.minecraft.client.render.DrawStyle;
 import net.minecraft.util.math.BlockPos;
@@ -23,8 +23,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * method_23099 = DebugRenderer.render(Frustum, double, double, double, float), called every frame from WorldRenderer
  * inside the gizmo scope.
  *
- * The Block Outline and Block Overlay previews draw their own lines / fill here too: vanilla's target outline is left
- * out in Adventure or with the HUD hidden, and outline mods replace it, which left the preview block bare.
+ * Block Outline adds its lines here too, in game and in the preview. The previews of Block Outline and Block Overlay also
+ * show in Adventure or with the HUD hidden, where Minecraft wants no outline.
  */
 @Mixin(DebugRenderer.class)
 abstract class KrovexHitboxMixin {
@@ -32,6 +32,7 @@ abstract class KrovexHitboxMixin {
 
     @Inject(method = "method_23099", at = @At("TAIL"), remap = false, require = 0)
     private void krovexHitboxes(Frustum frustum, double x, double y, double z, float tickProgress, CallbackInfo ci) {
+        BlockOutline.collect();
         krovexPreviewBlock();
         if (!CombatVisuals.hitboxes()) return;
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -44,7 +45,7 @@ abstract class KrovexHitboxMixin {
     private void krovexPreviewBlock() {
         MinecraftClient mc = MinecraftClient.getInstance();
         boolean fill = BlockOverlay.ID.equals(Stage.id());
-        if (!fill && !"block-outline".equals(Stage.id()) || mc.world == null) return;
+        if (!fill && (!BlockOutline.ID.equals(Stage.id()) || BlockOutline.drawn()) || mc.world == null) return;
         var target = Stage.target();
         if (target == null) return;
         BlockPos at = target.getBlockPos();
@@ -55,8 +56,6 @@ abstract class KrovexHitboxMixin {
                     new net.minecraft.util.math.Box(x1, y1, z1, x2, y2, z2).offset(at).expand(.003), DrawStyle.filled(BlockOverlay.colour())));
             return;
         }
-        float scale = Math.max(1f, mc.getWindow().getFramebufferWidth() / 1920f);       // the same width as in game
-        GizmoDrawing.box(shape.getBoundingBox().offset(at).expand(.003),
-                DrawStyle.stroked(0xFF000000 | Features.blockOutlineColour(), Features.blockOutlineWidth() * scale));
+        BlockOutline.lines(shape, at);
     }
 }

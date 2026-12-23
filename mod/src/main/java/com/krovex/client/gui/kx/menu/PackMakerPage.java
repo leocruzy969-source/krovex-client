@@ -21,7 +21,7 @@ import java.util.Map;
 import static com.krovex.client.packmaker.PackMaker.r;
 
 /**
- * Pack Maker (Main.dc.html isPack): 12 steps on the left (step pills, the step's controls, Back / Reset to default /
+ * Pack Maker (Main.dc.html isPack): 11 steps on the left (step pills, the step's controls, Back / Reset to default /
  * Next), the preview on the right (cover card, line-up and enchant glint made from the exact pictures that go in the
  * zip, progress with Cancel, "Saved to resourcepacks" with Open folder, Make pack / Make and turn on / Try it) and the
  * "Replace &lt;name&gt;?" question. The settings, defaults and files are the web Pack Maker's (see packmaker/*).
@@ -30,12 +30,11 @@ final class PackMakerPage implements Page {
     private static final String[][] STEPS = {{"Pack", "Name, type and colour"}, {"Start", "New pack, or recolor one you have"},
             {"Items", "What gets recolored"}, {"Animation", "Make items move"}, {"Held size", "How big items look in your hand"},
             {"HUD", "Hotbar, crosshair and bars"}, {"Inventory", "Clear screens"}, {"Sky", "Drawn in your pack colour"},
-            {"Effects", "Glint, fire and outlines"}, {"Sounds", "Mute or swap sounds"}, {"Recipes", "Save and share these settings"},
-            {"Line", "One pack per colour"}};
+            {"Effects", "Glint, fire and outlines"}, {"Sounds", "Mute or swap sounds"}, {"Recipes", "Save and share these settings"}};
     private static final String[][] ITEMS = {{"Swords", "iSword"}, {"Spears", "iSpear"}, {"Mace", "iMace"}, {"Axes", "iAxe"}, {"Pickaxes", "iPick"},
             {"Armor icons", "iArmor"}, {"Worn armor", "iWorn"}, {"Totem", "iTotem"}, {"Ender pearl", "iPearl"}, {"Golden apples", "iApple"}, {"Steak", "iSteak"},
             {"Bow", "iBow"}, {"Crossbow", "iCrossbow"}, {"Trident", "iTrident"}, {"Arrows", "iArrow"}, {"Elytra", "iElytra"},
-            {"End crystal", "iCrystal"}, {"Projectiles", "iProj"}, {"Shovels", "iShovel"}, {"Hoes", "iHoe"}};
+            {"End crystal", "iCrystal"}, {"Projectiles", "iProj"}, {"Shovels", "iShovel"}, {"Hoes", "iHoe"}, {"Shield", "iShield"}, {"Rod, shears", "iUtil"}};
     private static final Map<String, String> LABELS = Map.ofEntries(Map.entry("sword", "Sword"), Map.entry("spear", "Spear"), Map.entry("mace", "Mace"),
             Map.entry("axe", "Axe"), Map.entry("pickaxe", "Pickaxe"), Map.entry("bow", "Bow"), Map.entry("trident", "Trident"), Map.entry("helmet", "Helmet"),
             Map.entry("chestplate", "Chestplate"), Map.entry("totem", "Totem"), Map.entry("pearl", "Pearl"), Map.entry("apple", "Apple"), Map.entry("steak", "Steak"));
@@ -91,7 +90,8 @@ final class PackMakerPage implements Page {
     private void left(float x, float y, float w, float h) {
         Kx.glass(x, y, w, h, 26);
         float px = x + 16, pw = w - 32, cy = y + 16;
-        // step pills
+        // step pills (an old step number past the last step, e.g. the removed "Line" step, falls back to the last one)
+        if (PackMaker.step < 0 || PackMaker.step >= STEPS.length) PackMaker.step = Math.clamp(PackMaker.step, 0, STEPS.length - 1);
         float sx = px;
         for (int i = 0; i < STEPS.length; i++) {
             String label = (i + 1) + " " + STEPS[i][0];
@@ -132,6 +132,9 @@ final class PackMakerPage implements Page {
         if (Ui.smallPill("pm-reset", "Reset to default", px + (pw - rsw) / 2, bottomY, rsw, 44))
             Kx.confirmReset("Every Pack Maker setting goes back to default. Packs you already made are not touched.", () -> {
                 PackMaker.reset();
+                hexText.clear();
+                Kx.scrollTo("pm-ctls", 0);
+                Kx.scrollTo("pm-right", 0);
                 Kx.toast("Reset to default");
             });
     }
@@ -155,7 +158,8 @@ final class PackMakerPage implements Page {
             }
             case 1 -> {
                 y = choiceRaw("base", "Starting point", null, new String[][] {{"new", "New pack"}, {"recolor", "Recolor a pack"}},
-                        PackMaker.recolor ? "recolor" : "new", v -> { PackMaker.recolor = v.equals("recolor"); if (PackMaker.recolor) scanPacks(); }, x, y, w) + g;
+                        PackMaker.recolor ? "recolor" : "new", v -> { PackMaker.start(v); if (PackMaker.recolor) scanPacks(); }, x, y, w) + g;
+                y = note("Want parts from several of your packs in one? That is Mix, in the new menu's Pack Maker (Settings > Menu style).", x, y, w) + g;
                 if (PackMaker.recolor) {
                     y = note("Packs in your resourcepacks folder. Every texture in the pack's colour is shifted to the new colour. Blocks, the shield and the crosshair stay as they are.", x, y, w) + g;
                     if (packs.isEmpty()) y = note("Your resourcepacks folder has no packs yet. Put a pack zip or folder there, then come back.", x, y, w) + g;
@@ -167,6 +171,7 @@ final class PackMakerPage implements Page {
                 y = choice("mats", "Materials", null, x, y, w) + g;
                 y = choice("handle", "Handles", null, x, y, w) + g;
                 y = choice("edge", "Item outline", null, x, y, w) + g;
+                y = choice("trims", "Armor trims", "Every trim material in your colour, shading kept", x, y, w) + g;
                 y = slider("hint", "Keep original colour", 0, 50, 5, "%", "How much of the item's own colour shows through", x, y, w);
             }
             case 3 -> {
@@ -187,7 +192,10 @@ final class PackMakerPage implements Page {
                 y = toggle("hearts", "Hearts in pack colour", null, x, y, w) + g;
                 y = toggle("xp", "XP bar in pack colour", null, x, y, w) + g;
                 y = toggle("armorBar", "Armor bar in pack colour", null, x, y, w) + g;
-                y = toggle("foodBar", "Hunger bar in pack colour", null, x, y, w);
+                y = toggle("foodBar", "Hunger bar in pack colour", null, x, y, w) + g;
+                y = choice("buttons", "Menu buttons", null, x, y, w) + g;
+                y = choice("textTint", "Text colour", "Colours Minecraft's own font: chat, names and item names", x, y, w) + g;
+                y = text("splash", "Title screen text", "Your own yellow title screen text (optional)", 80, x, y, w);
             }
             case 6 -> {
                 y = toggle("inv", "Clear inventory", "See-through with slot outlines", x, y, w) + g;
@@ -205,11 +213,13 @@ final class PackMakerPage implements Page {
                 y = choice("glintStyle", "Glint style", null, x, y, w) + g;
                 y = slider("glintPct", "Glint brightness", 60, 200, 5, "%", null, x, y, w) + g;
                 y = choice("fire", "Fire", null, x, y, w) + g;
+                y = choice("bedwars", "Bedwars blocks", "Wool, terracotta, end stone and glass, team colours kept", x, y, w) + g;
                 y = choice("blockLine", "Block outline", r.s("ver").equals("75") ? null : "Only on 1.21.11. Not added for a version range.", x, y, w) + g;
                 y = slider("lineW", "Outline thickness", 1, 4, .5f, "x", null, x, y, w) + g;
                 y = toggle("particles", "Themed hit particles", null, x, y, w) + g;
                 y = toggle("pumpkin", "Clear pumpkin overlay", null, x, y, w) + g;
-                y = toggle("rain", "Hide rain", null, x, y, w);
+                y = toggle("rain", "Hide rain", null, x, y, w) + g;
+                y = toggle("clearView", "Clear vignette, water and snow", "No dark screen edges, underwater tint or powder snow frost", x, y, w);
             }
             case 9 -> {
                 for (String[] q : PackBuilder.SOUNDS) {
@@ -223,11 +233,6 @@ final class PackMakerPage implements Page {
                 y = note("Your own sound must be an .ogg file. Sound files are not kept in recipes.", x, y, w);
             }
             case 10 -> y = recipes(x, y, w, g);
-            case 11 -> {
-                y = lineGrid(x, y, w) + g;
-                y = buttons(new String[] {"Make line"}, new boolean[] {true}, x, y, w, i -> PackMaker.makeLine()) + g;
-                y = note("Uses every setting above. Each pack is saved as its own zip in resourcepacks.", x, y, w);
-            }
             default -> { }
         }
         return y;
@@ -397,27 +402,6 @@ final class PackMakerPage implements Page {
         return y + ((ITEMS.length + 2) / 3) * 46 - 6;
     }
 
-    private float lineGrid(float x, float y, float w) {
-        Kx.text("Colours", x, y, 14, 800, 0xFFFFFFFF);
-        y += 24;
-        float cw = (w - 12) / 3;
-        int n = Recipe.PRESETS.size();
-        for (int i = 0; i < n; i++) {
-            Recipe.Preset p = Recipe.PRESETS.get(i);
-            float cx = x + (i % 3) * (cw + 6), cy = y + (i / 3) * 46;
-            String id = "pm-l-" + i;
-            boolean on = PackMaker.line[i];
-            boolean over = Kx.hover(id, cx, cy, cw, 40);
-            Kx.box(cx, cy, cw, 40, 14, on ? Kx.on() : Kx.solid(OFF_BG), 1, 0x33FFFFFF);
-            if (Kx.fade(id + "#h", over, .15f) > 0 && !on) Kx.rect(cx, cy, cw, 40, 14, 0x1EFFFFFF);
-            Kx.rect(cx + 11, cy + 10, 20, 20, 10, 0x66FFFFFF);
-            Kx.rectRaw(cx + 12, cy + 11, 18, 18, 9, p.two() ? lin(135, a(rgb(p.c1())), a(rgb(p.c2()))) : Gradient.solid(a(rgb(p.c1()))));
-            Kx.text(p.theme(), cx + 12 + 18 + 8, cy + (40 - Kx.sz(12)) / 2, Kx.sz(12), 700, 0xFFFFFFFF);
-            if (Kx.area(id, cx, cy, cw, 40)) PackMaker.line[i] = !on;
-        }
-        return y + ((n + 2) / 3) * 46 - 6;
-    }
-
     private float buttons(String[] labels, boolean[] primary, float x, float y, float w, java.util.function.IntConsumer click) {
         float bx = x;
         for (int i = 0; i < labels.length; i++) {
@@ -473,10 +457,10 @@ final class PackMakerPage implements Page {
                 PackMaker.apply(Recipe.decode(PackMaker.code));
                 Kx.toast("Recipe loaded");
             } catch (IllegalArgumentException e) {
-                Kx.toast(e.getMessage());
+                Kx.toastFailed(e.getMessage());
             }
         }) + g;
-        y = note("Recipe codes work in the Pack Maker website too.", x, y, w) + g;
+        y = note("Send your recipe code to a friend, or load it on another PC.", x, y, w) + g;
         List<PackMaker.Saved> saved = PackMaker.saved();
         if (!saved.isEmpty()) {
             Ui.label("SAVED ON THIS DEVICE", x + 4, y);
@@ -491,7 +475,7 @@ final class PackMakerPage implements Page {
                         try { Files.deleteIfExists(s.file()); } catch (Exception ignored) { }
                     });
                 if (Ui.smallPill("pm-sv-load-" + s.file(), "Load", x + w - 8 - dw - 8 - lw, y + 8, lw, 36)) {
-                    if (PackMaker.load(s.file())) Kx.toast("Recipe loaded"); else Kx.toast("That file is not a recipe file from this page.");
+                    if (PackMaker.load(s.file())) Kx.toast("Recipe loaded"); else Kx.toastFailed("That file is not a recipe file from this page.");
                 }
                 y += hh + 8;
             }
@@ -512,7 +496,7 @@ final class PackMakerPage implements Page {
             String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Choose a picture for your pack", null, null, "Pictures (*.png, *.jpg)", false);
             if (path == null) return;
             String err = PackMaker.setLogo(Path.of(path));
-            MinecraftClient.getInstance().execute(() -> Kx.toast(err != null ? err : "Logo added"));
+            MinecraftClient.getInstance().execute(() -> Kx.toast(err == null, err != null ? err : "Logo added"));
         });
     }
 
@@ -526,7 +510,7 @@ final class PackMakerPage implements Page {
             catch (Exception e) { ogg = false; }
             boolean ok = ogg;
             MinecraftClient.getInstance().execute(() -> {
-                if (!ok) { Kx.toast("That file is not an .ogg sound. Minecraft only plays .ogg files."); return; }
+                if (!ok) { Kx.toastFailed("That file is not an .ogg sound. Minecraft only plays .ogg files."); return; }
                 PackMaker.soundFiles.put(key, p);
                 r.set("snd_" + key, "file");
             });
@@ -542,10 +526,12 @@ final class PackMakerPage implements Page {
             String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_saveFileDialog("Save recipe file", def, null, "Recipe (*.json)");
             if (path == null) return;
             String msg;
-            try { Files.writeString(Path.of(path), json, StandardCharsets.UTF_8); msg = "Saved " + name; }
+            boolean saved = false;
+            try { Files.writeString(Path.of(path), json, StandardCharsets.UTF_8); msg = "Saved " + name; saved = true; }
             catch (Exception e) { msg = "Could not save the recipe file"; }
             String m = msg;
-            MinecraftClient.getInstance().execute(() -> Kx.toast(m));
+            boolean ok = saved;
+            MinecraftClient.getInstance().execute(() -> Kx.toast(ok, m));
         });
     }
 
@@ -553,7 +539,10 @@ final class PackMakerPage implements Page {
         chooser("krovex-pm-open", () -> {
             String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Open a recipe file", null, null, "Recipe (*.json)", false);
             if (path == null) return;
-            MinecraftClient.getInstance().execute(() -> Kx.toast(PackMaker.load(Path.of(path)) ? "Recipe loaded" : "That file is not a recipe file from this page."));
+            MinecraftClient.getInstance().execute(() -> {
+                boolean ok = PackMaker.load(Path.of(path));
+                Kx.toast(ok, ok ? "Recipe loaded" : "That file is not a recipe file from this page.");
+            });
         });
     }
 
@@ -573,9 +562,11 @@ final class PackMakerPage implements Page {
                 case "clouds" -> lin(180, a(c1), a(Px.mix(c2, Px.WHITE, 0.6)));
                 case "nebula" -> lin(135, lightA, a(c2), 0xFF0B0618);
                 case "gradient" -> lin(180, a(Px.mix(c1, Px.BLACK, 0.4)), a(Px.mix(c2, Px.WHITE, 0.5)));
+                case "aurora" -> lin(180, 0xFF05060C, a(Px.mix(c1, Px.WHITE, 0.3)), 0xFF0B0C18);
+                case "sunset" -> lin(180, a(Px.mix(c2, Px.BLACK, 0.5)), 0xFFFFAA5A);
                 default -> lin(180, 0xFF78A7FF, 0xFFB8D4FF);
             }, v.equals("stars") ? "·  ·" : "", 0xFFFFFFFF);
-            case "cross" -> new Thumb(Gradient.solid(0xFF6F9A56), switch (v) { case "plus" -> "+"; case "dot" -> "•"; case "thin" -> "⁜"; case "ring" -> "◦"; default -> "✚"; }, 0xFFFFFFFF);
+            case "cross" -> new Thumb(Gradient.solid(0xFF6F9A56), switch (v) { case "plus" -> "+"; case "dot" -> "•"; case "thin" -> "⁜"; case "ring" -> "◦"; case "x" -> "×"; case "corners" -> "⌜"; case "square" -> "□"; default -> "✚"; }, 0xFFFFFFFF);
             case "hotbar" -> new Thumb(v.equals("vanilla") ? lin(180, 0xFF8B8B8B, 0xFF4B4B4B) : Gradient.solid(v.equals("solid") ? 0xE60A0A0E : 0x590A0A0E), "▭", 0xFFFFFFFF);
             case "outline" -> new Thumb(Gradient.solid(0x800A0A0E), "▭", v.equals("pack") ? lightA : v.equals("white") ? 0xFFFFFFFF : 0xFFC8C8CD);
             case "sel" -> new Thumb(Gradient.solid(0x800A0A0E), "▢", v.equals("pack") ? lightA : 0xFFFFFFFF);
@@ -586,6 +577,7 @@ final class PackMakerPage implements Page {
             case "fire" -> new Thumb(v.equals("pack") ? lin(0, a(c1), 0x00000000 | a(c1) & 0xFFFFFF, 0x00000000)
                     : v.equals("off") ? Gradient.stops(0, new int[] {0xFFF97316, 0xFFFDE047, 0x00FDE047}, new double[] {0, .6, 1})
                     : Gradient.stops(0, new int[] {0xFFF97316, 0x00F97316, 0x00F97316}, new double[] {0, .45, 1}), "", 0);
+            case "buttons" -> new Thumb(v.equals("vanilla") ? lin(180, 0xFF8B8B8B, 0xFF4B4B4B) : v.equals("glass") ? Gradient.solid(0xE60A0A0E) : lin(180, lightA, dark), "▭", v.equals("glass") ? lightA : 0xFFFFFFFF);
             case "blockLine" -> new Thumb(Gradient.solid(0xFF86B866), "□", v.equals("pack") ? lightA : v.equals("white") ? 0xFFFFFFFF : 0xFF000000);
             default -> null;
         };

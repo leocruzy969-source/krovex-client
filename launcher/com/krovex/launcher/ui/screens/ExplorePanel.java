@@ -515,7 +515,8 @@ final class ExplorePanel extends JPanel implements DeckPage {
         run("Installing " + project.title() + "\u2026", () -> {
             Path existing = findInstalled(List.of(project)).get(project);
             if (existing != null) return new InstallResult(existing, "Already installed: " + project.title());
-            Download file = project.provider().equals("Modrinth") ? modrinthFile(project) : curseFile(project);
+            Map<?, ?> version = project.provider().equals("Modrinth") ? modrinthVersion(project) : null;
+            Download file = version != null ? modrinthFile(version) : curseFile(project);
             String name = file.filename();
             String lower = name.toLowerCase(Locale.ROOT);
             if (!name.matches("[^\\\\/:*?\"<>|]+\\.(?i:jar|zip)")
@@ -550,7 +551,17 @@ final class ExplorePanel extends JPanel implements DeckPage {
                 // The installed archive can still be recognized by its metadata or filename.
             }
             ContentIcons.remember(target, project.icon());
-            return new InstallResult(target, "Installed " + name);
+            String done = "Installed " + name;
+            if (version != null && project.type() == ContentType.MOD) {
+                try {
+                    var added = ModUpdates.addNeeded(version, folder, instance.minecraftVersion(), loader());
+                    if (!added.isEmpty()) done += added.size() == 1 ? " and the mod it needs: " + added.getFirst()
+                            : " and " + added.size() + " mods it needs: " + String.join(", ", added);
+                } catch (IOException error) {
+                    done += ". Could not check which other mods it needs: " + error.getMessage();
+                }
+            }
+            return new InstallResult(target, done);
         }, completed -> {
             installed.put(project, completed.destination());
             refreshCards();
@@ -673,10 +684,14 @@ final class ExplorePanel extends JPanel implements DeckPage {
         return names;
     }
 
-    private Download modrinthFile(Project project) throws Exception {
-        var versions = modrinthVersions(project);
-        if (versions.isEmpty()) throw new IOException("No compatible version is available.");
-        var files = objects(versions.getFirst().get("files"));
+    private Map<?, ?> modrinthVersion(Project project) throws Exception {
+        var version = ModUpdates.newest(modrinthVersions(project));
+        if (version == null) throw new IOException("No compatible version is available.");
+        return version;
+    }
+
+    private static Download modrinthFile(Map<?, ?> version) {
+        var files = objects(version.get("files"));
         var file = files.stream().filter(item -> Boolean.TRUE.equals(item.get("primary"))).findFirst()
                 .orElse(files.isEmpty() ? Map.of() : files.getFirst());
         return new Download(string(file, "filename"), string(file, "url"),

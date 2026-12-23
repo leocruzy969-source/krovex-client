@@ -43,6 +43,9 @@ public final class PackMaker {
     public static int step;
     public static boolean recolor;
     public static Path pick;
+    /** Mix: the pack each part comes from (a part that is missing keeps Minecraft's own look). Kept out of the recipe: a mix is never shared. */
+    public static boolean mix;
+    public static final Map<PackMix.Part, Path> mixParts = new java.util.EnumMap<>(PackMix.Part.class);
     /** The chosen logo (256 x 256), or null. Its data URL is in the recipe's "logo". */
     public static Img logo;
     public static final Map<String, Path> soundFiles = new HashMap<>();
@@ -54,14 +57,24 @@ public final class PackMaker {
     public static void reset() {
         r = new Recipe();
         step = 0;
-        recolor = false;
+        start("new");
         pick = null;
+        mixParts.clear();
         logo = null;
         soundFiles.clear();
         code = "";
         for (int i = 0; i < line.length; i++) line[i] = i < 6;
         made = null;
     }
+
+    /** Where the pack starts from: "new", "recolor" or "mix". */
+    public static void start(String way) {
+        recolor = way.equals("recolor");
+        mix = way.equals("mix");
+        if (mix) scanMix();
+    }
+
+    public static String start() { return mix ? "mix" : recolor ? "recolor" : "new"; }
 
     public static Path packDir() { return MinecraftClient.getInstance().getResourcePackDir(); }
     public static Path recipeDir() { return KrovexConfigPaths.configDir().resolve("pack-maker"); }
@@ -72,6 +85,8 @@ public final class PackMaker {
     public static final class Preview {
         public PmPic cover, sky;
         public final Map<String, PmPic> items = new LinkedHashMap<>(), glint = new LinkedHashMap<>();
+        /** Mix: a picture of each picked part. */
+        public final Map<PackMix.Part, PmPic> parts = new java.util.EnumMap<>(PackMix.Part.class);
         public int textures;
         public boolean hasGlint;
         void upload() {
@@ -80,6 +95,7 @@ public final class PackMaker {
         List<PmPic> all() {
             List<PmPic> l = new ArrayList<>(items.values());
             l.addAll(glint.values());
+            l.addAll(parts.values());
             if (cover != null) l.add(cover);
             if (sky != null) l.add(sky);
             return l;
@@ -92,7 +108,12 @@ public final class PackMaker {
     private static String wantKey = "", builtKey = "", runningKey;
     private static long changedAt;
 
-    private static String key() { return r.encode() + "|" + recolor + "|" + pick; }
+    private static String key() {
+        String logo = r.s("logo");
+        Recipe k = r;
+        if (logo.length() > 64) { k = r.copy(); k.set("logo", "#" + logo.length() + ":" + logo.hashCode()); }
+        return Recipe.jsonCompact(k.diff()) + "|" + recolor + "|" + pick + "|" + soundFiles + (mix ? "|" + mixParts : "");
+    }
 
     /** Called every frame the page is drawn: rebuilds the preview a moment after the settings stop changing. */
     public static void tickPreview() {
@@ -106,13 +127,14 @@ public final class PackMaker {
         boolean rec = recolor;
         Path src = pick;
         Img lg = logo;
+        Map<PackMix.Part, Path> parts = mix ? new java.util.EnumMap<>(mixParts) : null;
         Thread th = new Thread(() -> {
             Preview p = null;
             String err = null;
             try {
                 Vanilla v = VanillaGame.get().join();
                 PackBuilder b = new PackBuilder(rc, v, lg, Map.of(), PackBuilder.Progress.NONE);
-                PackBuilder.Result res = rec ? b.buildRecolor(src) : b.buildStarter();
+                PackBuilder.Result res = parts != null ? PackMix.build(parts, rc, v, lg, true, PackBuilder.Progress.NONE) : rec ? b.buildRecolor(src) : b.buildStarter();
                 p = picturesOf(res);
             } catch (IOException | RuntimeException e) {
                 Throwable c = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
@@ -145,9 +167,73 @@ public final class PackMaker {
         if (preview != null) preview.free();
         preview = null;
         builtKey = "";
+        freeSamples();
     }
 
-    static final List<String> LINEUP = List.of("sword", "spear", "mace", "axe", "pickaxe", "bow", "trident", "helmet", "chestplate", "totem", "pearl", "apple", "steak");
+    // ------------------------------------------------------------------ mix
+
+    /** The player's packs and what each has, newest look; empty until the first look is done. */
+    public static List<PackMix.Pack> mixPacks = List.of();
+    private static boolean looking;
+    public static boolean lookingAtPacks() { return looking; }
+
+    /** Looks through the resourcepacks folder on its own thread (it can hold more than a hundred packs). */
+    public static void scanMix() {
+        if (looking) return;
+        looking = true;
+        Path dir = packDir();
+        Thread th = new Thread(() -> {
+            List<PackMix.Pack> found;
+            try { found = PackMix.scan(dir); } catch (RuntimeException e) { found = List.of(); }
+            List<PackMix.Pack> packs = found;
+            MinecraftClient.getInstance().execute(() -> {
+                looking = false;
+                mixPacks = packs;
+                mixParts.values().removeIf(p -> !Files.exists(p));
+            });
+        }, "krovex-pack-maker-scan");
+        th.setDaemon(true);
+        th.setPriority(Thread.MIN_PRIORITY);
+        th.start();
+    }
+
+    /** Small pictures of single packs for the list you pick from: read one after another in the background, only when they show. */
+    private static final Map<String, PmPic> SAMPLES = new HashMap<>();
+    private static final java.util.concurrent.ExecutorService SAMPLER = java.util.concurrent.Executors.newSingleThreadExecutor(run -> {
+        Thread th = new Thread(run, "krovex-pack-maker-samples");
+        th.setDaemon(true);
+        return th;
+    });
+    private static int samplesOf;                // goes up when the list closes: older pictures are not kept
+
+    /** The picture of a pack's part, or null while it is being read (or when the pack has none to show). */
+    public static PmPic sample(Path pack, PackMix.Part part) {
+        String k = part + "|" + pack;
+        if (SAMPLES.containsKey(k)) return SAMPLES.get(k);
+        SAMPLES.put(k, null);
+        int list = samplesOf;
+        SAMPLER.execute(() -> {
+            if (list != samplesOf) return;
+            Tex t = PackMix.sample(pack, part);
+            if (t == null) return;
+            PmPic pic = PmPic.of(t);
+            MinecraftClient.getInstance().execute(() -> {
+                if (list != samplesOf) { pic.free(); return; }
+                pic.upload();
+                SAMPLES.put(k, pic);
+            });
+        });
+        return null;
+    }
+
+    public static void freeSamples() {
+        samplesOf++;
+        for (PmPic p : SAMPLES.values()) if (p != null) p.free();
+        SAMPLES.clear();
+    }
+
+    public static final List<String> LINEUP = List.of("sword", "spear", "mace", "axe", "pickaxe", "bow", "trident", "helmet", "chestplate", "totem", "pearl", "apple", "steak",
+            "crossbow", "arrow", "elytra", "crystal", "charge", "rod", "shovel", "hoe");
     public static final List<String> GLINT_ITEMS = List.of("sword", "spear", "mace", "axe", "helmet", "chestplate");
 
     private static Preview picturesOf(PackBuilder.Result res) {
@@ -155,7 +241,14 @@ public final class PackMaker {
         p.textures = res.textures();
         if (res.cover != null) p.cover = PmPic.of(PackArt.scaled(res.cover, 192, 192));
         if (res.sky != null) p.sky = PmPic.of(PackArt.skySwatch(res.sky, 208, 96));
-        for (String k : LINEUP) { Tex t = res.rep.get(k); if (t != null) p.items.put(k, PmPic.of(t)); }
+        for (PackMix.Part part : PackMix.Part.values()) {         // a mix shows what was picked first
+            Tex t = res.rep.get("part:" + part);
+            if (t == null) continue;
+            p.parts.put(part, PmPic.of(t));
+            if (part.lineup.isEmpty()) p.items.put(part.label, PmPic.of(t));
+            else if (res.rep.get(part.lineup) instanceof Tex own) p.items.put(part.lineup, PmPic.of(own));
+        }
+        for (String k : LINEUP) { Tex t = res.rep.get(k); if (t != null && !p.items.containsKey(k)) p.items.put(k, PmPic.of(t)); }
         p.hasGlint = res.glintItem != null;
         if (res.glintItem != null)
             for (String k : GLINT_ITEMS) {
@@ -223,6 +316,7 @@ public final class PackMaker {
     public static void make(boolean turnOn, boolean tryIt) {
         if (busy()) return;
         if (recolor && pick == null) { Kx.toast("Pick a pack to recolor in step 2 first"); return; }
+        if (mix && mixParts.isEmpty()) { Kx.toast("Pick a pack for at least one part first"); return; }
         String file = r.fileName();
         Path target = packDir().resolve(file);
         Runnable go = () -> startMake(turnOn, tryIt, Files.exists(target));
@@ -237,6 +331,7 @@ public final class PackMaker {
         boolean rec = recolor;
         Path src = pick;
         Img lg = logo;
+        Map<PackMix.Part, Path> parts = mix ? new java.util.EnumMap<>(mixParts) : null;
         Map<String, Path> sf = new HashMap<>(soundFiles);
         String name = rc.name(), file = rc.fileName();
         Job j = new Job("Making " + name);
@@ -245,11 +340,11 @@ public final class PackMaker {
             try {
                 Vanilla v = VanillaGame.get().join();
                 PackBuilder b = new PackBuilder(rc, v, lg, sf, j.span(0, .55));
-                PackBuilder.Result res = rec ? b.buildRecolor(src) : b.buildStarter();
+                PackBuilder.Result res = parts != null ? PackMix.build(parts, rc, v, lg, false, j.span(0, .55)) : rec ? b.buildRecolor(src) : b.buildStarter();
                 Path target = packDir().resolve(file);
                 long size = save(res.files, target, j.span(.55, 1));
                 int files = res.files.size();
-                String ver = rc.verLabel();
+                String ver = parts != null ? "1.21.11" : rc.verLabel();
                 MinecraftClient.getInstance().execute(() -> {
                     job = null;
                     if (tryIt) {
@@ -279,7 +374,7 @@ public final class PackMaker {
         List<Recipe.Preset> picks = new ArrayList<>();
         for (int i = 0; i < line.length; i++) if (line[i]) picks.add(Recipe.PRESETS.get(i));
         if (picks.isEmpty()) { Kx.toast("Tick at least one colour"); return; }
-        if (recolor) { Kx.toast("A line is built from New pack. Switch the starting point in step 2."); return; }
+        if (recolor || mix) { Kx.toast("A line is built from New pack. Switch the starting point in step 2."); return; }
         List<Recipe> recipes = new ArrayList<>();
         for (Recipe.Preset p : picks) {
             Recipe q = r.copy();
@@ -287,7 +382,7 @@ public final class PackMaker {
             q.set("c2", p.c2() != null ? p.c2() : r.s("c2"));
             q.set("two", p.two());
             q.set("sky", r.s("sky").equals("off") ? "off" : p.sky());
-            q.set("name", p.theme() + " " + (r.b("animated") ? "animated" : r.s("type")) + " pack");
+            q.set("name", p.theme() + " " + (r.b("animated") ? "animated" : r.label("type").toLowerCase(java.util.Locale.ROOT)) + " pack");
             q.set("desc", "");
             recipes.add(q);
         }
@@ -346,7 +441,7 @@ public final class PackMaker {
         boolean stopped = c instanceof CancellationException;
         String msg = stopped ? "Stopped. Nothing was saved." : c.getMessage() == null ? "Something went wrong while making the pack." : c.getMessage();
         if (!stopped) org.slf4j.LoggerFactory.getLogger("krovex-pack-maker").warn("Pack Maker could not make a pack", c);
-        MinecraftClient.getInstance().execute(() -> { job = null; Kx.toast(msg); });
+        MinecraftClient.getInstance().execute(() -> { job = null; Kx.toast(stopped, msg); });
     }
 
     /** Writes the zip to a temporary file first, then moves it into resourcepacks (an unfinished zip never shows up). */
@@ -381,7 +476,7 @@ public final class PackMaker {
         var mgr = mc.getResourcePackManager();
         mgr.scanPacks();
         String id = "file/" + file;
-        if (mgr.getProfile(id) == null) { Kx.toast("The game did not find " + file + " in resourcepacks"); return false; }
+        if (mgr.getProfile(id) == null) { Kx.toastFailed("The game did not find " + file + " in resourcepacks"); return false; }
         List<String> before = new ArrayList<>(mgr.getEnabledIds());
         List<String> en = new ArrayList<>(before);
         en.remove(id);
@@ -394,14 +489,15 @@ public final class PackMaker {
 
     public static void openFolder() {
         try { Files.createDirectories(packDir()); net.minecraft.util.Util.getOperatingSystem().open(packDir()); }
-        catch (Exception e) { Kx.toast("Could not open the folder"); }
+        catch (Exception e) { Kx.toastFailed("Could not open the folder"); }
     }
 
     // ------------------------------------------------------------------ recipes
 
     public static void apply(Map<String, Object> o) {
         r = Recipe.apply(o);
-        recolor = false;
+        start("new");
+        pick = null;
         logo = null;
         String data = r.s("logo");
         if (!data.isEmpty()) {
@@ -437,7 +533,7 @@ public final class PackMaker {
             Files.writeString(f, Recipe.jsonPretty(r.diff()), StandardCharsets.UTF_8);
             Kx.toast("Recipe saved");
         } catch (IOException e) {
-            Kx.toast("Could not save the recipe");
+            Kx.toastFailed("Could not save the recipe");
         }
     }
 

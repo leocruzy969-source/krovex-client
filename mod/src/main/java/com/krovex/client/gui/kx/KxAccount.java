@@ -5,7 +5,10 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.client.util.DefaultSkinHelper;
 import net.minecraft.entity.player.SkinTextures;
+import net.minecraft.util.AssetInfo;
+import net.minecraft.util.Identifier;
 
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -16,7 +19,7 @@ public final class KxAccount {
     private KxAccount() {}
 
     private static Supplier<SkinTextures> skin;
-    private static String skinFor;
+    private static com.mojang.authlib.GameProfile skinFor;
 
     public static String name() {
         var s = MinecraftClient.getInstance().getSession();
@@ -25,14 +28,13 @@ public final class KxAccount {
 
     /**
      * Online = this session was started with a real Microsoft/Minecraft access token. Offline launches (the launcher's
-     * offline accounts, or any launcher without sign-in) pass a placeholder token and no Xbox user id.
+     * offline accounts, or any launcher without sign-in) pass a placeholder token.
      */
     public static boolean online() {
         var s = MinecraftClient.getInstance().getSession();
         if (s == null) return false;
         String token = s.getAccessToken();
-        boolean jwtLike = token != null && token.length() > 60 && token.chars().filter(ch -> ch == '.').count() >= 2;
-        return jwtLike && s.getXuid().isPresent() && !s.getXuid().get().isBlank();
+        return token != null && token.length() > 60 && token.chars().filter(ch -> ch == '.').count() >= 2;
     }
 
     /** The session has a token at all (offline launchers pass none or a short placeholder). Only its length is looked at. */
@@ -42,13 +44,41 @@ public final class KxAccount {
         return token != null && token.length() >= 20;
     }
 
-    /** The player's skin (online skin when it has loaded, otherwise the default skin for this account). */
+    /** The account whose Minecraft cape was changed in this session while the game does not know it yet, and that cape (null = taken off). */
+    private static UUID capeOf;
+    private static AssetInfo.TextureAssetInfo cape;
+    private static SkinTextures capeOn, withCape;
+
+    /** Shows this Minecraft cape ({@code picture} null = none) on the account playing now, until {@link #capeKnown}. Render thread. */
+    public static void cape(Identifier picture) {
+        capeOf = MinecraftClient.getInstance().getGameProfile().id();
+        cape = picture == null ? null : new AssetInfo.TextureAssetInfo(picture, picture);
+        capeOn = null;
+    }
+
+    /** The game itself has the right cape now. */
+    public static void capeKnown() {
+        capeOf = null;
+        cape = null;
+        capeOn = withCape = null;
+    }
+
+    /** The player's skin (online skin when it has loaded, otherwise the default skin for this account), with the Minecraft cape worn now. */
     public static SkinTextures skin() {
+        SkinTextures t = known();
+        if (capeOf == null || !capeOf.equals(MinecraftClient.getInstance().getGameProfile().id())) return t;
+        if (t != capeOn) {
+            capeOn = t;
+            withCape = new SkinTextures(t.body(), cape, null, t.model(), t.secure());
+        }
+        return withCape;
+    }
+
+    private static SkinTextures known() {
         var mc = MinecraftClient.getInstance();
         var profile = mc.getGameProfile();
-        String key = profile.id() + ":" + profile.name();
-        if (skin == null || !key.equals(skinFor)) {
-            skinFor = key;
+        if (skin == null || !profile.equals(skinFor)) {             // also after another skin was put on (new textures)
+            skinFor = profile;
             try { skin = mc.getSkinProvider().supplySkinTextures(profile, false); }
             catch (RuntimeException e) { skin = () -> DefaultSkinHelper.getSkinTextures(profile); }
         }
@@ -60,10 +90,47 @@ public final class KxAccount {
         }
     }
 
+    /**
+     * Your own player's skin as the game shows it, with one fix: some servers send your profile with a broken texture
+     * signature, so Minecraft throws the skin away and shows the default one. When the game's skin is the default one
+     * but your account's own (signed, fetched at start) skin is not, that skin is used instead. Only your own view.
+     */
+    public static SkinTextures ownSkin(SkinTextures shown) {
+        if (shown == null) return null;
+        try {
+            var profile = MinecraftClient.getInstance().getGameProfile();
+            if (!shown.body().equals(DefaultSkinHelper.getSkinTextures(profile).body())) return shown;   // a real skin: keep it
+            SkinTextures mine = skin();
+            if (mine == null || mine.body().equals(DefaultSkinHelper.getSkinTextures(profile).body())) return shown;
+            return new SkinTextures(mine.body(), shown.cape(), shown.elytra(), mine.model(), shown.secure());
+        } catch (RuntimeException e) {
+            return shown;
+        }
+    }
+
     /** True when the shown skin is the default one (offline, or the online skin could not be loaded). */
     public static boolean defaultSkin() {
         var mc = MinecraftClient.getInstance();
         return skin().body().equals(DefaultSkinHelper.getSkinTextures(mc.getGameProfile()).body());
+    }
+
+    /** A player's id with or without dashes, null when it is none. */
+    public static java.util.UUID uuid(String s) {
+        if (s == null) return null;
+        try {
+            return java.util.UUID.fromString(s.length() != 32 ? s : s.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5"));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** Another player's head from the game's skin cache in the design-unit square at (x, y). */
+    public static void head(java.util.UUID id, float x, float y, float size) {
+        var m = Kx.c.getMatrices();
+        m.pushMatrix();
+        m.translate(Kx.px(x), Kx.px(y));
+        net.minecraft.client.realms.util.RealmsUtil.drawPlayerHead(Kx.c, 0, 0, Math.round(Kx.px(size)), id);
+        m.popMatrix();
     }
 
     /** Draws the player's face (with hat layer) in the design-unit square at (x, y). */

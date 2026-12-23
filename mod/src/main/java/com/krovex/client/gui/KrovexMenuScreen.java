@@ -104,7 +104,7 @@ public final class KrovexMenuScreen extends Screen {
             for (int i = 0; i < links.length; i++) {
                 Tab link = links[i];
                 String label = switch (link) {
-                    case MODS -> "Mods";
+                    case MODS -> "Mod Menu";
                     case THEME -> "Cosmetics";
                     case SHOTS -> item < 67 ? "Gallery" : "Screenshots";
                     default -> labelFor(link);

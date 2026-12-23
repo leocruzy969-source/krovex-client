@@ -2,134 +2,124 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Ribbon sky: long silk ribbons wind across a lavender evening, between cauliflower towers lit pink from a glowing horizon.
+// Ribbon sky: long silky bands of high cloud catch pink and violet light above a sea of lavender cumulus, a soft glow low in front of you.
 
-const vec3 SUN = vec3(0.35, 0.62, -0.70);
+const vec3 SUN = vec3(0.7750, 0.2400, 0.5850);
+const float BASE = 0.45;
+const float TALL = 2.5;
 
-// Cauliflower cloud surface: balls on balls, each a crisp dome. xyz = which way it faces, w = height 0..1.
-vec4 balls(vec3 p) {
-    vec3 base = floor(p - 0.5);
-    vec4 sum = vec4(0.0, 0.0, 0.0, 0.00001);
-    for (int i = 0; i < 8; i++) {
-        vec3 cell = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
-        vec2 rnd = texelFetch(NoiseSampler, (ivec2(cell.xy) + ivec2(37, 239) * int(cell.z)) & 255, 0).rg;
-        vec3 o = p - cell - 0.2 - vec3(rnd, fract(rnd.x * 7.31 + rnd.y * 3.77)) * 0.6;
-        float w = max(0.0, 1.0 - dot(o, o) * 1.9);
-        w *= w;
-        w *= w;
-        w *= w;
-        sum += vec4(o, 1.0) * w;
+float hollow;
+
+// the big shape of the clouds: below 0 = air. at = place seen from you, p = the same place in the moving air
+float form(vec3 at, vec3 p) {
+    float n = noise2(p.xz * 0.19) * 0.64 + noise2(p.xz * 0.47 + 9.0) * 0.36;
+    float h = (p.y - BASE) / TALL;
+    float r = length(at.xz);
+    float f = (n - 0.515) * 5.2 + 0.12 - 1.15 * h * h - 0.9 * pow(max(dot(at.xz, vec2(0.7982, 0.6025)) / max(r, 0.01), 0.0), 16.0) - 2.5 * smoothstep(8.5, 5.2, r);
+    return min(f, (p.y - BASE) * 1.5);
+}
+
+// heads on heads on heads: round bumps with creases between them
+float dens(vec3 at, vec3 wind, float t, int octaves) {
+    vec3 p = at + wind;
+    float f = form(at, p);
+    if (f < -0.40) return f;
+    vec3 q = p * 1.05 + vec3(0.0, -t * 0.03, 0.0);
+    float amp = 0.68;
+    float sum = 0.0;
+    for (int i = 0; i < octaves; i++) {
+        float n = noise3(q) * 2.0 - 1.0;
+        sum += (sqrt(n * n + 0.008) - 0.45) * amp;
+        q = TURN * q * 2.31 + 3.3;
+        amp *= 0.47;
+        if (f + sum < -amp) break;
     }
-    return vec4(sum.xyz / sum.w * 1.5, sqrt(sqrt(sqrt(sum.w))) * 0.95);
-}
-
-// big heads carrying smaller heads carrying fine curls. rough 0 = smooth, 1 = torn
-vec4 cauli(vec3 p, float boil, float rough) {
-    vec3 m = p * 1.1 + vec3(0.0, -boil, 0.0);
-    p += (vec3(noise3(m), noise3(m + 31.0), noise3(m + 67.0)) - 0.5) * 0.6;
-    vec3 fine = p * 4.6;
-    float e1 = noise3(fine + vec3(0.0, boil, 0.0));
-    vec4 a = balls(p * 0.55 + 1.3 + (e1 - 0.5) * 0.10 * rough);
-    vec4 b = balls(TURN * p * 1.45 + 3.7 + (e1 - 0.5) * 0.75 * rough);
-    float e2 = noise3(fine * 2.3 + b.xyz + 5.0);
-    float e3 = noise3(fine * 5.1 + 9.0);
-    float e = e1 * 0.50 + e2 * 0.31 + e3 * 0.19 - 0.5;
-    return vec4(a.xyz * 0.78 + (b.xyz * TURN) * 0.36 + vec3(0.0, e * 1.7 * rough, 0.0), a.w * 0.55 + b.w * 0.27 + e * 0.34 * rough + 0.10);
-}
-
-// one distance of towers: x = cover, y = light 0..1, z = how deep inside the cloud
-vec3 towers(vec3 d, float el, vec2 ring, float turn, float scale, float high, float gaps, float seed, float t) {
-    float c = cos(turn);
-    float s = sin(turn);
-    vec2 r = vec2(ring.x * c - ring.y * s, ring.x * s + ring.y * c);
-    float sky1 = noise3(vec3(r * 1.35 + 9.0, seed + el * 0.2));
-    float sky2 = noise3(vec3(r * 3.6 + 5.0, seed + 4.0 + el * 0.7));
-    float top = high * (smoothstep(gaps, 0.92, sky1 * 0.72 + sky2 * 0.36) * 1.25 - 0.12 + (sky2 - 0.5) * 0.35);
-    float room = 1.3 / scale;
-    if (el > top + room) return vec3(0.0);
-    vec3 p = vec3(r.x, el * 1.05, r.y) * scale + seed;
-    vec4 k = cauli(p, t, 1.0);
-    float f = top - el + (k.w - 0.66) * room * 1.5;
-    float cover = smoothstep(0.0, 0.07 / scale, f);
-    if (cover <= 0.0) return vec3(0.0);
-    vec3 sun = vec3(SUN.x * c - SUN.z * s, SUN.y, SUN.x * s + SUN.z * c);
-    float light = 0.40 + dot(k.xyz, sun) * 0.78 + (k.w - 0.62) * 0.75;
-    light += 0.30 * smoothstep(0.35 * high, 0.0, f) - 0.34 * smoothstep(0.30, 1.0, f / max(top, 0.05));
-    return vec3(cover, light, f);
-}
-
-// like noise3 but without the small steps of the graphics card, for edges that run across the whole sky
-float calm(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = p - i;
-    f = f * f * (3.0 - 2.0 * f);
-    ivec2 at = ivec2(i.xy) + ivec2(37, 239) * int(i.z);
-    vec2 a = mix(texelFetch(NoiseSampler, at & 255, 0).rg, texelFetch(NoiseSampler, (at + ivec2(1, 0)) & 255, 0).rg, f.x);
-    vec2 b = mix(texelFetch(NoiseSampler, (at + ivec2(0, 1)) & 255, 0).rg, texelFetch(NoiseSampler, (at + ivec2(1, 1)) & 255, 0).rg, f.x);
-    vec2 v = mix(a, b, f.y);
-    return mix(v.x, v.y, f.z);
-}
-
-// one silk ribbon of cloud: a thin band round the sky, crossing sideways in slow curves. x = light, y = cover, z = the shine
-vec3 silk(vec3 d, vec3 axis, float high, float wide, float seed, float t) {
-    float off = dot(d, axis) - high;
-    if (abs(off) > 0.30) return vec3(0.0);
-    vec3 flat1 = normalize(d - axis * dot(d, axis));
-    float bend = (calm(flat1 * 1.5 + vec3(seed, t * 0.030, seed * 2.0)) - 0.5) * 0.36 + (calm(flat1 * 3.4 + vec3(t * 0.040, seed, 4.0)) - 0.5) * 0.08;
-    bend *= 1.2 - 0.95 * high;
-    float swell = noise3(flat1 * 2.3 + vec3(9.0, seed, -t * 0.04));
-    float w = wide * (0.25 + 1.6 * swell * swell);
-    // the silk turns over: it gets narrow and bright where it twists
-    float twist = calm(flat1 * 2.9 + vec3(seed * 3.0, 2.0, t * 0.05));
-    w *= 0.45 + 0.75 * smoothstep(0.25, 0.60, twist);
-    float u = (off - bend) / w;
-    if (abs(u) > 1.0) return vec3(0.0);
-    float thread = calm(vec3(u * 1.8 + seed, flat1.xz * 1.6 + t * 0.03)) * 0.50 + calm(vec3(u * 5.5 + seed * 3.0, flat1.zx * 2.2 - t * 0.02)) * 0.32 + noise3(vec3(u * 14.0 + seed, flat1.xz * 3.2)) * 0.18;
-    float run = noise3(flat1 * 2.4 + vec3(-t * 0.16, seed, t * 0.11));
-    // one crisp edge, one that melts away
-    float body = smoothstep(-1.0, -0.72, u) * smoothstep(1.0, -0.35, u);
-    body *= 0.45 + 0.75 * smoothstep(0.28, 0.62, thread);
-    return vec3(sat(0.10 + 0.75 * smoothstep(0.28, 0.72, thread) + 0.45 * smoothstep(0.2, -0.8, u)), sat(body), smoothstep(0.50, 0.80, run));
+    hollow = sum;
+    return f + sum * smoothstep(-0.22, 0.22, f) * (0.30 + 0.70 * smoothstep(0.0, 0.5, p.y - BASE));
 }
 
 void main() {
     vec3 d = normalize(skyPos);
-    float t = Clock.x;
-    vec3 sun = normalize(vec3(0.80, 0.10, 0.56));
-    float toSun = 0.5 + 0.5 * dot(d, sun);
-    vec3 col = gradient(d.y * 1.15, mix(vec3(0.78, 0.42, 0.74), vec3(1.0, 0.56, 0.72), smoothstep(0.3, 1.0, toSun)), vec3(0.60, 0.42, 0.84), vec3(0.30, 0.22, 0.62));
-    col += vec3(1.0, 0.62, 0.62) * pow(toSun, 16.0) * 0.30;
-    if (d.y > -0.07) {
-        vec2 st = stars(d, 90.0, 0.10, 0.6);
-        col += vec3(1.0, 0.92, 1.0) * st.x * smoothstep(0.35, 0.9, d.y) * 0.6;
-        for (int i = 0; i < 4; i++) {
-            float k = float(i);
-            float lean = k * 2.3 + 0.7;
-            vec3 axis = normalize(vec3(cos(lean) * 0.34, 1.0, sin(lean) * 0.34));
-            vec3 s = silk(d, axis, 0.31 + 0.165 * k, 0.085 - 0.008 * k, k * 13.0 + 3.0, t);
-            vec3 c = mix(mix(vec3(0.58, 0.36, 0.80), vec3(0.95, 0.44, 0.68), pow(toSun, 2.0)), mix(vec3(0.93, 0.72, 0.97), vec3(1.0, 0.84, 0.80), pow(toSun, 2.0)), s.x);
-            c = mix(c, vec3(1.0, 0.95, 0.98), s.z * 0.6);
-            col = mix(col, c, s.y * 0.9 * (0.72 + 0.28 * s.z) * smoothstep(0.02, 0.22, d.y) * Clock.y);
+    float t = Clock.x + 5000.0;
+    vec3 sun = normalize(SUN);
+    float near = max(dot(d, sun), 0.0);
+    float side = smoothstep(-0.8, 1.0, dot(d, sun));
+    float up = max(d.y, 0.0);
+    vec3 col = gradient(up * 1.15, mix(vec3(0.76, 0.50, 0.80), vec3(1.0, 0.70, 0.84), side), mix(vec3(0.52, 0.38, 0.80), vec3(0.68, 0.44, 0.84), side), vec3(0.27, 0.20, 0.62));
+    float away = length(d - sun);
+    col = mix(col, vec3(1.0, 0.82, 0.88), exp(-away * 2.6) * 0.75);
+    col += vec3(1.0, 0.80, 0.80) * exp(-away * 9.0) * 0.28;
+    col = mix(col, Horizon.rgb, 0.75 * exp(-up * 22.0));
+
+    vec3 body = vec3(0.0);
+    float cover = 0.0;
+    if (d.y > 0.012 && d.y < 0.60) {
+        vec3 wind = vec3(t * 0.022, 0.0, t * 0.010);
+        float r = max(5.6, (BASE - 0.1) / d.y);
+        float end = min((BASE + TALL * 1.22) / d.y, 46.0);
+        float best = -9.0;
+        float at = r;
+        float r1 = r;
+        float r2 = r;
+        float f1 = -9.0;
+        float f2 = -9.0;
+        for (int i = 0; i < 28; i++) {
+            if (r > end) break;
+            float f = dens(d * r, wind, t, r < 11.0 ? 3 : 2);
+            if (f > 0.0) { at = f1 < -8.0 ? r : r - (r - r1) * f / (f - f1); best = 0.0; break; }
+            if (f / r > best) { best = f / r; at = r; }
+            if (f1 > f2 && f1 > f && f2 > -8.0) {
+                // the ray only brushes a cloud here: where between the steps was it closest
+                float u = (f1 - f2) / (r1 - r2);
+                float v = (f - f1) / (r - r1);
+                float k = 2.0 * (v - u) / (r - r2);
+                float x = -(u * (r - r1) + v * (r1 - r2)) / (r - r2) / min(k, -0.0001);
+                float peak = min((f1 - 0.5 * k * x * x) / r1, -0.0004);
+                if (peak > best) { best = peak; at = r1 + clamp(x, r2 - r1, r - r1); }
+            }
+            r2 = r1;
+            f2 = f1;
+            r1 = r;
+            f1 = f;
+            r += max(f < -0.40 ? -f * 0.95 : -f * 0.55, (0.055 + 0.0075 * r) * (0.7 + 0.10 * float(i)));
         }
-        float side = max(length(d.xz), 0.05);
-        float el = d.y / side;
-        vec2 ring = d.xz / side;
-        vec3 sum = vec3(0.0);
-        float open = 1.0;
-        for (int i = 0; i < 3; i++) {
-            if (open < 0.02) break;
-            float k = float(i);
-            vec3 c = towers(d, el, ring, t * (0.0055 - 0.002 * k) + 0.9 + k * 2.0, 5.2 + 4.2 * k, 0.86 - 0.24 * k, 0.50 - 0.07 * k, 11.0 + 17.0 * k, t * 0.05);
-            if (c.x <= 0.0) continue;
-            float light = sat(c.y + 0.10 + 0.10 * (toSun - 0.5));
-            vec3 body = mix(vec3(0.46, 0.30, 0.68), vec3(0.80, 0.56, 0.83), smoothstep(0.0, 0.45, light));
-            body = mix(body, mix(vec3(1.0, 0.82, 0.90), vec3(1.0, 0.92, 0.86), toSun), smoothstep(0.34, 1.0, light));
-            vec3 haze = mix(Horizon.rgb, vec3(1.0, 0.58, 0.74), 0.55 * toSun);
-            body = mix(body, haze, 0.05 + 0.20 * k + (0.92 - 0.2 * k) * smoothstep(0.17 - 0.03 * k, -0.01, el));
-            sum += body * c.x * open;
-            open *= 1.0 - c.x;
+        cover = smoothstep(-0.0070, -0.0005, best) * smoothstep(46.0, 30.0, at) * smoothstep(0.012, 0.060, d.y);
+        if (cover > 0.0) {
+            vec3 p = d * at;
+            int fine = at < 9.0 ? 5 : 4;
+            float f0 = dens(p, wind, t, fine);
+            float cave = hollow;
+            float l1 = (f0 - dens(p + sun * 0.05, wind, t, fine)) / 0.05;
+            float l2 = (f0 - dens(p + sun * 0.30, wind, t, 2)) / 0.30;
+            float l3 = -form(p + sun * 1.2, p + sun * 1.2 + wind);
+            float h = sat((p.y - BASE) / TALL);
+            float back = smoothstep(0.2, 1.0, dot(d, sun));
+            float light = l1 * 0.09 + l2 * 0.34 + clamp(l3, -1.2, 0.8) * 0.40 + cave * 0.9 + (h - 0.36) * 0.9 + 0.25 * back * smoothstep(-0.0005, -0.0060, best);
+            light = 0.5 + 0.5 * light / sqrt(1.0 + light * light);
+            body = mix(Secondary.rgb * vec3(0.80, 1.05, 0.96), vec3(0.80, 0.58, 0.90), smoothstep(0.05, 0.50, light));
+            body = mix(body, mix(Primary.rgb * vec3(1.0, 0.90, 0.99), vec3(1.0, 0.87, 0.91), side), smoothstep(0.45, 0.92, light));
+            float far = 1.0 - exp(-max(at - 5.0, 0.0) * 0.032);
+            body = mix(body, mix(col, Horizon.rgb, 0.3), far);
+            body = mix(body, mix(Horizon.rgb, col, 0.5), 0.85 * smoothstep(0.11, 0.0, d.y));
         }
-        col = mix(col, sum + col * open, Clock.y);
     }
+    if (cover < 0.99 && d.y > 0.09) {
+        // silk: a few long bands on a flat high layer, soft bodies with fine threads that bend together
+        vec2 c = d.xz / (d.y + 0.26);
+        vec3 q = vec3(dot(c, vec2(0.93, 0.37)), dot(c, vec2(-0.37, 0.93)), 6.0) + vec3(t * 0.011, 0.0, t * 0.004);
+        q.y += 0.75 * (noise3(vec3(q.x * 0.55, q.y * 0.30, q.z)) - 0.5) + 0.30 * sin(q.x * 0.9 + t * 0.016);
+        q.xy += (vec2(noise3(q * vec3(0.9, 1.2, 1.0)), noise3(q * vec3(0.9, 1.2, 1.0) + 31.0)) - 0.5) * 0.45;
+        float band = noise3(q * vec3(0.30, 1.35, 0.6) + 15.0) * 0.70 + noise3(q * vec3(0.75, 2.9, 1.0) + 4.0) * 0.30;
+        float silk = smoothstep(0.47, 0.76, band);
+        if (silk > 0.0) {
+            float hair = noise3(q * vec3(0.9, 5.0, 1.0)) * 0.42 + noise3(q * vec3(1.7, 13.0, 1.0) + 7.0) * 0.30 + noise3(q * vec3(3.4, 31.0, 1.0)) * 0.18 + noise3(q * vec3(7.0, 72.0, 1.0)) * 0.10;
+            silk *= (0.35 + 0.85 * smoothstep(0.28, 0.74, hair)) * smoothstep(0.09, 0.36, d.y);
+            vec3 tint = mix(vec3(0.80, 0.62, 0.97), vec3(1.0, 0.72, 0.87), smoothstep(0.30, 0.80, side + 0.5 * (hair - 0.5)));
+            tint = mix(tint, vec3(1.0, 0.91, 0.95), smoothstep(0.60, 1.20, silk) * 0.8);
+            col = mix(col, tint, silk / (0.45 + silk) * 0.86 * Clock.y);
+        }
+    }
+    col = mix(col, body, cover * Clock.y);
+
     finish(col, d);
 }

@@ -11,6 +11,7 @@ import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.entity.EntityPose;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.player.PlayerModelPart;
+import net.minecraft.entity.player.SkinTextures;
 import net.minecraft.item.ItemStack;
 import org.joml.Quaternionf;
 import org.joml.Vector2f;
@@ -53,7 +54,7 @@ public final class PauseModel {
     /** Same, with the share of the visible height that stays solid ({@code solid}, 0..1). */
     static void drawModel(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
                           float dx, float dy, float dw, float dh, boolean interactive, float solid) {
-        draw(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid, false);
+        draw(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid, false, null);
     }
 
     /**
@@ -63,8 +64,20 @@ public final class PauseModel {
      */
     public static void drawFigure(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
                                   float dx, float dy, float dw, float dh, boolean interactive, float solid) {
-        draw(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid, true);
+        drawFigure(null, cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid);
     }
+
+    /** Same with another account's skin and cape ({@code skin} null = the one you play with); the Krovex cosmetics stay yours. */
+    public static void drawFigure(SkinTextures skin, float cx, float top, float perBlock, float bx, float by, float bw, float bh,
+                                  float dx, float dy, float dw, float dh, boolean interactive, float solid) {
+        draw(cx, top, perBlock, bx, by, bw, bh, dx, dy, dw, dh, interactive, solid, true, skin);
+    }
+
+    /** Turns the player's back (and cape) to the viewer; the slow spin goes on from there. */
+    public static void showBack() { yaw = 200f; }
+
+    /** The player is being turned with the mouse. */
+    public static boolean turning() { return wasDragging; }
 
     /** Set when drawing the figure threw (another mod that needs a real player): plain skin model from then on. */
     private static boolean figureBroken;
@@ -77,7 +90,7 @@ public final class PauseModel {
     }
 
     private static void draw(float cx, float top, float perBlock, float bx, float by, float bw, float bh,
-                             float dx, float dy, float dw, float dh, boolean interactive, float solid, boolean cosmetics) {
+                             float dx, float dy, float dw, float dh, boolean interactive, float solid, boolean cosmetics, SkinTextures other) {
         if (bw < 20 || bh < 40 || perBlock < 10) return;
         MinecraftClient mc = MinecraftClient.getInstance();
 
@@ -104,8 +117,8 @@ public final class PauseModel {
         lastMx = Kx.mx;
         yaw = ((yaw % 360f) + 360f) % 360f;
 
-        PlayerEntityRenderState ps = cosmetics && !figureBroken ? figureState(mc) : null;
-        if (ps == null) ps = playerState(mc);
+        PlayerEntityRenderState ps = cosmetics && !figureBroken ? figureState(mc, other) : null;
+        if (ps == null && other == null) ps = playerState(mc);
         boolean drawn = false;
         if (ps != null) {
             try {
@@ -117,7 +130,7 @@ public final class PauseModel {
         }
         if (!drawn) {
             try {
-                var skin = mc.player != null ? mc.player.getSkin() : KxAccount.skin();
+                var skin = other != null ? other : mc.player != null ? mc.player.getSkin() : KxAccount.skin();
                 float h = perBlock * 2f, w = h * .5f;
                 if (cosmetics) Kx.c.enableScissor((int) Math.floor(Kx.px(bx)), (int) Math.floor(Kx.px(by)),
                         (int) Math.ceil(Kx.px(bx + bw)), (int) Math.ceil(Kx.px(by + bh)));
@@ -132,11 +145,11 @@ public final class PauseModel {
         }
     }
 
-    /** The state for {@link #drawFigure}: your player in the world, or one built from the account when there is none. */
-    private static PlayerEntityRenderState figureState(MinecraftClient mc) {
+    /** The state for {@link #drawFigure}: your player in the world, or one built from the account (or {@code other}) when there is none. */
+    private static PlayerEntityRenderState figureState(MinecraftClient mc, SkinTextures other) {
         try {
             PlayerEntityRenderState ps;
-            if (mc.player != null && mc.world != null) {
+            if (other == null && mc.player != null && mc.world != null) {
                 ps = playerState(mc);
                 if (ps == null) return null;
                 parts(ps, mc.options);
@@ -145,7 +158,7 @@ public final class PauseModel {
                 // PlayerEntityRenderer, its features and its models read)
                 ps = new PlayerEntityRenderState();
                 ps.entityType = EntityType.PLAYER;
-                ps.skinTextures = Capes.apply(KxAccount.skin());
+                ps.skinTextures = Capes.apply(other != null ? other : KxAccount.skin());
                 ps.light = 15728880;
                 ps.width = .6f;
                 ps.height = 1.8f;

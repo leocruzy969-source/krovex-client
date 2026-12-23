@@ -13,7 +13,7 @@ import java.util.zip.ZipFile;
 
 public final class ManagedClientMod {
     private static final String VERSION = "1.21.11";
-    private static final String KROVEX = "Krovex-Client-1.21.11-0.1.295.jar";
+    private static final String KROVEX = "Krovex-Client-1.21.11-0.1.337.jar";
     private static final String FABRIC_API = "fabric-api-0.141.6+1.21.11.jar";
 
     private ManagedClientMod() {}
@@ -52,6 +52,35 @@ public final class ManagedClientMod {
 
     /** Version of the Krovex mod this launcher carries. */
     public static String bundledModVersion() { return bundledVersion(); }
+
+    /** File name of the Krovex mod jar this launcher carries. */
+    public static String bundledKrovexName() { return KROVEX; }
+
+    /** File name of the Fabric API jar this launcher carries (added when an instance has none). */
+    public static String bundledFabricApiName() { return FABRIC_API; }
+
+    /** Opens a jar this launcher carries (one of the two names above). The caller closes it. */
+    public static InputStream openBundled(String name) throws IOException {
+        if (!KROVEX.equals(name) && !FABRIC_API.equals(name)) throw new IOException("Not a bundled client file: " + name);
+        InputStream resource = ManagedClientMod.class.getResourceAsStream("/assets/managed-mods/" + name);
+        if (resource == null) throw new IOException("Missing bundled client file " + name);
+        return resource;
+    }
+
+    /** The Fabric mod id inside a jar (its fabric.mod.json), or null when it has none or cannot be read. */
+    public static String modId(Path jar) {
+        try (var archive = new ZipFile(jar.toFile())) {
+            var entry = archive.getEntry("fabric.mod.json");
+            if (entry == null) return null;
+            try (var metadata = archive.getInputStream(entry)) {
+                byte[] bytes = metadata.readNBytes(65_537);
+                if (bytes.length > 65_536) return null;
+                return Json.parseObject(new String(bytes, StandardCharsets.UTF_8)).get("id") instanceof String id ? id : null;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            return null;
+        }
+    }
 
     /** Version of the build this launcher carries, taken from the bundled file name. */
     private static String bundledVersion() {

@@ -48,6 +48,9 @@ final class ImportModpackPanel extends JPanel {
                 protected Installation doInBackground() throws Exception {
                     Installation made = service.importAsNewInstance(archive, preview, store,
                             (done, total) -> publish(done, total));
+                    // a pack shared from Krovex: drop its Krovex jar (the launcher adds its own), keep the settings
+                    KrovexPackImport.afterImport(archive, made, store);
+                    if (LoaderFix.raise(made) != null) store.save();
                     try {                                   // what the pack brought, for the Content tab's "Modpack content"
                         ModpackRecord.write(made, preview.suggestedInstanceName());
                     } catch (java.io.IOException | RuntimeException ignored) {

@@ -393,36 +393,107 @@ final class SceneWorld {
 
     // ------------------------------------------------------------------ trees
 
+    /**
+     * While trees grow: which tree holds each column (0 = none), the cells the growing tree changed (index, old block) so it
+     * can be taken back, and the columns it reached. A tree whose columns touch another tree's (or sit right next to them)
+     * is taken back and tried once more elsewhere in its cell, so trees never grow into each other.
+     */
+    private int[] owner;
+    private int[] stamp, undo = new int[4096], reached = new int[1024];
+    private int undoN, reachN, growing;
+    /** Crown size of the growing tree: 1, smaller for a second try in a crowded spot. */
+    private double crown = 1;
+
     private void trees() {
+        owner = new int[W * D];
+        stamp = new int[W * D];
+        growing = 0;
         boolean many = spec.amount() == 2;
         int cell = many ? 6 : 8;
-        for (int cz = 0; cz < D / cell; cz++) for (int cx = 0; cx < W / cell; cx++) {
-            double r0 = rnd(cx, cz, 11);
-            int gx = cx * cell + (int) (rnd(cx, cz, 12) * cell), gz = cz * cell + (int) (rnd(cx, cz, 13) * cell), x = gx - OX, z = gz - OZ;
-            if (gx < 8 || gz < 8 || gx > W - 9 || gz > D - 9 || Math.abs(x) > 1.3 * z + 46) continue;
-            double forest = fbm(x / 44.0, z / 44.0, seed + 23, 3), want = switch (land) {
-                case "plains" -> .05 + .5 * smooth(.2, .45, forest);
-                case "desert" -> .5;
-                case "beach" -> .45 + .4 * forest;
-                case "badlands" -> .16;
-                case "swamp" -> .34 + .2 * forest;
-                case "lagoon" -> blend[gz * W + gx] > .5 ? .05 : .9;
-                case "island" -> .34;
-                case "mountains" -> .34 + .9 * forest;
-                case "hills" -> .08 + .85 * smooth(.0, .45, forest);         // groves, with open slopes between them
-                default -> .38 + .9 * forest;
-            } * (many ? "hills".equals(land) ? 1.1 : 1.7 : .72);
-            if (r0 > want) continue;
-            int g = ground[gz * W + gx];
-            if ("hills".equals(land) && rnd(cx, cz, 15) < .7 * smooth(SEA + 12, SEA + 28, g)) continue;        // mostly bare tops: their round outline shows
-            int on = g > 0 ? v[at(gx, g, gz)] : 0;
-            boolean soil = on == GRASS || on == COARSE && !"badlands".equals(land) || "desert".equals(land) && on == SAND && (wet ? nearWater(gx, gz, 10) : forest > .06);
-            if (!soil || g > H - 24) continue;
-            int kind = SceneSpec.index(SceneSpec.TREES, spec.trees().get((int) (rnd(cx, cz, 14) * spec.trees().size()) % spec.trees().size()));
-            int reach = kind == 3 || kind == 4 || kind == 6 || kind == 7 ? 7 : 4;
-            // nothing in front of the lens, and a way to look through
-            if (z < 9 + reach || z < 46 && Math.abs(x) < reach + 5 + z * ("hills".equals(land) ? .55 : many ? .16 : .26) || Math.hypot(x, z) < 15 + reach) continue;
-            tree(kind, gx, g + 1, gz, cx * 7349 + cz);
+        // pass 0 = the spots trees always had (3 tries a cell); pass 1 = a grid shifted by half a cell that tries once more
+        // only where pass 0 lost a tree to crowding, so a forest stays about as full and open land does not get more trees
+        int cw = W / cell, cd = D / cell;
+        boolean[] lost = new boolean[cw * cd];
+        for (int pass = 0; pass < 2; pass++) {
+            int off = pass * cell / 2, salt = pass * 100;
+            for (int cz = 0; cz < (D - off) / cell; cz++) for (int cx = 0; cx < (W - off) / cell; cx++) {
+                if (pass == 1 && (cx + 1 >= cw || cz + 1 >= cd || !lost[(cz + 1) * cw + cx + 1])) continue;
+                double r0 = pass == 1 ? -1 : rnd(cx, cz, 11);
+                int kind = SceneSpec.index(SceneSpec.TREES, spec.trees().get((int) (rnd(cx, cz, salt + 14) * spec.trees().size()) % spec.trees().size()));
+                int got = tryTree(cx, cz, cell, off, salt, many, r0, kind, 0);
+                boolean crowded = got == CROWDED;
+                for (int attempt = 1; attempt < 3 && got != PLACED && crowded; attempt++) got = tryTree(cx, cz, cell, off, salt, many, r0, kind, attempt);
+                if (pass == 0 && crowded && got != PLACED) lost[cz * cw + cx] = true;
+            }
+        }
+        owner = null;
+        stamp = null;
+    }
+
+    private static final int PLACED = 0, NO_SPOT = 1, CROWDED = 2;
+
+    /** One spot in a cell (try 0 = where trees always stood, 1 and 2 = other spots of the cell, other shapes). */
+    private int tryTree(int cx, int cz, int cell, int off, int salt, boolean many, double r0, int kind, int attempt) {
+        int gx = off + cx * cell + (int) (rnd(cx, cz, salt + (attempt == 0 ? 12 : 14 + 2 * attempt)) * cell), gz = off + cz * cell + (int) (rnd(cx, cz, salt + (attempt == 0 ? 13 : 15 + 2 * attempt)) * cell), x = gx - OX, z = gz - OZ;
+        if (gx < 8 || gz < 8 || gx > W - 9 || gz > D - 9 || Math.abs(x) > 1.3 * z + 46) return NO_SPOT;
+        double forest = fbm(x / 44.0, z / 44.0, seed + 23, 3), want = switch (land) {
+            case "plains" -> .05 + .5 * smooth(.2, .45, forest);
+            case "desert" -> .5;
+            case "beach" -> .45 + .4 * forest;
+            case "badlands" -> .16;
+            case "swamp" -> .34 + .2 * forest;
+            case "lagoon" -> blend[gz * W + gx] > .5 ? .05 : .9;
+            case "island" -> .34;
+            case "mountains" -> .34 + .9 * forest;
+            case "hills" -> .08 + .85 * smooth(.0, .45, forest);         // groves, with open slopes between them
+            default -> .38 + .9 * forest;
+        } * (many ? "hills".equals(land) ? 1.1 : 1.7 : .72);
+        if (r0 > want) return NO_SPOT;
+        int g = ground[gz * W + gx];
+        if ("hills".equals(land) && rnd(cx, cz, salt + 15) < .7 * smooth(SEA + 12, SEA + 28, g)) return NO_SPOT;        // mostly bare tops: their round outline shows
+        int on = g > 0 ? v[at(gx, g, gz)] : 0;
+        boolean soil = on == GRASS || on == COARSE && !"badlands".equals(land) || "desert".equals(land) && on == SAND && (wet ? nearWater(gx, gz, 10) : forest > .06);
+        if (!soil || g > H - 24) return NO_SPOT;
+        int reach = kind == 3 || kind == 4 || kind == 6 || kind == 7 ? 7 : 4;
+        // nothing in front of the lens, and a way to look through
+        if (z < 9 + reach || z < 46 && Math.abs(x) < reach + 5 + z * ("hills".equals(land) ? .55 : many ? .16 : .26) || Math.hypot(x, z) < 15 + reach) return NO_SPOT;
+        // grow it, then take it back if it reached a column of another tree or the one-block gap around one
+        int id = ++growing;
+        undoN = reachN = 0;
+        crown = attempt == 0 && salt == 0 ? 1 : .7;
+        tree(kind, gx, g + 1, gz, cx * 7349 + cz + attempt * 104729 + salt * 15485863);
+        crown = 1;
+        for (int i = 0; i < reachN; i++) {
+            int c = reached[i], rx = c % W, rz = c / W;
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                int nx = rx + dx, nz = rz + dz;
+                if (nx < 0 || nz < 0 || nx >= W || nz >= D) continue;
+                int o = owner[nz * W + nx];
+                if (o != 0 && o != id) {
+                    for (int j = undoN - 2; j >= 0; j -= 2) v[undo[j]] = (byte) undo[j + 1];
+                    undoN = reachN = 0;
+                    return CROWDED;
+                }
+            }
+        }
+        for (int i = 0; i < reachN; i++) owner[reached[i]] = id;
+        undoN = reachN = 0;
+        return PLACED;
+    }
+
+    /** Notes a cell the growing tree reached, and its old block when it is about to change. */
+    private void touch(int i, boolean change) {
+        if (owner == null) return;
+        int col = i % (W * D);
+        if (stamp[col] != growing) {
+            stamp[col] = growing;
+            if (reachN == reached.length) reached = java.util.Arrays.copyOf(reached, reachN * 2);
+            reached[reachN++] = col;
+        }
+        if (change) {
+            if (undoN + 2 > undo.length) undo = java.util.Arrays.copyOf(undo, undo.length * 2);
+            undo[undoN++] = i;
+            undo[undoN++] = v[i];
         }
     }
 
@@ -437,17 +508,22 @@ final class SceneWorld {
 
     private int get(int x, int y, int z) { return x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D ? AIR : v[at(x, y, z)]; }
 
-    private void set(int x, int y, int z, int b) { if (x >= 0 && y >= 0 && z >= 0 && x < W && y < H && z < D) v[at(x, y, z)] = (byte) b; }
+    private void set(int x, int y, int z, int b) {
+        if (x >= 0 && y >= 0 && z >= 0 && x < W && y < H && z < D) { int i = at(x, y, z); touch(i, true); v[i] = (byte) b; }
+    }
 
     /** Sets a free cell (logs also replace leaves). */
     private void put(int x, int y, int z, int b) {
         if (x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D) return;
         int i = at(x, y, z), old = v[i];
-        if (old == AIR || b >= LOG && b < LEAVES && SHAPE[old] == LEAF) v[i] = (byte) b;
+        boolean change = old == AIR || b >= LOG && b < LEAVES && SHAPE[old] == LEAF;
+        touch(i, change);
+        if (change) v[i] = (byte) b;
     }
 
     /** A rounded clump of leaves with ragged edges. */
     private void blob(double cx, double cy, double cz, double rx, double ry, double rz, int leaf, int salt) {
+        rx = Math.max(1.6, rx * crown); rz = Math.max(1.6, rz * crown); ry = Math.max(1.2, ry * (.5 + .5 * crown));
         for (int y = (int) Math.floor(cy - ry); y <= cy + ry; y++) for (int z = (int) Math.floor(cz - rz); z <= cz + rz; z++) for (int x = (int) Math.floor(cx - rx); x <= cx + rx; x++) {
             double a = (x - cx) / rx, b = (y - cy) / ry, c = (z - cz) / rz;
             if (a * a + b * b + c * c < 1 - .42 * hash(x * 31 + y, z * 17 + y * 7, salt)) put(x, y, z, leaf);
@@ -503,7 +579,7 @@ final class SceneWorld {
                 put(x, y + h, z, leaf);
                 double w = 0;
                 for (int yy = y + h - 1; yy >= y + bare; yy--) {
-                    double widest = Math.min(4, 1 + (y + h - yy) * (h > 12 ? .26 : .34));
+                    double widest = Math.min(4 * crown, 1 + (y + h - yy) * (h > 12 ? .26 : .34));
                     w = step++ % 3 == 0 ? Math.max(1, w - 1) : Math.min(widest, w + 1);
                     int wi = near(w);
                     for (int dz = -wi; dz <= wi; dz++) for (int dx = -wi; dx <= wi; dx++) if (dx * dx + dz * dz <= wi * wi + (wi == 1 ? 0 : .6)) put(x + dx, yy, z + dz, leaf);
@@ -587,6 +663,7 @@ final class SceneWorld {
     }
 
     private void flat(int cx, int y, int cz, double r, int leaf, int salt) {
+        r = Math.max(1.4, r * crown);
         int n = (int) Math.ceil(r);
         for (int dz = -n; dz <= n; dz++) for (int dx = -n; dx <= n; dx++)
             if (dx * dx + dz * dz <= r * r + .5 * hash(dx, dz, salt)) put(cx + dx, y, cz + dz, leaf);

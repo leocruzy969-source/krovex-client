@@ -1,19 +1,23 @@
 package com.krovex.client.gui.kx.screens;
 
 import com.krovex.client.KrovexClientMod;
+import com.krovex.client.gui.deck.LobbyShell;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxBigText;
+import com.krovex.client.gui.kx.KxBind;
 import com.krovex.client.gui.kx.KxPaint;
 import com.krovex.client.gui.kx.KxPaint.Gradient;
 import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.gui.kx.KxScreen;
 import com.krovex.client.gui.kx.menu.KxMenuScreen;
 import com.krovex.client.gui.kx.screens.pause.PauseDock;
+import com.krovex.client.gui.kx.screens.title.GatewayMusicCard;
 import com.krovex.client.gui.kx.screens.title.GatewayTitle;
 import com.krovex.client.gui.kx.screens.title.SceneRenderer;
 import com.krovex.client.gui.kx.screens.title.SceneTitle;
 import com.krovex.client.gui.kx.screens.title.TitleStyle;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
@@ -31,8 +35,9 @@ import net.minecraft.text.Text;
  * Quit Game), version and sky chips, the player card and the Custom menu corner switch. Every vanilla title action
  * is kept (Credits sits next to the version chip; Mods appears in the bar when Mod Menu is installed).
  *
- * Two looks share this screen (Settings > Menu > Title screen): "Krovex classic" (drawn here, unchanged) and "Scene"
- * (title.SceneTitle: a Minecraft landscape you can change); "Gateway" is title.GatewayTitle. All read the setting every frame, so switching between
+ * All Krovex looks share this screen (Settings > Menu > Title screen): "Krovex classic" (drawn here, unchanged), "Scene"
+ * (title.SceneTitle: a Minecraft landscape you can change), "Gateway" (title.GatewayTitle), "Dock" (pause.PauseDock) and
+ * "Lobby" (gui.deck.LobbyShell: you and your friends in a 3D place). All read the setting every frame, so switching between
  * them is instant. "Vanilla" is Minecraft's own TitleScreen (KxSwap leaves it, title.VanillaTitleHook adds the switch).
  */
 public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
@@ -46,6 +51,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
         TitleStyle.closePicker();
         SceneRenderer.refreshPacks();
         if (TitleStyle.landscape()) SceneRenderer.prepare();   // start building the landscape now (during the intro if it plays)
+        if (TitleStyle.lobby()) lobby();
     }
 
     /** Runs every time this screen is shown again (the same title is kept while Options is open): the packs may have changed. */
@@ -55,6 +61,48 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
         SceneRenderer.refreshPacks();
         GatewayTitle.findLastWorld();
     }
+
+    @Override
+    public void onDisplayed() {
+        super.onDisplayed();
+        if (shell != null) shell.shown();
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        if (shell == null) return;
+        if (lobbyOn()) shell.hidden();
+        else { shell.gone(); shell = null; }               // Vanilla was picked or Custom menu went off: nothing of it is drawn again
+    }
+
+    @Override
+    public void onFilesDropped(java.util.List<java.nio.file.Path> files) {
+        if (shell != null) shell.dropped(files);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (lobbyOn()) lobby().tick();
+    }
+
+    /** The Lobby title, made when it is first needed; kept with this screen, so coming back finds the same page. */
+    private LobbyShell shell;
+
+    private LobbyShell lobby() {
+        if (shell == null) shell = new LobbyShell(this);
+        return shell;
+    }
+
+    /** The Lobby is what this screen shows now. */
+    private static boolean lobbyOn() { return TitleStyle.lobby() && KxPrefs.get().customMenu; }
+
+    /** A question, a menu or typing on the Lobby: Ctrl+K stays closed. */
+    public boolean lobbyBusy() { return lobbyOn() && shell != null && shell.busy(); }
+
+    /** Mouse and keys go to the Lobby, unless a Kx question lies over it or a key is being bound. */
+    private static boolean lobbyInput() { return lobbyOn() && !Kx.confirmOpen() && !KxBind.capturing(); }
 
     @Override
     protected boolean onEscape() { return TitleStyle.dock() && dock.escape() || SceneTitle.escape(); }
@@ -71,18 +119,47 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
     @Override
     public boolean mouseClicked(net.minecraft.client.gui.Click click, boolean doubled) {
         if (KxIntro.active()) { KxIntro.skip(); return true; }
+        if (lobbyInput()) {
+            if (click.button() == 0) lobby().press(doubled || click.hasShift());
+            else if (click.button() == 1) lobby().rightPress();
+            return true;
+        }
         // a press outside the open switch list closes it here: the Scene's buttons are drawn before the switch and take
         // the press first, so the list would still be open when coming back from the screen they open
         if (TitleStyle.pickerOpen() && !TitleStyle.coversGui(click.x(), click.y())) TitleStyle.closePicker();
         // the Dock is deck drawing: its buttons answer through DeckHits; anything else (corner, editor, the player) is Kx
         else if (click.button() == 0 && TitleStyle.dock() && KxPrefs.get().customMenu && !TitleStyle.coversGui(click.x(), click.y())
                 && !Kx.confirmOpen() && dock.mouseClicked()) return true;
+        // the Gateway's music card is deck drawing too: its buttons answer through DeckHits, and a press on it stops there
+        else if (click.button() == 0 && TitleStyle.gateway() && KxPrefs.get().customMenu && !Kx.confirmOpen()
+                && GatewayMusicCard.mouseClicked()) return true;
         return super.mouseClicked(click, doubled);
+    }
+
+    @Override
+    public boolean mouseReleased(net.minecraft.client.gui.Click click) {
+        if (shell != null && click.button() == 0) shell.release();
+        return super.mouseReleased(click);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (!lobbyInput() || KxIntro.active()) return super.mouseScrolled(x, y, horizontal, vertical);
+        lobby().wheel((float) vertical);
+        return true;
+    }
+
+    @Override
+    public boolean charTyped(net.minecraft.client.input.CharInput input) {
+        if (!lobbyInput() || KxIntro.active()) return super.charTyped(input);
+        lobby().typed(input);
+        return true;
     }
 
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyInput input) {
         if (KxIntro.active()) { KxIntro.skip(); return true; }
+        if (lobbyInput()) { lobby().key(input); return true; }
         return super.keyPressed(input);
     }
 
@@ -111,6 +188,8 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
             leaving = true;
             client.send(() -> { leaving = false; if (client.currentScreen == this) client.setScreen(new TitleScreen()); });
         }
+        if (TitleStyle.lobby()) { lobby().ui(since()); return; }
+        if (shell != null) { shell.gone(); shell = null; }                 // another look was picked
         if (TitleStyle.scene()) { SceneTitle.ui(this, since()); return; }
         if (TitleStyle.dock()) { dock.ui(since()); return; }
         if (TitleStyle.gateway()) { GatewayTitle.ui(this, since()); return; }
@@ -128,7 +207,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
         KxPaint.glow(Kx.c, Kx.px(-120), Kx.px(520 - 60), Kx.px(W + 260), Kx.px(420), Kx.col(0x73F0ABFC));
         Kx.popAlpha();
 
-        // ---------------- title switch, Customize, player card (top right, same places on every title)
+        // ---------------- title switch, Social, Skins, Customize, player card (top right, same places on every title)
         enter(t, .1f, W - 260, 70);
         TitleStyle.corner(this);
         Kx.endEnter();
@@ -231,18 +310,23 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
             case 0 -> client.setScreen(new SelectWorldScreen(this));
             case 1 -> {
                 Text why = multiplayerDisabled();
-                if (why != null) { Kx.toast(why.getString()); return; }
+                if (why != null) { Kx.toastFailed(why.getString()); return; }
                 client.setScreen(client.options.skipMultiplayerWarning ? new MultiplayerScreen(this) : new MultiplayerWarningScreen(this));
             }
             default -> client.setScreen(new RealmsMainScreen(this));
         }
     }
 
-    private Text multiplayerDisabled() {
+    /** Why this account cannot play online, or null. */
+    public Text multiplayerDisabled() { return multiplayerDisabled(client); }
+
+    /** The same words in the same order as Minecraft's own title screen: name ban, temporary ban, permanent ban, switched off. */
+    public static Text multiplayerDisabled(MinecraftClient client) {
         if (client.isMultiplayerEnabled()) return null;
+        if (client.isUsernameBanned()) return Text.translatable("title.multiplayer.disabled.banned.name");
         var banned = client.getMultiplayerBanDetails();
-        if (banned != null) return Text.translatable("title.multiplayer.disabled.banned.permanent");
-        return Text.translatable("title.multiplayer.disabled");
+        if (banned == null) return Text.translatable("title.multiplayer.disabled");
+        return Text.translatable(banned.expires() != null ? "title.multiplayer.disabled.banned.temporary" : "title.multiplayer.disabled.banned.permanent");
     }
 
     /** Krovex Menu, Options, Mods, Language, Accessibility; anything else quits the game. */
@@ -252,7 +336,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
             case "Options" -> client.setScreen(new OptionsScreen(this, client.options));
             case "Mods" -> {
                 try { client.setScreen((Screen) Class.forName("com.terraformersmc.modmenu.gui.ModsScreen").getConstructor(Screen.class).newInstance(this)); }
-                catch (ReflectiveOperationException | RuntimeException e) { Kx.toast("Mod Menu could not be opened"); }
+                catch (ReflectiveOperationException | RuntimeException e) { Kx.toastFailed("Mod Menu could not be opened"); }
             }
             case "Language" -> client.setScreen(new LanguageOptionsScreen(this, client.options, client.getLanguageManager()));
             case "Accessibility" -> client.setScreen(new AccessibilityOptionsScreen(this, client.options));

@@ -1,5 +1,6 @@
 package com.krovex.client.features;
 
+import com.krovex.client.features.EmoteDuo.Run;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.model.ModelPart;
@@ -10,12 +11,19 @@ import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.player.PlayerSkinType;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -33,11 +41,9 @@ public final class Emotes {
 
     /** Display names, same order as {@link Outfits#EMOTE_KEYS}. */
     public static final String[] NAMES = {"Wave", "Clap", "Dab", "Salute", "Cheer", "Facepalm", "Point", "Shrug",
-            "T-pose", "Bow", "Think", "Flex", "Laugh", "Jumping jacks", "Twerk"};
+            "T-pose", "Bow", "Think", "Flex", "Laugh", "Jumping jacks", "Twerk",
+            "Spin", "Sit", "Headbang", "Victory", "High five", "Handshake", "Fist bump"};
     public static KeyBinding KEY;
-
-    /** One running emote: which one and when it started on this PC's clock. */
-    private record Run(int index, long start) {}
 
     /** Entity id -> running emote, refreshed every client tick (read by the model hook on the same thread). */
     private static final Map<Integer, Run> ACTIVE = new HashMap<>();
@@ -65,14 +71,15 @@ public final class Emotes {
         ownStart = System.nanoTime();
         lastX = mc.player.getX();
         lastZ = mc.player.getZ();
-        ACTIVE.put(mc.player.getId(), new Run(index, ownStart));
+        keep(mc.player.getId(), index, ownStart);
         // emote camera: look at yourself from behind (a second emote during the first keeps the remembered view)
         if (!camSet && Features.flag("capes", "emotecam", true) && !Freelook.active()) {
             Perspective now = mc.options.getPerspective();
-            if (now != Perspective.THIRD_PERSON_BACK) {
+            Perspective want = camView();
+            if (now != want) {
                 camBefore = now;
                 camSet = true;
-                mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+                mc.options.setPerspective(want);
             }
         }
     }
@@ -86,8 +93,13 @@ public final class Emotes {
         camSet = false;
         Perspective before = camBefore;
         camBefore = null;
-        if (before != null && mc.options != null && mc.options.getPerspective() == Perspective.THIRD_PERSON_BACK)
+        if (before != null && mc.options != null && mc.options.getPerspective() == camView())
             mc.options.setPerspective(before);
+    }
+
+    /** Where the emote camera goes: "capes" value "emoteview" 0 = behind you (default), 1 = in front of you. */
+    public static Perspective camView() {
+        return Features.value("capes", "emoteview", 0) >= .5 ? Perspective.THIRD_PERSON_FRONT : Perspective.THIRD_PERSON_BACK;
     }
 
     /** Stops your own emote (if one is running). */
@@ -95,7 +107,8 @@ public final class Emotes {
         if (ownIndex < 0) return;
         ownIndex = -1;
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null) ACTIVE.remove(mc.player.getId());
+        Run run = mc.player == null ? null : ACTIVE.remove(mc.player.getId());
+        if (run != null) leave(run);
         CapeSync.sendEmote(null);
         restoreCamera(mc);
     }
@@ -128,7 +141,8 @@ public final class Emotes {
             boolean keys = mc.currentScreen == null && (o.forwardKey.isPressed() || o.backKey.isPressed() || o.leftKey.isPressed()
                     || o.rightKey.isPressed() || o.jumpKey.isPressed() || o.sneakKey.isPressed());
             boolean moved = t > .5f && dx * dx + dz * dz > .06 * .06;     // the first half second forgives leftover sliding
-            if (t >= seconds(ownIndex)) {
+            Run own = ACTIVE.get(p.getId());                             // a duo emote may wait for the other one
+            if (own != null && own.index == ownIndex && own.duo() ? own.over : t >= seconds(ownIndex)) {
                 ownIndex = -1;                                           // finished by itself: nothing to tell the server
             } else if (keys || moved || p.hurtTime > 0 || p.handSwinging || p.isUsingItem() || p.isGliding() || p.hasVehicle()) {
                 stop();
@@ -136,20 +150,120 @@ public final class Emotes {
         }
         if (ownIndex < 0) restoreCamera(mc);                             // ended, cancelled or stopped from the page
         // who is doing an emote right now (players in view distance only; a map read each)
-        ACTIVE.clear();
+        SEEN.clear();
         for (PlayerEntity p : mc.world.getPlayers()) {
             boolean me = p == mc.player;
             if (me) {
-                if (ownIndex >= 0) ACTIVE.put(p.getId(), new Run(ownIndex, ownStart));
+                if (ownIndex >= 0) keep(p.getId(), ownIndex, ownStart);
                 continue;
             }
-            UUID id = p.getUuid();
-            CapeSync.Emote e = CapeSync.emoteOf(id);
+            CapeSync.Emote e = CapeSync.emoteOf(p.getUuid());
             if (e == null || e.index() < 0 || e.index() >= count()) continue;
             // others: shown from the moment this game learned of it, so the whole emote is seen
-            if ((now - e.seenNanos()) / 1e9f >= seconds(e.index())) continue;
-            ACTIVE.put(p.getId(), new Run(e.index(), e.seenNanos()));
+            keep(p.getId(), e.index(), e.seenNanos());
         }
+        ACTIVE.entrySet().removeIf(e -> {
+            if (SEEN.contains(e.getKey())) return false;
+            leave(e.getValue());
+            return true;
+        });
+        for (Run r : ACTIVE.values()) r.advance(now);
+        duoTick(mc, now);
+    }
+
+    private static final Set<Integer> SEEN = new HashSet<>();
+
+    /** This player does this emote now; one that is already running goes on. */
+    private static void keep(int id, int index, long start) {
+        SEEN.add(id);
+        Run old = ACTIVE.get(id);
+        if (old != null && old.index == index && old.start == start) return;
+        if (old != null) leave(old);
+        ACTIVE.put(id, new Run(index, start));
+    }
+
+    private static void leave(Run r) {
+        if (r.with != null) r.with.alone();
+        r.alone();
+    }
+
+    // ------------------------------------------------------------------ duo emotes
+
+    /**
+     * Two players close together (3.2 blocks), roughly face to face, doing the same duo emote started within 4.5 s of each
+     * other become a pair ({@link EmoteDuo}); when their hands meet: a small burst and a sound right there. Client-side only.
+     */
+    private static void duoTick(MinecraftClient mc, long now) {
+        boolean any = false;
+        for (Run r : ACTIVE.values()) any |= r.duo() && !r.over;
+        if (!any) return;
+        for (var e : ACTIVE.entrySet()) {
+            Run a = e.getValue();
+            if (!a.duo() || a.over || !(mc.world.getEntityById(e.getKey()) instanceof PlayerEntity pa)) continue;
+            if (a.with != null) {
+                if (a.with.over || !(mc.world.getEntityById(a.withId) instanceof PlayerEntity pb) || !near(pa, pb, EmoteDuo.REACH + .6)) { leave(a); continue; }
+                if (!a.met && now >= a.contactAt - 25_000_000L) {
+                    a.met = a.with.met = true;
+                    burst(mc, a.index, (pa.getX() + pb.getX()) / 2, (pa.getY() + pb.getY()) / 2 + EmoteDuo.height(a.index, pb.getY() - pa.getY()), (pa.getZ() + pb.getZ()) / 2);
+                }
+                continue;
+            }
+            if (a.contactAt != 0) continue;
+            a.waiting = false;
+            PlayerEntity best = null;
+            for (PlayerEntity pb : mc.world.getPlayers()) {
+                if (pb == pa || pb instanceof PreviewActor || !near(pa, pb, EmoteDuo.REACH) || !facing(pa, pb)) continue;
+                Run b = ACTIVE.get(pb.getId());
+                if (b == null || !b.duo() || b.over) a.waiting = true;       // they may still join
+                else if (EmoteDuo.fits(a, b, now) && (best == null || pa.squaredDistanceTo(pb) < pa.squaredDistanceTo(best))) best = pb;
+            }
+            if (best != null) EmoteDuo.pair(a, pa.getId(), ACTIVE.get(best.getId()), best.getId(), now);
+        }
+    }
+
+    /** Who could still join your own duo emote right now: the players in front of you, a new list; empty when you do not wait. */
+    static List<UUID> awaited(MinecraftClient mc) {
+        List<UUID> l = new ArrayList<>();
+        if (ownIndex < EmotePoses.FIRST_DUO || mc.player == null || mc.world == null) return l;
+        Run own = ACTIVE.get(mc.player.getId());
+        if (own == null || own.over || !own.waiting || own.with != null || own.contactAt != 0) return l;
+        for (PlayerEntity p : mc.world.getPlayers()) {
+            if (p == mc.player || p instanceof PreviewActor || !near(mc.player, p, EmoteDuo.REACH) || !facing(mc.player, p)) continue;
+            l.add(p.getUuid());
+            if (l.size() >= 8) break;
+        }
+        return l;
+    }
+
+    private static void burst(MinecraftClient mc, int index, double x, double y, double z) {
+        for (int i = 0; i < 10; i++) {
+            double ang = i * Math.PI * 2 / 10;
+            mc.world.addParticleClient(net.minecraft.particle.ParticleTypes.CRIT, true, true, x, y, z,
+                    Math.cos(ang) * .18, .08 + (i % 2) * .06, Math.sin(ang) * .18);
+        }
+        mc.world.addParticleClient(net.minecraft.particle.ParticleTypes.FIREWORK, true, true, x, y, z, 0, .05, 0);
+        mc.world.playSoundClient(x, y, z, net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_WEAK,
+                net.minecraft.sound.SoundCategory.PLAYERS, .7f, index == EmotePoses.FIRST_DUO ? 1.6f : 1.25f, false);
+    }
+
+    /** Close enough for a duo emote, and both of them there to be seen (somebody invisible is never given away). */
+    private static boolean near(PlayerEntity a, PlayerEntity b, double reach) {
+        double dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ();
+        return dx * dx + dz * dz <= reach * reach && Math.abs(b.getY() - a.getY()) <= EmoteDuo.STEP + (reach > EmoteDuo.REACH ? .4 : 0)
+                && !a.isInvisible() && !b.isInvisible() && !a.isSpectator() && !b.isSpectator()
+                && !b.isGliding() && !b.hasVehicle() && !b.isSleeping() && !b.isSwimming();
+    }
+
+    /** Roughly face to face: one looks at the other (70 degrees), who has to turn a bit at most (110 degrees). */
+    private static boolean facing(PlayerEntity a, PlayerEntity b) {
+        double dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ(), x = off(a, dx, dz), y = off(b, -dx, -dz);
+        return Math.min(x, y) < 70 && Math.max(x, y) < 110;
+    }
+
+    /** How many degrees the player's body is turned away from the direction (dx, dz). */
+    private static double off(PlayerEntity p, double dx, double dz) {
+        double want = Math.toDegrees(Math.atan2(-dx, dz));
+        return Math.abs(((p.bodyYaw - want) % 360 + 540) % 360 - 180);
     }
 
     // ------------------------------------------------------------------ the pose (called from KrovexEmotePoseMixin)
@@ -161,10 +275,17 @@ public final class Emotes {
     /** Plays {@code index} on the Cosmetics preview model only (nothing is sent, the camera stays). */
     public static void preview(int index) { previewRun = index < 0 || index >= count() ? null : new Run(index, System.nanoTime()); }
 
+    /** True while an emote picked on the Cosmetics page is still playing on the preview model. */
+    public static boolean previewing() {
+        Run r = previewRun;
+        return r != null && !r.over;
+    }
+
     /** The state the Cosmetics page is drawing this frame (null when the page is not showing). */
     public static void previewState(PlayerEntityRenderState state) { previewState = state; }
 
     private static final EmotePoses.Rig RIG = new EmotePoses.Rig();          // render thread only
+    private static final EmoteDuo.Meet MEET = new EmoteDuo.Meet();
     private static final Quaternionf TURN = new Quaternionf();
     private static final Vector3f ANGLES = new Vector3f();
 
@@ -175,18 +296,39 @@ public final class Emotes {
         if (!isPreview && ACTIVE.isEmpty()) return;
         Run run = isPreview ? previewRun : ACTIVE.get(ps.id);
         if (run == null) return;
-        float t = (System.nanoTime() - run.start) / 1e9f;
-        if (state.isGliding || state.isSwimming || state.hasVehicle || state.sleepingDirection != null) return;
-        float w = EmotePoses.weight(run.index, t);
+        long now = System.nanoTime();
+        run.advance(now);
+        if (run.over || state.isGliding || state.isSwimming || state.hasVehicle || state.sleepingDirection != null) return;
+        float w = run.weight();
         if (w <= 0) return;
         float rad = (float) Math.PI / 180f;
-        EmotePoses.pose(RIG, run.index, t, state.pitch * rad, state.relativeHeadYaw * rad);
+        EmotePoses.pose(RIG, run.index, run.tau, state.pitch * rad, state.relativeHeadYaw * rad, isPreview ? null : meet(run, ps, now));
         put(model.body, EmotePoses.BODY, w);
         put(model.head, EmotePoses.HEAD, w);
         put(model.rightArm, EmotePoses.RIGHT_ARM, w);
         put(model.leftArm, EmotePoses.LEFT_ARM, w);
         put(model.rightLeg, EmotePoses.RIGHT_LEG, w);
         put(model.leftLeg, EmotePoses.LEFT_LEG, w);
+    }
+
+    /** Where the other one of a duo emote is for this drawn figure; null = alone, or a figure in a menu (it only gets the pose). */
+    private static EmoteDuo.Meet meet(Run run, PlayerEntityRenderState ps, long now) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (run.contactAt == 0 || run.close <= 0 && run.with == null || mc.world == null || !(mc.world.getEntityById(ps.id) instanceof PlayerEntity me)) return null;
+        float part = mc.getRenderTickCounter().getTickProgress(true);
+        float turned = MathHelper.wrapDegrees(ps.bodyYaw - MathHelper.lerpAngleDegrees(part, me.lastBodyYaw, me.bodyYaw));
+        if (Math.abs(turned) > 8) return null;
+        if (run.with != null && mc.world.getEntityById(run.withId) instanceof PlayerEntity other) {
+            Vec3d at = other.getLerpedPos(part);
+            run.x = at.x;
+            run.y = at.y;
+            run.z = at.z;
+        }
+        MEET.set(run.index, ps.x, ps.y, ps.z, ps.bodyYaw, run.x, run.y, run.z, ps.isInSneakingPose ? .125f * ps.baseScale : 0, ps.baseScale,
+                ps.skinTextures != null && ps.skinTextures.model() == PlayerSkinType.SLIM);
+        MEET.close = run.close;
+        MEET.step = run.step(now);
+        return MEET;
     }
 
     /** One part from the pose it has now toward the emote's, by {@code w}. */

@@ -37,7 +37,9 @@ public final class PackBuilder {
     static final List<String> ARMOR_MATS = List.of("chainmail", "copper", "iron", "golden", "diamond", "netherite");
     public static final String[][] SOUNDS = {{"crit", "Critical hit", "entity.player.attack.crit"}, {"strong", "Strong hit", "entity.player.attack.strong"},
             {"knock", "Knockback hit", "entity.player.attack.knockback"}, {"sweep", "Sweep attack", "entity.player.attack.sweep"}, {"hurt", "Getting hurt", "entity.player.hurt"},
-            {"totem", "Totem pop", "item.totem.use"}, {"mace", "Mace smash", "item.mace.smash_ground"}, {"ding", "Arrow hit ding", "entity.arrow.hit_player"}};
+            {"totem", "Totem pop", "item.totem.use"}, {"mace", "Mace smash", "item.mace.smash_ground"}, {"ding", "Arrow hit ding", "entity.arrow.hit_player"},
+            {"levelup", "Level up", "entity.player.levelup"}, {"shield", "Shield block", "item.shield.block"}, {"pearl", "Ender pearl throw", "entity.ender_pearl.throw"},
+            {"bow", "Bow shot", "entity.arrow.shoot"}, {"eat", "Eating", "entity.generic.eat"}};
     static final Map<String, String> REPNAME = Map.ofEntries(Map.entry("sword", "netherite_sword"), Map.entry("spear", "netherite_spear"), Map.entry("mace", "mace"), Map.entry("axe", "netherite_axe"), Map.entry("pickaxe", "netherite_pickaxe"), Map.entry("helmet", "netherite_helmet"), Map.entry("chestplate", "netherite_chestplate"), Map.entry("totem", "totem_of_undying"), Map.entry("pearl", "ender_pearl"), Map.entry("apple", "golden_apple"), Map.entry("steak", "cooked_beef"));
 
     /** Extra items (EXTRA): flag, path pattern, preview key, the file shown in the preview. */
@@ -51,6 +53,8 @@ public final class PackBuilder {
             new Extra("iArrow", Pattern.compile("^(item/(arrow|spectral_arrow)|entity/projectiles/(arrow|spectral_arrow))\\.png$"), "arrow", "item/arrow.png"),
             new Extra("iElytra", Pattern.compile("^(item/elytra|entity/equipment/wings/elytra)\\.png$"), "elytra", "item/elytra.png"),
             new Extra("iProj", Pattern.compile("^(item/(wind_charge|snowball|egg|fire_charge)|entity/projectiles/wind_charge)\\.png$"), "charge", "item/wind_charge.png"),
+            new Extra("iShield", Pattern.compile("^entity/shield_base(_nopattern)?\\.png$"), "shield", "entity/shield_base_nopattern.png"),
+            new Extra("iUtil", Pattern.compile("^item/(fishing_rod|fishing_rod_cast|shears|flint_and_steel)\\.png$"), "rod", "item/fishing_rod.png"),
             new Extra("iCrystal", Pattern.compile("^(item/end_crystal|entity/end_crystal/end_crystal)\\.png$"), "crystal", "item/end_crystal.png"));
 
     public interface Progress {
@@ -127,9 +131,18 @@ public final class PackBuilder {
     private Tex itemTex(String name, Anim anim) {
         Img v = van.get("item/" + name + ".png");
         if (v == null) return null;
-        // brown "handle" pixels are kept on tools; food is brown all over, so it is recoloured whole
-        boolean tool = !name.startsWith("wooden") && !FOOD.contains(name);
-        return PackArt.animate(PackArt.recolor(v, r, tool), r, anim);
+        return PackArt.animate(PackArt.recolor(v, r, hasHandle(name)), r, anim);
+    }
+
+    /**
+     * Whether an item texture has a handle the "handles" setting applies to: tools and weapons do; wooden tools are
+     * wood all over, food is brown all over, and armor has no handle at all (treating armor as a tool kept the dark
+     * shading of golden / copper armor in its own brown).
+     */
+    static boolean hasHandle(String name) {
+        if (name.startsWith("wooden") || FOOD.contains(name)) return false;
+        for (String piece : List.of("helmet", "chestplate", "leggings", "boots")) if (name.endsWith(piece)) return false;
+        return true;
     }
 
     static final List<String> FOOD = List.of("cooked_beef");
@@ -190,7 +203,7 @@ public final class PackBuilder {
                 Matcher mt = ex.re().matcher(path);
                 if (!mt.matches()) continue;
                 if ((ex.key().equals("shovel") || ex.key().equals("hoe")) && !tools.contains(mt.group(1))) continue;
-                Img c = PackArt.recolor(e.getValue(), r, ex.key().equals("shovel") || ex.key().equals("hoe"));
+                Img c = PackArt.recolor(e.getValue(), r, ex.key().equals("shovel") || ex.key().equals("hoe") || ex.key().equals("rod"));
                 boolean isItem = path.startsWith("item/") && c.w == c.h;
                 boolean weapon = ex.key().equals("bow") || ex.key().equals("crossbow") || ex.key().equals("trident");
                 Tex t = isItem && anim != null && (weapon || ex.key().equals("charge")) ? PackArt.animate(c, r, ex.key().equals("charge") ? mid : anim) : Tex.of(c);
@@ -214,15 +227,29 @@ public final class PackBuilder {
         if (!r.s("hotbar").equals("vanilla")) step(.3, () -> {
             png(TEX + "gui/sprites/hud/hotbar.png", PackArt.hotbar(r));
             png(TEX + "gui/sprites/hud/hotbar_selection.png", PackArt.selection(r));
+            png(TEX + "gui/sprites/hud/hotbar_offhand_left.png", PackArt.offhand(r, true));
+            png(TEX + "gui/sprites/hud/hotbar_offhand_right.png", PackArt.offhand(r, false));
+        });
+        if (!r.s("buttons").equals("vanilla")) step(.05, () -> {
+            Map<String, Object> nine = Recipe.obj("gui", Recipe.obj("scaling", Recipe.obj("type", "nine_slice", "width", 200, "height", 20, "border", 3)));
+            for (int i = 0; i < 3; i++) {
+                String f = TEX + "gui/sprites/widget/button" + new String[] {"", "_highlighted", "_disabled"}[i] + ".png";
+                Img b = PackArt.button(r, i);
+                if (i == 0) rep.put("button", Tex.of(b));
+                png(f, b);
+                json(f + ".mcmeta", nine);
+            }
         });
         if (!r.s("cross").equals("vanilla")) step(.05, () -> png(TEX + "gui/sprites/hud/crosshair.png", PackArt.crosshair(r.s("cross"))));
         if (r.b("hearts")) step(.05, () -> {
-            Img vf = van.get("gui/sprites/hud/heart/full.png"), vh = van.get("gui/sprites/hud/heart/half.png");
-            if (vf != null && vh != null) {
-                Img full = PackArt.recolor(vf, r, false);
-                rep.put("heart", Tex.of(full));
-                png(TEX + "gui/sprites/hud/heart/full.png", full);
-                png(TEX + "gui/sprites/hud/heart/half.png", PackArt.recolor(vh, r, false));
+            // every plain, hardcore and blinking heart, so taking a hit never flashes the vanilla red
+            for (String hc : List.of("", "hardcore_")) for (String part : List.of("full", "half")) for (String bl : List.of("", "_blinking")) {
+                String name = "gui/sprites/hud/heart/" + hc + part + bl + ".png";
+                Img v = van.get(name);
+                if (v == null) continue;
+                Img c = PackArt.recolor(v, r, false);
+                if (name.endsWith("/full.png")) rep.put("heart", Tex.of(c));
+                png(TEX + name, c);
             }
         });
         if (r.b("xp")) step(.05, () -> {
@@ -238,6 +265,12 @@ public final class PackBuilder {
                 rep.put(fk[1], Tex.of(full));
                 png(TEX + G + "full.png", full);
                 png(TEX + G + "half.png", PackArt.recolor(vh, r, false));
+                if (fk[1].equals("food")) {
+                    // AppleSkin's saturation outline, traced around these icons in a lighter tone of the pack colour
+                    Img[] as = PackArt.appleSkin(full, van.get(G + "empty.png"), r);
+                    png("assets/appleskin/textures/icons.png", as[0]);
+                    png("assets/appleskin/textures/gui/sprites/tooltip_hunger_outline.png", as[1]);
+                }
             }
         });
         if (r.b("stations")) step(.3, () -> {
@@ -284,6 +317,42 @@ public final class PackBuilder {
         });
         if (r.b("pumpkin")) step(.02, () -> png(TEX + "misc/pumpkinblur.png", new Img(256, 256)));
         if (r.b("rain")) step(.02, () -> png(TEX + "environment/rain.png", new Img(64, 256)));
+        if (!r.s("trims").equals("vanilla")) step(.03, () -> {
+            Px.Shades sh = Px.shades(r.s(r.s("trims").equals("second") && r.b("two") ? "c2" : "c1"));
+            synchronized (van.tex) {
+                for (var e : van.tex.entrySet())
+                    if (e.getKey().startsWith("trims/color_palettes/")) png(TEX + e.getKey(), PackArt.trimPalette(e.getValue(), sh));
+            }
+        });
+        if (!r.s("bedwars").equals("vanilla")) step(.04, () -> {
+            String bw = r.s("bedwars");
+            int[] edge = bw.equals("clean") ? null : Px.shades(r.s(bw.equals("second") && r.b("two") ? "c2" : "c1")).L();
+            synchronized (van.tex) {
+                for (var e : van.tex.entrySet()) {
+                    String k = e.getKey();
+                    if (!k.startsWith("block/")) continue;
+                    boolean glass = k.contains("glass"), pane = k.endsWith("pane_top.png");
+                    if (k.endsWith("_wool.png") || k.endsWith("terracotta.png") || k.endsWith("end_stone.png") || glass)
+                        png(TEX + k, PackArt.bedwarsBlock(e.getValue(), edge, glass, pane));
+                }
+            }
+        });
+        if (!r.s("textTint").equals("vanilla")) step(.05, () -> {
+            String tt = r.s("textTint");
+            Px.Shades sh = Px.shades(r.s(tt.equals("second") && r.b("two") ? "c2" : "c1"));
+            int[] c = tt.equals("light") ? sh.L() : sh.A();
+            for (String f : new String[] {"font/ascii.png", "font/accented.png", "font/nonlatin_european.png"}) {
+                Img v = van.get(f);
+                if (v != null) png(TEX + f, PackArt.tintFont(v, c));
+            }
+        });
+        if (r.b("clearView")) step(.02, () -> {
+            png(TEX + "misc/vignette.png", new Img(256, 256));
+            png(TEX + "misc/underwater.png", new Img(64, 64));
+            png(TEX + "misc/powder_snow_outline.png", new Img(256, 256));
+        });
+        if (!r.s("splash").strip().isEmpty())
+            step(.01, () -> out.files.add(new PackFile("assets/minecraft/texts/splashes.txt", (r.s("splash").strip() + "\n").getBytes(StandardCharsets.UTF_8), null)));
         if (!r.s("sky").equals("off")) {
             int F = r.i("skyRes") == 512 ? 512 : 256;
             step(F == 512 ? 12 : 4, () -> {
@@ -354,7 +423,7 @@ public final class PackBuilder {
             Tex t = out.rep.get(k);
             if (t == null) {
                 Img v = van.get("item/" + REPNAME.getOrDefault(k, k) + ".png");
-                if (v != null) t = Tex.of(PackArt.recolor(v, r, !k.equals("wooden")));
+                if (v != null) t = Tex.of(PackArt.recolor(v, r, hasHandle(REPNAME.getOrDefault(k, k))));
             }
             if (t != null) o.add(t);
         }

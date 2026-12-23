@@ -39,19 +39,22 @@ public final class SpotifyNowPlayingClient {
     private static final long POLL_INTERVAL_MILLIS = 3000;
 
     /**
-     * What is playing right now. The Spotify desktop app (read from Windows' media session, no sign-in,
-     * position always fresh) wins; the Web API snapshot is the fallback for when the app isn't visible
-     * to Windows, e.g. playing on a phone.
+     * What is playing right now. The chosen music app (read from Windows' media session, no sign-in,
+     * position always fresh) wins; the Web API snapshot is the fallback for when Spotify is chosen but not visible
+     * to Windows, e.g. playing on a phone. Nothing while Music is off: the reader keeps running until the game closes.
      */
     public Optional<SpotifyTrack> currentTrack() {
+        MusicPreferences prefs = com.krovex.client.KrovexClientMod.musicPreferences();
+        if (prefs != null && !prefs.enabled()) return Optional.empty();
         var local = LocalMediaSession.get().current();
-        if (local.isPresent()) return local;
+        if (local.isPresent() || MusicApp.current() != MusicApp.SPOTIFY) return local;
         SpotifyTrack t = cachedTrack.get();
         return (t == null || !t.hasTrack()) ? Optional.empty() : Optional.of(t);
     }
 
     /** Called periodically (e.g. from the client tick handler) with a non-render thread; throttles itself to {@link #POLL_INTERVAL_MILLIS}. */
     public void pollAsync(String accessToken) {
+        if (MusicApp.current() != MusicApp.SPOTIFY) return;
         long now = System.currentTimeMillis();
         if (now - lastPollMillis < POLL_INTERVAL_MILLIS) return;
         lastPollMillis = now;
@@ -109,6 +112,7 @@ public final class SpotifyNowPlayingClient {
     }
 
     public void playPause(String accessToken, boolean currentlyPlaying) throws IOException, InterruptedException {
+        spotifyChosen();
         String action = currentlyPlaying ? "pause" : "play";
         HttpRequest request = HttpRequest.newBuilder(URI.create(PLAYER_ENDPOINT + "/" + action))
                 .header("Authorization", "Bearer " + accessToken)
@@ -119,6 +123,7 @@ public final class SpotifyNowPlayingClient {
     }
 
     public void nextTrack(String accessToken) throws IOException, InterruptedException {
+        spotifyChosen();
         HttpRequest request = HttpRequest.newBuilder(URI.create(PLAYER_ENDPOINT + "/next"))
                 .header("Authorization", "Bearer " + accessToken)
                 .POST(HttpRequest.BodyPublishers.noBody())
@@ -128,12 +133,18 @@ public final class SpotifyNowPlayingClient {
     }
 
     public void previousTrack(String accessToken) throws IOException, InterruptedException {
+        spotifyChosen();
         HttpRequest request = HttpRequest.newBuilder(URI.create(PLAYER_ENDPOINT + "/previous"))
                 .header("Authorization", "Bearer " + accessToken)
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
         HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
         checkControlResponse(response);
+    }
+
+    /** The music keys never reach Spotify while another app is chosen. */
+    private static void spotifyChosen() throws PlaybackUnavailableException {
+        if (MusicApp.current() != MusicApp.SPOTIFY) throw new PlaybackUnavailableException(MusicApp.current().label + " is not playing anything.");
     }
 
     private void checkControlResponse(HttpResponse<String> response) throws IOException {

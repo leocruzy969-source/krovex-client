@@ -1,5 +1,6 @@
 package com.krovex.client.gui.kx.screens.title;
 
+import com.krovex.client.gui.deck.KrovexToast;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.screens.KxIntro;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -9,9 +10,10 @@ import net.minecraft.client.gui.screen.TitleScreen;
 
 /**
  * Minecraft's own title screen (title style "Vanilla", or Custom menu off), plus (1) the launch intro, which hands
- * off into whichever title is shown, and (2) the title switch, Customize and the player card in the top-right corner, in
- * the same places as on the Krovex titles ({@link TitleStyle#corner}; picking a Krovex title turns Custom menu back on when
- * it was off). Clicks on them never reach the vanilla buttons.
+ * off into whichever title is shown, and (2) the title switch, Social, Skins, Customize and the player card in the top-right
+ * corner, in the same places as on the Krovex titles ({@link TitleStyle#corner}; picking a Krovex title turns Custom menu back
+ * on when it was off). Clicks on them never reach the vanilla buttons. Also gives every title and pause menu the click on a friend's
+ * message ({@link KrovexToast}).
  */
 public final class VanillaTitleHook {
     private VanillaTitleHook() {}
@@ -20,6 +22,9 @@ public final class VanillaTitleHook {
 
     public static void register() {
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (KrovexToast.on(screen)) ScreenMouseEvents.allowMouseClick(screen).register((s, click) ->
+                    KxIntro.active() || click.button() != 0 || !KrovexToast.click());
+            if (KrovexToast.on(screen)) KrovexToast.warm();
             if (screen.getClass() != TitleScreen.class) return;
             TitleStyle.closePicker();
             ScreenEvents.afterRender(screen).register((s, ctx, mx, my, delta) -> {

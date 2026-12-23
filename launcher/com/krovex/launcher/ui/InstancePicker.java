@@ -143,7 +143,7 @@ public final class InstancePicker extends JPanel {
             super(new BorderLayout(14, 0));
             well().radius(13).pad(10, 12, 10, 14).hoverable().ring(current);
             DeckTile tile = DeckTile.logo(38, 10);
-            tile.instanceColour(instance.logoId());
+            tile.instance(instance);
             add(tile, BorderLayout.WEST);
             JPanel text = new JPanel();
             text.setOpaque(false);

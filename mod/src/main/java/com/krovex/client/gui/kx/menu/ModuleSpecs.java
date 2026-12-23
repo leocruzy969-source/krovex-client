@@ -20,7 +20,7 @@ public final class ModuleSpecs {
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
     public static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
             "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
-            "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info");
+            "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "party-hud");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
 
     /** The design's three filters (HUD / Visual / Performance) mapped onto the real modules. */
@@ -61,7 +61,7 @@ public final class ModuleSpecs {
     /** Modules that just use the theme accent: they get "Colour: Theme / Custom" + the picker. */
     public static final Set<String> OWN_COLOUR = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
             "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
-            "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info",
+            "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "party-hud",
             "player-outline", "block-outline", "own-nametag", "custom-hotbar", "kill-effects", "waypoints");
 
     /** The picker for a list made with ModuleColour.withCustom: shown while the "Custom" entry (last) is picked. */
@@ -77,7 +77,10 @@ public final class ModuleSpecs {
     public static String pct(double v) { return Math.round(v * 100) + "%"; }
     public static String secs(double v) { return (v == Math.rint(v) ? String.valueOf((int) v) : String.format(Locale.ROOT, "%.1f", v)) + " s"; }
 
-    public static List<Control> controls(String id) {
+    public static List<Control> controls(String id) { return controls(id, false); }
+
+    /** {@code all} = also the controls that are hidden at the moment because another setting makes them useless. */
+    public static List<Control> controls(String id, boolean all) {
         List<Control> l = new ArrayList<>();
         if (HUD.contains(id)) { l.add(new Scale()); l.add(new Opacity()); }
         switch (id) {
@@ -96,6 +99,16 @@ public final class ModuleSpecs {
                 l.add(new Flag("Colour like the box", "colour", true));
                 l.add(new Flag("Chests and other containers too", "others", true));
                 l.add(new Flag("Only while holding Shift", "shift", false));
+            }
+            case "enderchest-preview" -> l.add(new Choice("Show", "mode", new String[] {"Hold a key", "Always"}));
+            case "durability-tooltip" -> l.add(new Flag("Also show the percentage", "percent", false));
+            case "krovex-badge" -> {
+                l.add(new Flag("On name tags above heads", "nametag", true));
+                l.add(new Flag("In the Tab list", "tab", true));
+            }
+            case "map-viewer" -> {
+                l.add(new Choice("Show", "mode", new String[] {"While I hold the key", "Always"}));
+                l.add(new Slider("Picture size", "size", 32, 192, 64, 8, v -> Math.round(v) + " px"));
             }
             case "clear-view" -> {
                 l.add(new Flag("Pumpkin (and other worn overlays)", "pumpkin", true));
@@ -171,6 +184,30 @@ public final class ModuleSpecs {
                 l.add(new Slider("Amount", "amount", .5, 5, 1, .5, v -> String.format(Locale.ROOT, "%.1fx", v)));
                 l.add(new Flag("Always show sharpness particles on your hits", "always", false));
             }
+            case "break-particles" -> {
+                l.add(new Slider("Amount", "amount", 0, 3, 1, .1, v -> v < .005 ? "None" : pct(v)));
+                l.add(new Pick("Colour", "colour", com.krovex.client.features.BreakParticles.COLOURS));
+                l.add(pickerFor("colour", com.krovex.client.features.BreakParticles.COLOURS));
+                l.add(new Slider("Size", "size", .5, 2.5, 1, .1, ModuleSpecs::pct));
+                l.add(new Flag("Also the particles while mining", "mining", true));
+            }
+            case "item-names" -> {
+                l.add(new Slider("Distance", "range", 4, 32, 12, 1, v -> Math.round(v) + " blocks"));
+                l.add(new Flag("Only when looking near it", "looking", false));
+                l.add(new Flag("Show the count", "count", true));
+                l.add(new Flag("Rarity colour", "rarity", true));
+            }
+            case "dimension-fog" -> {
+                String[] dimNames = {"Overworld", "Nether", "End"};
+                String[] cols = com.krovex.client.features.DimensionFog.COLOURS;
+                for (int i = 0; i < 3; i++) {
+                    String p = com.krovex.client.features.DimensionFog.DIMS[i];
+                    l.add(new Slider(dimNames[i] + " fog distance", p + "dist", 0, 2, 1, .05,
+                            v -> v < .005 ? "Off" : Math.abs(v - 1) < .005 ? "Vanilla" : pct(v)));
+                    l.add(new Pick(dimNames[i] + " fog colour", p + "colour", cols));
+                    l.add(new CustomColour(p + "custom", p + "colour", cols.length - 1));
+                }
+            }
             case "block-overlay" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
                 l.add(pickerFor("colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
@@ -179,6 +216,7 @@ public final class ModuleSpecs {
             case "item-physics" -> l.add(new Flag("Spin while falling", "spin", true));
             case "motion-controls" -> {
                 l.add(new Flag("Turn off camera bob", "bob", true));
+                l.add(new Flag("Turn off hand bob", "handbob", true));
                 l.add(new Flag("Turn off hurt shake", "shake", true));
                 l.add(new Flag("Turn off sprint FOV stretch", "fov", false));
                 l.add(new Flag("Turn off portal wobble", "portal", false));
@@ -201,8 +239,8 @@ public final class ModuleSpecs {
                 l.add(new Slider("Puddles", "density", 0, 1, .55, .01, ModuleSpecs::two));
                 l.add(new Slider("Fog", "haze", 0, 1, 1.0, .01, ModuleSpecs::two));
                 l.add(new Slider("Glow", "glow", 0, 1, .65, .01, ModuleSpecs::two));
-                l.add(new Flag("Rain", "rain", false));
                 l.add(new Flag("Always on (ignore weather)", "always", false));
+                com.krovex.client.visuals.StormWeather.controls(l, all);
                 l.add(new Flag("Color grade", "grade", true));
                 l.add(new Slider("Saturation", "saturation", 0, 2, .65, .01, ModuleSpecs::two));
                 l.add(new Slider("Brightness", "brightness", 0, 2, .95, .01, ModuleSpecs::two));
@@ -278,7 +316,7 @@ public final class ModuleSpecs {
                         () -> com.krovex.client.features.Waypoints.addHere(null, false),
                         com.krovex.client.features.Waypoints::deleteNearest}));
                 l.add(new WaypointList());
-                l.add(new Flag("Add a Death point when you die", "death", true));
+                l.add(new Flag("Death waypoints (mark where you die)", "death", true));
                 l.add(new Flag("Show distance", "distance", true));
                 l.add(new Slider("Hide farther than", "range", 0, 5000, 0, 50, v -> v <= 0 ? "Never" : Math.round(v) + " m"));
             }
@@ -325,6 +363,9 @@ public final class ModuleSpecs {
                 l.add(pickerFor("colour", com.krovex.client.features.HitColour.NAMES));
                 l.add(new Slider("Brightness", "strength", .3, 2, 1, .05, ModuleSpecs::pct));
             }
+            case "player-animations" -> com.krovex.client.features.PlayerAnims.controls(l);
+            case "hand-animations" -> com.krovex.client.features.HandAnims.controls(l);
+            case "screen-animations" -> com.krovex.client.features.ScreenAnims.controls(l);
             case "motion-blur" -> l.add(new Slider("Strength", "strength", .05, 1, .5, .05, ModuleSpecs::pct));
             case "time-changer" -> l.add(new Slider("Time of day", "hour", 0, 24, 12, .5, ModuleSpecs::hour));
             case "boss-titles" -> {
@@ -333,6 +374,12 @@ public final class ModuleSpecs {
                 l.add(new Slider("Boss bar: move down", "bary", 0, 200, 0, 2, v -> Math.round(v) + " px"));
                 l.add(new Flag("Hide titles", "hidetitle", false));
                 l.add(new Slider("Title size", "titlesize", .25, 1, .6, .05, ModuleSpecs::pct));
+            }
+            case "stretched-res" -> {
+                l.add(new Pick("Shape", "shape", com.krovex.client.features.StretchedRes.SHAPES, com.krovex.client.features.StretchedRes.DEFAULT));
+                l.add(new Slider("Custom shape", "custom", com.krovex.client.features.StretchedRes.MIN, com.krovex.client.features.StretchedRes.MAX,
+                        4 / 3.0, .01, com.krovex.client.features.StretchedRes::ratio));
+                l.add(new Flag("Stretch my hand too", "hand", false));
             }
             case "freelook" -> {
                 l.add(new Flag("Hold the key (off = tap to toggle)", "hold", true));
@@ -397,6 +444,8 @@ public final class ModuleSpecs {
 
     /** The design's notes under the preview. */
     public static String note(String id) {
+        String other = com.krovex.client.features.OtherMods.note(id);
+        if (!other.isEmpty()) return other;
         return switch (id) {
             case "attack-indicator" -> com.krovex.client.features.AttackIndicator.NOTE;
             case "tier-tagger" -> com.krovex.client.features.TierTagger.NOTE;
@@ -408,9 +457,12 @@ public final class ModuleSpecs {
             case "streamer-mode" -> com.krovex.client.features.StreamerMode.NOTE;
             case "player-outline" -> "Colour follows your theme accent. Only your own model is outlined.";
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
-            case "puddles" -> "Reflections mirror whichever sky preset is active.";
+            case "puddles" -> com.krovex.client.visuals.StormWeather.NOTE;
             case "particle-controls" -> "Switch off the particles you don't want to see. Only changes what you see.";
             case "shulker-preview" -> "Works in any inventory screen, also the creative one. The picture replaces the text list of the box's items. Only you see it.";
+            case "enderchest-preview" -> "Hold Z (change it in Controls) while hovering an ender chest item, or pick Always. It shows what was in your ender chest the last time you opened one in this world or on this server.";
+            case "durability-tooltip" -> "Only you see it. With advanced tooltips (F3+H) on, vanilla's own durability line is used instead.";
+            case "krovex-badge" -> "Shows for Krovex players the cape server knows (they share a cosmetic) and that you have been near, and for your Krovex friends, right after their green star.";
             case "clear-view" -> "Only the pictures over your screen are hidden. Freezing, nausea and portals still work the same, and other players see no difference. The green tint only shows when Distortion Effects is turned down in Accessibility. For fire use Low Fire.";
             case "low-fire" -> "Only the fire on your own screen. Other players still see you burning.";
             case "weather-changer" -> "Only what you see changes. The game still plays by the real weather, so a Riptide trident only works in real rain.";
@@ -419,20 +471,28 @@ public final class ModuleSpecs {
             case "chat-heads" -> "Works in the normal chat and the Krovex chat. New messages get a face; ones already in chat stay as they are.";
             case "kill-effects" -> "Plays where a player you hit in the last 5 seconds dies. Only you see and hear it. Each effect is a short show that ends in a burst. For a calmer look lower Particles or switch the big burst off. Lightning always thunders. Test effect plays it four blocks in front of you.";
             case "glint-colour" -> "Recolours the enchantment shine for you only. Resource pack glints keep their pattern and get the new colour.";
+            case "player-animations" -> "Only a picture on your screen: your speed, hit box and jumps stay exactly the same. Emotes always come first. See yourself with F5.";
+            case "hand-animations" -> com.krovex.client.features.HandAnims.NOTE;
+            case "screen-animations" -> com.krovex.client.features.ScreenAnims.NOTE;
             case "motion-blur" -> "A light, natural blur along the way you turn, like a camera. Sharp when you stand still. Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
             case "time-changer" -> "06:00 is sunrise, 12:00 noon, 18:00 sunset, 00:00 midnight. Only what you see changes: the real time keeps running and mobs act on it.";
             case "boss-titles" -> "Titles are the big text in the middle of the screen (and the line under it). The boss bar is the bar at the top.";
             case "totem-pops" -> "Yours on the left, theirs on the right. The other player is the last one you hit. Resets when you die or the fight goes quiet.";
             case "combo-counter" -> "A hit counts when your target visibly takes it. Getting hit, or waiting too long, resets the combo.";
             case "reach-display" -> "Measured from your eyes to the nearest point of the target's hitbox when you hit.";
+            case "party-hud" -> "Shows while you are in a party (Friends page). Here = in your world, yellow = online elsewhere.";
             case "server-info" -> "TPS is an estimate from the time updates the server already sends. 20 is perfect. Nothing is sent to the server.";
             case "hit-particles" -> "Only changes what you see. Own colour is used when a style is set to Own colour.";
+            case "break-particles" -> "The pieces when a block breaks, and the small cracks while you mine one. Only changes what you see.";
+            case "item-names" -> "Shows the item's name and how many there are. Hidden with F1, like other name tags.";
+            case "dimension-fog" -> "0% turns that dimension's fog off, 100% is vanilla. Water, lava, powder snow, blindness and darkness fog stay vanilla. A Krovex sky keeps its own fog colour.";
             case "block-overlay" -> "Works together with Block Outline: that one styles the line, this one fills the block.";
             case "item-physics" -> "Only changes how dropped items look for you.";
             case "shield-size" -> "Only your own first-person view. Blocking still works the same. Preview in game shows it live in your hand.";
             case "totem-size" -> "Two sizes: the totem in your hand, and the one that flies up when a totem saves you. Test pop plays it at your size.";
             case "hitboxes" -> "Like F3+B, always on while this module is on. Also recolours F3+B.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
+            case "stretched-res" -> com.krovex.client.features.StretchedRes.note();
             case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
             case "crosshair-indicator" -> "Works with or without Custom Crosshair. Replaces the Crosshair Indicator mod's corners while it is on. Drawn is your own drawing (your crosshair's until you draw one for the indicator).";
             case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it. Step aside: when another mod draws its own crosshair picture while you aim at something, yours hides so only that one shows.";
@@ -451,7 +511,7 @@ public final class ModuleSpecs {
         var store = KrovexClientMod.moduleStateStore();
         ModuleState fresh = new ModuleState(d.id());
         ModuleState s = store.stateFor(d.id());
-        for (Control c : controls(d.id())) {
+        for (Control c : controls(d.id(), true)) {
             switch (c) {
                 case Slider sl -> s.setValue(sl.key(), fresh.value(sl.key(), sl.def()));
                 case Flag f -> s.setFlag(f.key(), fresh.flag(f.key(), f.def()));

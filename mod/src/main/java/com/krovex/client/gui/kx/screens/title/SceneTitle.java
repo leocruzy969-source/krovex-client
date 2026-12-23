@@ -1,7 +1,6 @@
 package com.krovex.client.gui.kx.screens.title;
 
 import com.krovex.client.gui.kx.Kx;
-import com.krovex.client.gui.kx.KxAccount;
 import com.krovex.client.gui.kx.KxBigText;
 import com.krovex.client.gui.kx.KxBind;
 import com.krovex.client.gui.kx.screens.KxTitleScreen;
@@ -11,7 +10,7 @@ import net.fabricmc.loader.api.FabricLoader;
 /**
  * The Scene title screen (Settings > Menu > Title screen "Scene"): a real Minecraft screenshot ({@link ScenePhoto}) or
  * a built block world ({@link SceneRenderer}), whichever style is picked in the editor, with a compact logo and one column
- * of buttons on the left, so most of the scene stays in view. Top right: the title switch, Customize (opens
+ * of buttons on the left, so most of the scene stays in view. Top right: the title switch, Social, Skins, Customize (opens
  * {@link SceneEditor}) and the player card. Every vanilla title action is kept; the buttons call the same actions as the classic Krovex title.
  */
 public final class SceneTitle {
@@ -28,8 +27,7 @@ public final class SceneTitle {
             IC_MODS = "M9 3h6v4h4v6h-4v4H9v-4H5V7h4z",
             IC_LANG = "M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 9M13 21l4-10 4 10M14.5 17h5",
             IC_ACCESS = "M12 6a2 2 0 1 0 0-4a2 2 0 0 0 0 4zM4 8l8 2 8-2M12 10v5l-3 6M12 15l3 6",
-            IC_QUIT = "M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0",
-            IC_BRUSH = "M14 4l6 6-9 9H5v-6zM12 6l6 6";
+            IC_QUIT = "M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0";
 
     /** Esc: closes the editor or the switch list first. Returns true when it handled the key. */
     public static boolean escape() {
@@ -98,26 +96,14 @@ public final class SceneTitle {
         }
         Kx.endEnter();
 
-        // ---------------- top right: title switch, Customize, player card (the editor takes their place)
+        // ---------------- now playing (under the buttons, only while a song plays and only when it fits above the chips)
+        SceneMusicCard.draw(bx, by + colH + SceneMusicCard.GAP, bw, H - 36 - 26 - 14, (t - .35f) / .4f);
+
+        // ---------------- top right: title switch, Social, Skins, Customize, player card (the editor takes their place)
         if (!editorOpen) {
             enter(t, .1f, W - 260, 70);
-            boolean online = KxAccount.online();
-            String name = KxAccount.name(), status = online ? "Signed in" : "Offline";
-            float cw = 10 + 40 + 12 + Math.max(Kx.textW(name, 14, 800), Kx.textW(status, 12, 500)) + 16;
-            float px = W - 48 - cw;
-            Kx.glass(px, 40, cw, 60, 20, Kx.grad(160, 0xB3170D33, 0xC70C0720));
-            Kx.rect(px + 10 - 1, 49, 42, 42, 12, 0x66FFFFFF);
-            KxAccount.face(px + 10, 50, 40);
-            Kx.text(name, px + 62, 52, 14, 800, 0xFFFFFFFF);
-            Kx.text(status, px + 62, 72, 12, 500, 0xFFE6DEFB);
-            com.krovex.client.gui.kx.screens.KxAccountsScreen.card(screen, px, 40, cw, 60);
-            float cuW = Kx.textW("Customize", Kx.sz(13), 700) + 14 + 18 + 8 + 16;
-            float cuX = px - 12 - cuW;
-            if (customize(cuX, 52, cuW, 36)) { editorOpen = true; TitleStyle.closePicker(); }
-            // narrow window: no room between the logo and Customize, so the switch goes under the player card
-            float pw = TitleStyle.pickerW(), pkX = cuX - 10 - pw;
-            boolean below = pkX < lx + lw + 16;
-            TitleStyle.picker(below ? W - 48 - pw : pkX, below ? 112 : 52, false);
+            float[] at = TitleStyle.cards(screen, lx + lw + 16, TitleStyle.pickerW(), () -> { editorOpen = true; TitleStyle.closePicker(); });
+            TitleStyle.picker(at[0], at[1], false);
             Kx.endEnter();
         } else {
             if (onEditor) Kx.beginModal();
@@ -198,17 +184,5 @@ public final class SceneTitle {
         }
         if (down) m.popMatrix();
         return Kx.area(id, x, y, w, h);
-    }
-
-    private static boolean customize(float x, float y, float w, float h) {
-        boolean over = Kx.hover("scene-customize", x, y, w, h);
-        float hv = Kx.fade("scene-customize#h", over, .15f);
-        Kx.shadow(x, y, w, h, h / 2, 6, 18, 0x807C3AED);
-        Kx.box(x, y, w, h, h / 2, Kx.navOn(), 1, 0x59FFFFFF);
-        if (hv > 0) Kx.rect(x, y, w, h, h / 2, (Math.round(hv * 0x2E) << 24) | 0xFFFFFF);
-        float ts = Kx.sz(13);
-        Kx.icon(IC_BRUSH, x + 14, y + (h - 16) / 2, 16, 2f, 0xFFFFFFFF);
-        Kx.text("Customize", x + 14 + 18 + 8, y + (h - ts) / 2, ts, 700, 0xFFFFFFFF);
-        return Kx.area("scene-customize", x, y, w, h);
     }
 }

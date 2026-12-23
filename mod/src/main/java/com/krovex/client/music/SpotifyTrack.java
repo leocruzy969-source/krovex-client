@@ -1,6 +1,6 @@
 package com.krovex.client.music;
 
-/** A snapshot of what Spotify's "currently playing" endpoint reported. */
+/** A snapshot of the song that is playing, from the chosen music app (or Spotify's "currently playing" endpoint). */
 public record SpotifyTrack(
         String title,
         String artist,

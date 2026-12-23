@@ -2,34 +2,32 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Storm: heaps of dark cloud that boil and roll, lightning that lights them from inside, now and then a thin bolt far away.
+// Storm: heavy layers of thundercloud, the nearest one dark and torn, pouches hanging from the one above it. Rain falls far off,
+// lightning lights the cloud from inside and now and then a thin forked bolt goes down to the horizon.
 
-// Round puffs: balls scattered in space, melted together. xyz = which way their surface faces, w = its height 0..1.
-vec4 puffs(vec3 p) {
-    vec3 base = floor(p - 0.5);
-    vec4 sum = vec4(0.0, 0.0, 0.0, 0.0001);
-    for (int i = 0; i < 8; i++) {
-        vec3 cell = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
-        vec2 rnd = texelFetch(NoiseSampler, (ivec2(cell.xy) + ivec2(37, 239) * int(cell.z)) & 255, 0).rg;
-        vec3 o = p - cell - 0.2 - vec3(rnd, fract(rnd.x * 7.31 + rnd.y * 3.77)) * 0.6;
-        float w = max(0.0, 1.0 - dot(o, o) * 2.1);
-        w *= w * w;
-        w *= w;
-        sum += vec4(o, 1.0) * w;
-    }
-    return vec4(sum.xyz / sum.w * 1.45, sqrt(sqrt(sum.w)) * 0.85);
+const vec2 FRONT = vec2(0.80, 0.60);
+const mat2 SPIN = mat2(0.80, 0.60, -0.60, 0.80);
+
+float fold(float n) {
+    n = n * 2.0 - 1.0;
+    return sqrt(n * n + 0.02) - 0.03;
 }
 
-// Puffs on puffs with rough edges: one painted cumulus. rough 0 = smooth balls, 1 = torn. It boils slowly with t.
-vec4 heap(vec3 p, float t, float rough) {
-    vec3 m = p * 1.7 + vec3(0.0, t, 0.0);
-    p += (vec3(noise3(m), noise3(m + 31.0), noise3(m + 67.0)) - 0.5) * 0.5;
-    vec4 a = puffs(p);
-    float f = noise3(p * 5.0 + vec3(0.0, -t * 0.3, 0.0));
-    float c = noise3(p * 11.0);
-    vec4 b = puffs(TURN * p * 2.7 + 3.7 + (f - 0.5) * rough);
-    float e = noise3(p * 23.0 + 5.0);
-    return vec4(a.xyz * 0.7 + (b.xyz * TURN) * 0.6 + (c + e - 1.0) * 0.25 * rough, a.w * 0.5 + b.w * 0.3 + (f * 0.4 + c * 0.35 + e * 0.25) * 0.3);
+// One sheet of cloud seen from below. x = how thick it is here (0 and less = open), y = how much light it shows 0..1,
+// z = its small puffs, about -0.3..0.3
+vec3 sheet(vec2 w, float t, float seed, float need) {
+    float m = noise3(vec3(w * 0.9, seed + 3.0 + t * 0.02));
+    float a = fold(noise3(vec3(SPIN * w * 2.0, seed + 11.0 + t * 0.03)));
+    float b = fold(noise3(vec3(w * 4.3 + 3.0, seed + 23.0 + t * 0.045)));
+    float c = fold(noise3(vec3(SPIN * w * 9.1, seed + 31.0 + t * 0.06)));
+    float e = noise3(vec3(w * 19.7, seed + 47.0 + t * 0.08));
+    float small = b * 0.40 + c * 0.33 + e * 0.27;
+    float n = m * 0.58 + a * 0.20 + small * 0.30;
+    vec2 q = w + FRONT * 0.20;
+    float n2 = noise3(vec3(q * 0.9, seed + 3.0 + t * 0.02)) * 0.58 + fold(noise3(vec3(SPIN * q * 2.0, seed + 11.0 + t * 0.03))) * 0.20;
+    float thick = n - need;
+    float through = exp(-max(thick, 0.0) * 5.5);
+    return vec3(thick, through * 0.66 + (m * 0.58 + a * 0.20 - n2) * 2.1 + 0.06, small - 0.42);
 }
 
 // one lightning cell: direction in xyz, strength in w
@@ -39,64 +37,109 @@ vec4 flash(float seed, float period) {
     float age = (s - slot) * period;
     float go = step(0.25, hash1(slot * 1.7 + seed * 11.0));
     float az = TAU * hash1(slot * 2.3 + seed * 5.0);
-    float el = 0.14 + 0.45 * hash1(slot * 3.1 + seed * 7.0);
+    float el = 0.16 + 0.40 * hash1(slot * 3.1 + seed * 7.0);
     float wave = smoothstep(0.0, 0.18, age) * exp(-age * 2.2) + 0.6 * smoothstep(0.6, 0.85, age) * exp(-max(age - 0.7, 0.0) * 2.0);
     return vec4(normalize(vec3(cos(az), el, sin(az))), wave * go * Clock.z);
 }
 
-// a thin branching line from the cloud base to the horizon, at the direction of a flash
+// a broken line: how far it is off to the side at the length s
+float crack(float s, float seed) {
+    float sum = 0.0;
+    float size = 1.0;
+    for (int i = 0; i < 4; i++) {
+        float k = floor(s);
+        sum += (mix(hash2(vec2(k, seed)), hash2(vec2(k + 1.0, seed)), s - k) - 0.5) * size;
+        s = s * 2.3 + 5.0;
+        size *= 0.46;
+    }
+    return sum;
+}
+
+// a forked bolt from the cloud to the horizon, at the direction of a flash
 float bolt(vec3 d, vec4 f, float seed) {
-    vec3 side = normalize(vec3(-f.z, 0.0, f.x));
-    float x = dot(d, side);
-    if (f.w < 0.02 || abs(x) > 0.2 || dot(d, f.xyz) < 0.5) return 0.0;
-    float y = d.y;
-    float top = f.y + 0.02;
-    float run = (top - y) * 16.0;
-    float path = (noise2(vec2(run * 0.35, seed)) - 0.5) * 0.10 + (noise2(vec2(run, seed + 7.0)) - 0.5) * 0.035 + (noise2(vec2(run * 3.5, seed + 3.0)) - 0.5) * 0.010;
-    float start = (noise2(vec2(0.0, seed)) - 0.5) * 0.10;
-    path -= start;
+    if (f.w < 0.02) return 0.0;
+    vec2 to = normalize(f.xz);
+    float x = dot(d.xz, vec2(-to.y, to.x));
+    if (abs(x) > 0.30 || dot(d.xz, to) < 0.4) return 0.0;
+    float top = 0.34;
+    float run = (top - d.y) / top;
+    if (run < 0.0 || run > 1.1) return 0.0;
+    float path = crack(run * 4.0, seed) * 0.085 + (hash1(seed + 4.0) - 0.5) * 0.10 * run;
     float off = abs(x - path);
-    float fork = 0.35 + 0.4 * hash1(seed);
-    float away = max(0.0, top * fork - y);
-    float path2 = path + away * (0.45 + 0.3 * noise2(vec2(run * 1.3, seed + 20.0))) * (hash1(seed + 2.0) > 0.5 ? 1.0 : -1.0);
-    float off2 = abs(x - path2) + (away <= 0.0 ? 1.0 : 0.0);
-    float body = exp(-off * 900.0) + exp(-off * 90.0) * 0.16 + (exp(-off2 * 1300.0) * 0.6 + exp(-off2 * 110.0) * 0.07) * smoothstep(0.0, 0.1, y);
-    return body * smoothstep(top, top - 0.05, y) * smoothstep(0.0, 0.03, y);
+    float sum = exp(-off * 1500.0) * 1.1 + exp(-off * 300.0) * 0.20 + exp(-off * 45.0) * 0.07;
+    for (int i = 0; i < 4; i++) {
+        float k = float(i);
+        float from = 0.12 + 0.18 * k + 0.12 * hash1(seed + k * 3.1);
+        float len = (run - from) / (0.20 + 0.22 * hash1(seed + k * 5.7));
+        if (len < 0.0 || len > 1.0) continue;
+        float way = hash1(seed + k * 7.3) > 0.5 ? 1.0 : -1.0;
+        float start = crack(from * 4.0, seed) * 0.085 + (hash1(seed + 4.0) - 0.5) * 0.10 * from;
+        float side = start + way * len * (0.050 + 0.055 * hash1(seed + k)) + (crack(len * 3.0, seed + k * 9.0 + 2.0) - crack(0.0, seed + k * 9.0 + 2.0)) * 0.030;
+        float o = abs(x - side);
+        sum += (exp(-o * 2200.0) * 0.65 + exp(-o * 300.0) * 0.07) * (1.0 - len * len);
+    }
+    return sum * smoothstep(0.0, 0.10, run) * smoothstep(0.0, 0.03, d.y);
 }
 
 void main() {
     vec3 d = normalize(skyPos);
-    vec3 lit = Primary.rgb * vec3(0.84, 0.94, 1.06);
+    vec3 lit = Primary.rgb * vec3(0.90, 0.96, 1.04);
     vec3 dark = Secondary.rgb;
-    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.11, 0.135, 0.205), vec3(0.04, 0.05, 0.085));
+    float t = Clock.x;
+    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.13, 0.16, 0.235), vec3(0.06, 0.075, 0.12));
     if (d.y > -0.07) {
-        float t = Clock.x;
+        float side = max(length(d.xz), 0.05);
+        vec2 ring = d.xz / side;
+        float up = max(d.y, 0.0);
         float seed = floor(t / 5.3 + 0.618);
         vec4 f1 = flash(1.0, 5.3);
         vec4 f2 = flash(2.0, 7.9);
-        float glow = f1.w * exp(-10.0 * (1.0 - dot(d, f1.xyz))) + f2.w * exp(-16.0 * (1.0 - dot(d, f2.xyz)));
-        float low = smoothstep(0.30, 0.0, d.y);
+        float glow = f1.w * exp(-9.0 * (1.0 - dot(d, f1.xyz))) + f2.w * exp(-15.0 * (1.0 - dot(d, f2.xyz)));
+        float open1 = 0.5 + 0.5 * dot(ring, FRONT);
 
-        // the heaps in front
-        vec3 p = d * vec3(3.7, 5.2, 3.7) + vec3(t * 0.035, 0.0, t * 0.015);
-        float big = noise3(p * 0.4 + vec3(0.0, t * 0.012, 0.0)) * 0.6 + noise3(p * 0.9 + 4.0) * 0.4;
-        vec4 h = heap(p, t * 0.35, 0.6);
-        float cover = smoothstep(0.40, 0.50, big * 0.62 + h.w * 0.46);
-        float shade = sat(0.43 + dot(h.xyz, vec3(0.30, 0.78, 0.18)) * 0.62 + (h.w - 0.55) * 0.55 + (big - 0.5) * 0.7);
-        if (cover < 0.995) {
-            // a soft torn veil behind everything
-            vec3 q = d * vec3(2.4, 4.5, 2.4) + vec3(-t * 0.012, 0.0, t * 0.02);
-            q += noise3(q * 1.4 + 3.0) * 0.8;
-                float veil = noise3(q) * 0.45 + noise3(q * 2.3 + 8.0) * 0.28 + noise3(q * 5.1) * 0.17 + noise3(q * 11.0) * 0.10;
-            vec3 back = mix(dark * 0.7, mix(dark, lit, 0.42), smoothstep(0.28, 0.85, veil));
-            back = mix(back, Horizon.rgb, low * 0.85) + lit * glow * (0.25 + 0.5 * veil);
-            back += lit * bolt(d, f1, seed) * min(f1.w * 1.6, 1.0) * step(0.45, hash1(seed * 3.3));
-            col = mix(col, back, Clock.y);
+        // behind it all: a pale lit cloud ceiling, brightest low down on one side
+        vec3 pale = mix(vec3(0.30, 0.36, 0.48), lit, 0.25 + 0.45 * open1);
+        vec3 back = mix(vec3(0.15, 0.185, 0.27), pale, exp(-up * 4.5));
+        vec2 dir = d.xz / (up + 0.30) * 1.45;
+        float reach = 4.0 * (0.17 - up) + (noise3(vec3(ring * 2.3, 8.0 + t * 0.012)) - 0.5) * 1.4;
+        dir += (vec2(noise3(vec3(dir * 0.8, t * 0.02)), noise3(vec3(dir * 0.8 + 40.0, 9.0 + t * 0.02))) - 0.5) * 0.36;
+        // big heavy masses and lighter fields between them
+        float heavy = smoothstep(0.30, 0.72, noise3(vec3(dir * 0.55 + t * 0.006, 50.0 + t * 0.010)));
+        vec3 sum = vec3(0.0);
+        float open = 1.0;
+        for (int i = 0; i < 3; i++) {
+            float k = float(i);
+            vec2 p = dir * (0.85 + 0.38 * k) + vec2(t * 0.022, t * 0.013) * (1.0 - 0.2 * k);
+            // the storm ends some way off: pale sky shows below its edge
+            float need = i == 2 ? 0.27 : 0.62 - 0.17 * k - 0.16 * heavy + 0.34 * smoothstep(0.0, 0.8, reach - 0.25 * k);
+            vec3 s = sheet(p, t, k * 13.0, need);
+            float a = i == 2 ? 1.0 : smoothstep(0.0, 0.07 + 0.03 * k, s.x);
+            if (a <= 0.0) continue;
+            float l = s.y + 0.05 * k + 0.12 - (i == 2 ? 0.16 : 0.26) * heavy;
+            l = 0.5 * (l + sqrt(l * l + 0.04));
+            s.z *= smoothstep(-0.02, 0.22, up);
+            l = l * (1.0 + s.z * (i == 1 ? 1.9 : 1.5)) + s.z * 0.26;
+            l = l > 0.5 ? 0.5 + (l - 0.5) / (1.0 + 2.6 * (l - 0.5)) : max(l, 0.0);
+            vec3 c = i == 2 ? mix(back * 0.42, mix(back, lit, 0.35), l) : mix(dark * 0.75, lit * (0.66 + 0.12 * k), l * (0.40 + 0.60 * l));
+            c += lit * glow * (0.12 + 0.95 * l / (0.65 + l)) * (i == 2 ? 0.55 : 0.60 + 0.20 * k);
+            // the farther, the more air in front of it
+            c = mix(c, back, smoothstep(0.26, 0.02, up) * (0.45 + 0.15 * k));
+            sum += open * a * c;
+            open *= 1.0 - a;
+            if (open < 0.06) break;
         }
-        vec3 c = mix(dark * 0.8, lit, shade * (0.3 + 0.6 * shade));
-        c = mix(c, Horizon.rgb, low * 0.72);
-        c += lit * glow * (0.15 + 0.85 * shade);
-        col = mix(col, c, cover * Clock.y);
+        vec3 all = sum / max(1.0 - (open < 0.06 ? open : 0.0), 0.5);
+
+        // rain far off
+        if (up < 0.34) {
+            float lean = up * 0.35;
+            float where = smoothstep(0.42, 0.72, noise3(vec3(ring * 1.7 + 3.0, 4.0 + t * 0.010)) + 0.10 * open1);
+            float strand = noise3(vec3((ring + vec2(-ring.y, ring.x) * lean) * 13.0, up * 1.5 + t * 0.25)) * 0.6 + noise3(vec3((ring + vec2(-ring.y, ring.x) * lean) * 34.0, up * 2.0 + t * 0.6)) * 0.4;
+            all = mix(all, mix(dark, Horizon.rgb, 0.62), where * (0.62 + 0.38 * smoothstep(0.25, 0.75, strand)) * smoothstep(0.30, 0.08, up) * 0.85);
+        }
+        all += vec3(0.80, 0.88, 1.0) * bolt(d, f1, seed) * min(f1.w * 1.7, 1.0) * step(0.40, hash1(seed * 3.3));
+        col = mix(col, all, Clock.y);
+        col = mix(col, Horizon.rgb, smoothstep(0.09, 0.0, d.y) * 0.85);
     }
     finish(col, d);
 }

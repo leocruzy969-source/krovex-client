@@ -179,7 +179,7 @@ final class InputHud {
     }
 
     private static void countColumn(float cx, float top, String value, String label, boolean active) {
-        Glass.centre(value, cx, top + 11, 22, 800, active ? 0xFFFFFFFF : Glass.alpha(Glass.text, .7f));
+        Glass.centre(value, cx, top + 11, 22, 800, active ? HudContrast.white() : Glass.alpha(Glass.text, .7f));
         float lw = Glass.spacedW(label, 9, 700, .1f);
         Glass.spaced(label, cx - lw / 2, top + 22 + 6 + 4.5f, 9, 700, Glass.dim, .1f);
     }

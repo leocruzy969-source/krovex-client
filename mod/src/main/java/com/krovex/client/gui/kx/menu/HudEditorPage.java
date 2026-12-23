@@ -18,7 +18,7 @@ final class HudEditorPage implements Page {
             {"player-ping", "Player Ping"}, {"potion-timers", "Potion Timers"}, {"keystrokes", "Keystrokes"}, {"cps-counter", "CPS Counter"},
             {"equipped-item-indicator", "Item Durability"}, {"armor-status", "Armor Status"}, {"item-counter", "Item Counter"}, {"toggle-sprint", "Sprint label"},
             {"clock", "Clock"}, {"saturation", "Saturation"},
-            {"combo-counter", "Combo Counter"}, {"totem-pops", "Totem Pop Counter"}, {"reach-display", "Reach Display"}, {"direction-hud", "Direction HUD"}, {"server-info", "Server Info"},
+            {"combo-counter", "Combo Counter"}, {"totem-pops", "Totem Pop Counter"}, {"reach-display", "Reach Display"}, {"direction-hud", "Direction HUD"}, {"server-info", "Server Info"}, {"party-hud", "Party HUD"},
             {"music-widget", "Music pill"}, {"hud-lyrics", "Music card"}};
     private boolean grid = true, snap = true;
     private String dragging, selected;
@@ -103,6 +103,10 @@ final class HudEditorPage implements Page {
             bx -= 8 + ow;
             if (Ui.whitePill("hud-ingame", "Edit on live game", bx, y, ow, 44)) MinecraftClient.getInstance().setScreen(new HudEditScreen(store, menu));
         }
+        // the config's HUD layouts (Bedwars, Survival, ...): next to Snap guides, or on the stage when the row is full
+        float layW = Ui.pillW("Layouts"), layX = sx + Ui.pillW("Grid") + 8 + Ui.pillW("Snap guides") + 8;
+        boolean layFits = layX + layW + 8 <= bx;
+        if (layFits && Ui.smallPill("hud-layouts", "Layouts", layX, y, layW, 44)) com.krovex.client.gui.deck.DeckHudLayoutsScreen.open();
         // ---------------- stage
         float cy = y + 44 + 12, ch = y + h - cy - 26;
         var skies = KrovexClientMod.skyPresetStore();
@@ -181,6 +185,7 @@ final class HudEditorPage implements Page {
             else if (over && dragging == null) Kx.tip(e[1] + " · " + Math.round(l.scale() * 100) + "%", px, py, false);
         }
         Kx.unclip();
+        if (!layFits && Ui.smallPill("hud-layouts", "Layouts", sx + 12, cy + 12, layW, 44)) com.krovex.client.gui.deck.DeckHudLayoutsScreen.open();
         if (selected != null) {
             HudElementLayout l = profile.layoutFor(selected);
             if (Kx.consumeKey(333) || Kx.consumeKey(45)) { l.setScale(Math.max(.5f, l.scale() - .1f)); store.save(); }

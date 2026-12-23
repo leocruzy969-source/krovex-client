@@ -86,7 +86,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
         sortButton.addActionListener(e -> sortMenu());
         sortButton.getAccessibleContext().setAccessibleName("Sort instances");
         importButton = new DeckButton("Import modpack", Deck.Look.NORMAL, actions::importPack).icon("down").height(40).fontSize(13);
-        importButton.setToolTipText("Import a .mrpack, CurseForge or Krovex modpack");
+        importButton.setToolTipText("Import a .mrpack or .krovexpack file");
         createButton = new DeckButton("New instance", Deck.Look.PRIMARY, actions::create).icon("plus").height(40).fontSize(13);
         search.width(300).height(40).onChange(this::refresh);
         search.setToolTipText("Search instances by name");
@@ -206,7 +206,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
         DeckCard card = new DeckCard(new BorderLayout(0, 14)).pad(26, 26, 26, 26);
         card.add(new LauncherHome.TitleLine(none ? "No instances" : "Nothing found", none ? "  yet." : "  for that search.", 20, Deck.muted()),
                 BorderLayout.NORTH);
-        card.add(DeckText.wrap(none ? "Make a new instance, or import a modpack you already have (.mrpack, CurseForge or Krovex)."
+        card.add(DeckText.wrap(none ? "Make a new instance, or import a modpack you already have (.mrpack or .krovexpack)."
                 : "Try another name, or pick All in the loader filter.", Deck.sans(400, 13), Deck.text2(), 3), BorderLayout.CENTER);
         if (none) {
             JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
@@ -263,12 +263,19 @@ final class LauncherInstances extends JPanel implements DeckPage {
         item(menu, "Explore mods", () -> actions.action(i, "explore"));
         item(menu, primary ? "Remove as primary" : "Set as primary", () -> actions.togglePrimary(i));
         item(menu, "Open folder", () -> {
-            try {
-                Files.createDirectories(i.gameDirectory());
-                Desktop.getDesktop().open(i.gameDirectory().toFile());
-            } catch (Exception error) {
-                JOptionPane.showMessageDialog(this, "The folder could not be opened.", "Open folder", JOptionPane.ERROR_MESSAGE);
-            }
+            Thread.ofVirtual().start(() -> {
+                boolean safe = com.krovex.launcher.launch.CrashLogCleaner.cleanAll(i.gameDirectory());
+                String problem = safe ? null : com.krovex.launcher.ui.screens.InstancePage.UNCHECKED_LOG;
+                try {
+                    Files.createDirectories(i.gameDirectory());
+                    Desktop.getDesktop().open(i.gameDirectory().toFile());
+                } catch (Exception error) {
+                    problem = "The folder could not be opened.";
+                }
+                String message = problem;
+                if (message != null) SwingUtilities.invokeLater(() ->
+                        JOptionPane.showMessageDialog(this, message, "Open folder", JOptionPane.WARNING_MESSAGE));
+            });
         });
         menu.addSeparator();
         JMenuItem delete = item(menu, "Delete instance", () -> actions.action(i, "delete"));
@@ -304,7 +311,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
             ring(primary).hoverable();
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             getAccessibleContext().setAccessibleName(i.name());
-            tile = new DeckTile(row ? 40 : 48, row ? 11 : 12, null).instanceColour(i.logoId());
+            tile = new DeckTile(row ? 40 : 48, row ? 11 : 12, null).instance(i);
             name = new DeckText(i.name(), Deck.sans(600, row ? 14.5f : 15.5f), Color.WHITE);
             name.setToolTipText(i.name());
             chips.setOpaque(false);

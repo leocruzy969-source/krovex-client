@@ -499,17 +499,51 @@ final class ModUpdates {
         return added;
     }
 
+    /**
+     * Off the event thread, after an install from Explore: adds the mods {@code version} (a Modrinth version) needs and the
+     * instance does not have, as carefully as {@link #addMissing}. Returns the file names that were added.
+     */
+    static List<String> addNeeded(Map<?, ?> version, Path folder, String minecraftVersion, String loader)
+            throws IOException, InterruptedException {
+        List<String> added = new ArrayList<>();
+        List<String> loaders = loadersFor(InstalledContentScanner.Category.MOD, loader);
+        if (loaders == null) return added;
+        Set<String> seen = new java.util.HashSet<>(Set.of(text(version, "project_id")));
+        for (String project : required(version)) addProject(project, folder, minecraftVersion, loaders, seen, added, 0);
+        return added;
+    }
+
+    /** The version to install: the newest release, or the newest of any kind when there is no release. */
+    static Map<?, ?> newest(List<?> versions) {
+        Map<?, ?> version = null;
+        for (Object item : versions) {
+            if (!(item instanceof Map<?, ?> candidate)) continue;
+            if (version == null) version = candidate;
+            if ("release".equals(text(candidate, "version_type"))) return candidate;
+        }
+        return version;
+    }
+
+    /** True when one of these versions is already in the folder (enabled or disabled): nothing to download then. */
+    private static boolean present(List<?> versions, Path folder) throws IOException {
+        Set<String> known = new java.util.HashSet<>();
+        for (Map<?, ?> version : objects(versions))
+            for (Map<?, ?> file : objects(version.get("files"))) known.add(text(hashes(file), "sha1").toLowerCase(Locale.ROOT));
+        try (var files = Files.list(folder)) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                if (plainName(file).toLowerCase(Locale.ROOT).endsWith(".jar") && known.contains(sha1(file))) return true;
+            }
+        }
+        return false;
+    }
+
     private static void addProject(String project, Path folder, String minecraftVersion, List<String> loaders,
                                    Set<String> seen, List<String> added, int depth) throws IOException, InterruptedException {
         if (depth > 3 || added.size() >= 12 || !seen.add(project)) return;
         String query = "?loaders=" + encode(loaders) + "&game_versions=" + encode(List.of(minecraftVersion));
-        Map<?, ?> version = null;
-        for (Object item : HttpJson.getArray(API + "/project/" + project + "/version" + query)) {
-            if (!(item instanceof Map<?, ?> candidate)) continue;
-            if (version == null) version = candidate;                       // newest of any kind
-            if ("release".equals(text(candidate, "version_type"))) { version = candidate; break; }   // newest release wins
-        }
-        if (version == null) return;                                         // nothing for this Minecraft version
+        List<?> versions = HttpJson.getArray(API + "/project/" + project + "/version" + query);
+        Map<?, ?> version = newest(versions);
+        if (version == null || present(versions, folder)) return;             // nothing for this Minecraft version, or already here
         Map<?, ?> file = primaryFile(version);
         String name = text(file, "filename");
         String url = text(file, "url");

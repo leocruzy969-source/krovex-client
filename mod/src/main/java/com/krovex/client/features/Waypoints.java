@@ -216,8 +216,10 @@ public final class Waypoints {
         float[] s = new float[2];
         var cam = Puddles.cameraPos();
         String dim = dim();
+        boolean deaths = Features.flag(ID, "death", true);
         for (Point p : list) {
             if (!p.dim().equals(dim)) continue;
+            if (p.death() && !deaths) continue;                          // death waypoints switched off: hide the old one too
             double px = p.x() + .5, py = p.y() + 1.2, pz = p.z() + .5;
             double dist = Math.sqrt(mc.player.squaredDistanceTo(px, p.y(), pz));
             if (max > 0 && dist > max) continue;

@@ -146,6 +146,7 @@ public final class HudElementLayout {
             case "totem-pops" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 148f / 720; }
             case "reach-display" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 104f / 720; }
             case "direction-hud" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 128f / 720; }   // below the music pill and the Player Ping Display
+            case "party-hud" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 240f / 720; }
             case "server-info" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 190f / 720; }
             case "session-timer" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.16f; }
             case "player-ping" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 210f / 720; }

@@ -35,7 +35,7 @@ public final class TabFade {
 
     /** The alpha multiplier for widget {@code id} this frame (1 = untouched). */
     public static float alpha(String... ids) {
-        float out = 1f;
+        float out = HudLayouts.fade();                    // 1, except for the moment of a HUD layout switch
         for (String id : ids) {
             Rectangle r = LAST.get(id);
             float target = tab != null && r != null && r.intersects(tab) ? 0f : 1f;

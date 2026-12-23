@@ -1,5 +1,6 @@
 package com.krovex.client.music;
 
+import com.krovex.client.KrovexClientMod;
 import com.krovex.theme.json.Json;
 
 import java.net.URI;
@@ -19,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Finds synced lyrics for the playing track by itself (LRCLIB, a free public lyrics database, no account or key).
- * Only the artist, title and length of the playing song are sent. Lookups run off the game thread; results are
+ * Only the artist, title and length of the playing song are sent; for a browser or "Whatever is playing" (which can be
+ * any video) nothing is sent unless the player switched that on. Lookups run off the game thread; results are
  * kept in memory and in the config folder so a song is only ever looked up once.
  */
 public final class LyricsFetcher {
@@ -38,6 +40,9 @@ public final class LyricsFetcher {
     /** What we have for this track right now (empty while loading or when nothing was found). Never blocks. */
     public static Optional<LrcLyrics> lookup(SpotifyTrack track, Path cacheDir) {
         if (track == null || !track.hasTrack()) return Optional.empty();
+        if (track.durationMs() <= 0) return Optional.empty();       // without a position there is no line to show
+        boolean web = MusicApp.current().videos();
+        if (web && !KrovexClientMod.musicPreferences().videoLyrics()) return Optional.empty();
         String key = ((track.artist() == null ? "" : track.artist()) + "|" + track.title()).toLowerCase(java.util.Locale.ROOT);
         Optional<LrcLyrics> known = RESULTS.get(key);
         if (known != null) {
@@ -51,7 +56,7 @@ public final class LyricsFetcher {
                 Optional<LrcLyrics> found = Optional.empty();
                 long retryAfterMs = 10 * 60_000L;      // genuinely not found: ask again in 10 minutes
                 try {
-                    found = load(track, key, cacheDir);
+                    found = load(track, key, cacheDir, web);
                 } catch (Exception e) {
                     retryAfterMs = 20_000L;            // network trouble: try again very soon
                     lastStatus = "Lyrics lookup failed (" + e.getClass().getSimpleName() + "), retrying";
@@ -65,14 +70,15 @@ public final class LyricsFetcher {
         return Optional.empty();
     }
 
-    private static Optional<LrcLyrics> load(SpotifyTrack track, String key, Path cacheDir) throws Exception {
+    private static Optional<LrcLyrics> load(SpotifyTrack track, String key, Path cacheDir, boolean web) throws Exception {
         Path cached = cacheDir.resolve(Integer.toHexString(key.hashCode()) + ".lrc");
         if (Files.isRegularFile(cached)) {
             LrcLyrics parsed = LrcLyrics.loadFromFile(cached);
             if (!parsed.isEmpty()) { lastStatus = "Lyrics loaded for " + track.title(); return Optional.of(parsed); }
         }
-        String artist = firstArtist(track.artist());
-        String title = track.title();
+        SongTitle song = SongTitle.forLookup(track.title(), track.artist(), web);
+        String artist = firstArtist(song.artist());
+        String title = song.title();
         String synced = fetchExact(artist, title, track.durationMs());
         if (synced == null) synced = fetchSearch(artist, cleanTitle(title), track.durationMs());
         if (synced == null || synced.isBlank()) { lastStatus = "No synced lyrics found for " + title; return Optional.empty(); }

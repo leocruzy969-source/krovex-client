@@ -250,7 +250,7 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
             });
         } else {
             List<LauncherFriends.Friend> online = last.friends().stream().filter(LauncherFriends.Friend::online).toList();
-            int offline = last.friends().size() - online.size();
+            List<LauncherFriends.Friend> others = last.friends().stream().filter(f -> !f.online()).toList();
             status.setText(online.size() + " online");
             status.live(!online.isEmpty());
             if (last.friends().isEmpty()) line("No friends yet. Add one below by Minecraft name.");
@@ -262,7 +262,16 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
                 body.add(Box.createVerticalStrut(6));
                 rows++;
             }
-            if (offline > 0) line(offline + " offline");
+            // the offline ones get a row too while there is room (so they can be removed), else a count
+            int shownOthers = 0;
+            for (LauncherFriends.Friend f : others) {
+                if (rows >= MAX_ROWS) break;
+                body.add(friendRow(f));
+                body.add(Box.createVerticalStrut(6));
+                rows++;
+                shownOthers++;
+            }
+            if (others.size() > shownOthers) line((others.size() - shownOthers) + (shownOthers > 0 ? " more offline" : " offline"));
             List<LauncherFriends.Request> requests = last.requests();
             if (!requests.isEmpty()) {
                 body.add(Box.createVerticalStrut(8));
@@ -295,7 +304,7 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
         body.add(Box.createVerticalStrut(4));
     }
 
-    /** Somebody who added you: name and "Add back" (the server has no route to refuse a request, so there is no Ignore). */
+    /** Somebody who added you: name, "Ignore" (hides the request, nothing is sent to them) and "Add back". */
     private JPanel requestRow(LauncherFriends.Request q) {
         JPanel row = new JPanel(new BorderLayout(10, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
@@ -316,21 +325,36 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
                 .height(30).fontSize(12).padX(12);
         back.setEnabled(!adding);
         back.getAccessibleContext().setAccessibleName("Add " + q.name() + " back");
-        JPanel east = new JPanel(new GridBagLayout());
+        // icon-only, so the name keeps its room in the narrow Home card
+        DeckButton ignore = DeckButton.iconButton("close", "Ignore: hide this request (" + q.name() + " is not told)", () -> ignoreRequest(q)).height(30);
+        ignore.setEnabled(!adding);
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         east.setOpaque(false);
+        east.add(ignore);
         east.add(back);
-        row.add(east, BorderLayout.EAST);
+        JPanel eastHolder = new JPanel(new GridBagLayout());
+        eastHolder.setOpaque(false);
+        eastHolder.add(east);
+        row.add(eastHolder, BorderLayout.EAST);
         row.setPreferredSize(new Dimension(400, 44));
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         return row;
     }
 
-    /** One online friend: green dot, name, what they do, Join when they share a server. */
+    /**
+     * One friend: dot, name, what they do, Remove and Join (when they share a server). Clicking the row anywhere
+     * outside its buttons (or Enter / Space while it has focus) opens the friend's profile.
+     */
     private JPanel friendRow(LauncherFriends.Friend f) {
+        boolean[] hover = {false};
         JPanel row = new JPanel(new BorderLayout(10, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Deck.aa(graphics);
                 Deck.well(g, 0, 0, getWidth(), getHeight(), 12);
+                if (hover[0] || isFocusOwner()) {
+                    g.setColor(new Color(255, 255, 255, isFocusOwner() ? 22 : 14));
+                    g.fill(Deck.round(0, 0, getWidth(), getHeight(), 12));
+                }
                 g.dispose();
             }
         };
@@ -340,7 +364,7 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
         JComponent dot = new JComponent() {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = Glass.aa(graphics);
-                Deck.dot(g, getWidth() / 2f, getHeight() / 2f, 8, Deck.live());
+                Deck.dot(g, getWidth() / 2f, getHeight() / 2f, 8, f.online() ? Deck.live() : Deck.muted());
                 g.dispose();
             }
         };
@@ -349,10 +373,20 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
         JPanel text = new JPanel(new GridLayout(2, 1));
         text.setOpaque(false);
         text.add(new DeckText(f.offlineAccount() ? f.name() + "  (offline)" : f.name(), Deck.sans(600, 13), Color.WHITE));
-        DeckText doing = new DeckText(f.server() != null ? "Playing on " + f.server() : "Online", Deck.sans(400, 11.5f), Deck.text2());
+        String what = f.server() != null ? "Playing on " + f.server() : f.online() ? "Online"
+                : !f.mutual() ? "Waiting for them to add you back"
+                : f.agoMs() >= 0 ? "Last online " + FriendProfile.ago(f.agoMs()) : "Offline";
+        DeckText doing = new DeckText(what, Deck.sans(400, 11.5f), Deck.text2());
         if (f.server() != null) doing.setToolTipText(f.server());
         text.add(doing);
         row.add(text, BorderLayout.CENTER);
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        east.setOpaque(false);
+        if (f.uuid() != null) {
+            DeckButton remove = DeckButton.iconButton("trash", "Remove " + f.name() + " from your friends", () -> confirmRemove(f)).height(30);
+            remove.setEnabled(!adding);
+            east.add(remove);
+        }
         if (f.server() != null) {
             DeckButton join = new DeckButton("Join", Deck.Look.PRIMARY, () -> join(f)).height(30).fontSize(12).padX(14);
             join.getAccessibleContext().setAccessibleName("Join " + f.name());
@@ -360,14 +394,105 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
                 join.setEnabled(false);
                 join.setToolTipText("Create an instance first.");
             } else join.setToolTipText("Start " + instance.name() + " and join " + f.server());
-            JPanel east = new JPanel(new GridBagLayout());
-            east.setOpaque(false);
             east.add(join);
-            row.add(east, BorderLayout.EAST);
+        }
+        if (east.getComponentCount() > 0) {
+            JPanel eastHolder = new JPanel(new GridBagLayout());
+            eastHolder.setOpaque(false);
+            eastHolder.add(east);
+            row.add(eastHolder, BorderLayout.EAST);
         }
         row.setPreferredSize(new Dimension(400, 46));
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        openProfileOnClick(row, row, hover, f);
+        row.setFocusable(true);
+        row.setToolTipText("Open " + f.name() + "'s profile");
+        row.getAccessibleContext().setAccessibleName(f.name() + ", " + what + ". Open profile");
+        row.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusGained(java.awt.event.FocusEvent e) { row.repaint(); }
+            @Override public void focusLost(java.awt.event.FocusEvent e) { row.repaint(); }
+        });
+        InputMap keys = row.getInputMap(JComponent.WHEN_FOCUSED);
+        keys.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "krovex.friend.profile");
+        keys.put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0), "krovex.friend.profile");
+        row.getActionMap().put("krovex.friend.profile", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { openProfile(f); }
+        });
         return row;
+    }
+
+    /**
+     * Mouse on the row and on every non-button part inside it (Swing gives a click to the deepest part that listens,
+     * and texts with a tooltip listen): hand cursor, hover tint, click = profile. Buttons keep their own clicks.
+     */
+    private void openProfileOnClick(JComponent c, JComponent row, boolean[] hover, LauncherFriends.Friend f) {
+        if (c instanceof AbstractButton) return;
+        c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        c.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) openProfile(f);
+            }
+            @Override public void mouseEntered(java.awt.event.MouseEvent e) { hover[0] = true; row.repaint(); }
+            @Override public void mouseExited(java.awt.event.MouseEvent e) {
+                Point p = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), row);
+                hover[0] = row.contains(p);
+                row.repaint();
+            }
+        });
+        for (Component child : c.getComponents()) if (child instanceof JComponent j) openProfileOnClick(j, row, hover, f);
+    }
+
+    /** The friend's profile popup; its Join and Remove do exactly what the row's buttons do. */
+    private void openProfile(LauncherFriends.Friend f) {
+        if (!on()) return;
+        boolean canJoin = f.server() != null && instance != null;
+        String joinTip = f.server() == null ? null
+                : instance == null ? "Create an instance first." : "Start " + instance.name() + " and join " + f.server();
+        FriendProfile.open(this, f,
+                f.server() != null ? () -> join(f) : null, canJoin, joinTip,
+                f.uuid() != null && !adding ? () -> confirmRemove(f) : null);
+    }
+
+    /** Asks first (deck popup), then removes the friend off the event thread. */
+    private void confirmRemove(LauncherFriends.Friend f) {
+        if (adding || !on() || f.uuid() == null) return;
+        DeckAlert.confirm(this, "Remove " + f.name() + "?",
+                f.name() + " leaves your friends list and you stop seeing each other online. "
+                        + "Their friend request will not show up again unless you add them later.",
+                "Remove", "Cancel", true,
+                () -> run("Removing " + f.name() + "...", () -> LauncherFriends.remove(account.get(), freshToken, f.uuid()),
+                        f.name() + " was removed from your friends.", "Could not remove " + f.name() + ". Try again in a moment."));
+    }
+
+    private void ignoreRequest(LauncherFriends.Request q) {
+        if (adding || !on()) return;
+        run("Ignoring " + q.name() + "...", () -> LauncherFriends.ignore(account.get(), freshToken, q.uuid()),
+                "Request from " + q.name() + " ignored. Add them by name any time to undo it.",
+                "Could not ignore " + q.name() + ". Try again in a moment.");
+    }
+
+    /** Runs a server call off the event thread with the card's buttons disabled, then a status line and a fresh list. */
+    private void run(String busyNote, java.util.function.BooleanSupplier call, String done, String failed) {
+        adding = true;
+        note = busyNote;
+        rebuild();
+        Thread worker = new Thread(() -> {
+            boolean ok;
+            try {
+                ok = call.getAsBoolean();
+            } catch (Throwable t) {
+                ok = false;
+            }
+            boolean result = ok;
+            SwingUtilities.invokeLater(() -> {
+                adding = false;
+                note = result ? done : failed;
+                rebuild();
+                if (result) refresh(true);
+            });
+        }, "krovex-friends-change");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /** Leaves the address for the game (config/krovex-client/join-on-start.txt) and starts the instance like Launch game. */

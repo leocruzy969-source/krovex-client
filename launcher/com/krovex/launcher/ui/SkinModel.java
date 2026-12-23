@@ -16,15 +16,20 @@ final class SkinModel {
     private record Box(double x, double top, double z, int w, int h, int d, int u, int v, int u2, int v2, double grow, int swing, double hinge) {}
 
     private final List<Box> boxes = new ArrayList<>();
-    private final int[] skin, cape;
-    private final int capeW, capeH;
+    private final int[] skin;
+    private int[] cape;
+    private int capeW, capeH;
+    /** Plain coloured boxes (Krovex wings, hats, pets): 8 corners x, y, z each, then the colour. */
+    private final List<double[]> parts = new ArrayList<>();
 
+    /** {@code skin} null = no player, only the cape and the coloured boxes. */
     SkinModel(BufferedImage skin, boolean slim, BufferedImage cape) {
-        this.skin = modern(skin).getRGB(0, 0, 64, 64, null, 0, 64);
+        this.skin = skin == null ? new int[0] : modern(skin).getRGB(0, 0, 64, 64, null, 0, 64);
         boolean has = cape != null && cape.getWidth() >= 64 && cape.getHeight() >= 32;
         capeW = has ? cape.getWidth() : 0;
         capeH = has ? cape.getHeight() : 0;
         this.cape = has ? cape.getRGB(0, 0, capeW, capeH, null, 0, capeW) : null;
+        if (skin == null) return;
         int arm = slim ? 3 : 4;
         boxes.add(new Box(0, 32, 0, 8, 8, 8, 0, 0, 32, 0, .5, 0, 24));
         boxes.add(new Box(0, 24, 0, 8, 12, 4, 16, 16, 16, 32, .25, 0, 24));
@@ -32,6 +37,26 @@ final class SkinModel {
         boxes.add(new Box(4 + arm / 2.0, 24, 0, arm, 12, 4, 32, 48, 48, 48, .25, -1, 22));
         boxes.add(new Box(-2, 12, 0, 4, 12, 4, 0, 16, 0, 32, .25, -1, 12));
         boxes.add(new Box(2, 12, 0, 4, 12, 4, 16, 48, 0, 48, .25, 1, 12));
+    }
+
+    /** Swaps the cape picture (an animated one is painted again every frame); null = no cape. */
+    void cape(int[] pixels, int w, int h) {
+        cape = pixels;
+        capeW = pixels == null ? 0 : w;
+        capeH = pixels == null ? 0 : h;
+    }
+
+    /** Drops the coloured boxes; {@link #part} adds them again for the next picture. */
+    void clearParts() { parts.clear(); }
+
+    /**
+     * A coloured box given by its 8 corners in model pixels (y up, +z = the player's front): corner i is x1 when bit 0
+     * is set, y1 for bit 1 and z1 for bit 2, already turned and moved where the box belongs.
+     */
+    void part(double[] corners, int rgb) {
+        double[] p = java.util.Arrays.copyOf(corners, 25);
+        p[24] = Double.longBitsToDouble(0xFF000000L | rgb);
+        parts.add(p);
     }
 
     /** A 64 x 32 skin as a 64 x 64 one: the left arm and leg are the right ones mirrored, like the game does it. */
@@ -75,6 +100,7 @@ final class SkinModel {
         for (Box b : boxes) box(b, false, b.swing * swing);
         // the cape hangs a little away from the back and moves softly with the steps
         if (cape != null) cape(.14 + Math.abs(swing) * .22);
+        for (double[] p : parts) part(p);
         for (Box b : boxes) box(b, true, b.swing * swing);            // last, so a see-through layer lies over what is behind it
         return into;
     }
@@ -91,6 +117,16 @@ final class SkinModel {
         s.draw(u + d + w, t + d, d, h, x1, y1, z1, x1, y1, z0, x1, y0, z1);            // left
         s.draw(u + d, t, w, d, x0, y1, z0, x1, y1, z0, x0, y1, z1);                    // top
         s.draw(u + d + w, t, w, d, x0, y0, z1, x1, y0, z1, x0, y0, z0);                // bottom
+    }
+
+    private static final int[][] FACES = {{0, 1, 2}, {4, 5, 6}, {0, 4, 2}, {1, 5, 3}, {0, 1, 4}, {2, 3, 6}};
+
+    private void part(double[] p) {
+        Side s = new Side(new int[] {(int) Double.doubleToRawLongBits(p[24])}, 1, 1, false, 0, 0, 0);
+        for (int[] f : FACES) {
+            int a = f[0] * 3, b = f[1] * 3, c = f[2] * 3;
+            s.draw(0, 0, 1, 1, p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[c], p[c + 1], p[c + 2]);
+        }
     }
 
     private void cape(double lift) {
@@ -173,10 +209,33 @@ final class SkinModel {
     }
 
     /** A still picture for a card, drawn three times the size and made smaller so its edges are smooth. */
-    static BufferedImage still(BufferedImage skin, boolean slim, int w, int h, double yaw) {
+    static BufferedImage still(BufferedImage skin, boolean slim, int w, int h, double yaw) { return still(skin, slim, w, h, yaw, null); }
+
+    /** {@link #still} wearing a cape (null = none). */
+    static BufferedImage still(BufferedImage skin, boolean slim, int w, int h, double yaw, BufferedImage cape) {
+        return still(new SkinModel(skin, slim, cape), w, h, yaw, 36.5);
+    }
+
+    /** {@link #still} of a dressed player; {@code tall} = how many skin pixels fit in the height. */
+    static BufferedImage still(SkinModel model, int w, int h, double yaw, double tall) {
         int k = 3;
-        double size = h * k / 36.5;
-        return smaller(new SkinModel(skin, slim, null).render(null, w * k, h * k, w * k / 2.0, h * k - size * 1.8, size, yaw, .14, .14), k, null);
+        double size = h * k / tall;
+        return smaller(model.render(null, w * k, h * k, w * k / 2.0, h * k - size * 1.8, size, yaw, .14, .14), k, null);
+    }
+
+    /** Only the coloured boxes (a hat, wings, a pet), in the middle of the picture and as big as fits. */
+    BufferedImage parts(int w, int h, double yaw, double pitch) {
+        int k = 3;
+        cx = 0; ground = 0; size = 1;
+        cosY = Math.cos(yaw); sinY = Math.sin(yaw); cosP = Math.cos(pitch); sinP = Math.sin(pitch);
+        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (double[] p : parts) for (int i = 0; i < 24; i += 3) {
+            double x = px(p[i], p[i + 2]), y = py(p[i], p[i + 1], p[i + 2]);
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        if (x1 < x0) return new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        double s = Math.min(w * k / (x1 - x0), h * k / (y1 - y0)) * .97;
+        return smaller(render(null, w * k, h * k, w * k / 2.0 - (x0 + x1) / 2 * s, h * k / 2.0 - (y0 + y1) / 2 * s, s, yaw, pitch, 0), k, null);
     }
 
     /** {@code big} with every {@code k} x {@code k} pixels as one: smooth edges, sharp skin pixels. */

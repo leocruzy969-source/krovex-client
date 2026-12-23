@@ -63,6 +63,19 @@ public final class DeckIcons {
         SRC.put("arrowLeft", "M19 12H5M11 6l-6 6 6 6");
         SRC.put("back", "M19 12H5M11 6l-6 6 6 6");
         SRC.put("download", "M12 4v11M7 10l5 5 5-5M5 20h14");
+        // instance icons (Instance icon editor, InstanceIcons.BUILTIN)
+        SRC.put("sword", "M20 4l-.6 4.4L9.5 18.3 5.7 14.5l9.9-9.9z|M7.5 12.7l3.8 3.8M4 17.5l2.5 2.5M3.5 20.5l2-2");
+        SRC.put("pickaxe", "M4 9.5C8 5 15 4.5 20 8|M14.5 6.8L5 20");
+        SRC.put("shield", "M12 3l8 3v6c0 4.8-3.4 8-8 9-4.6-1-8-4.2-8-9V6z");
+        SRC.put("heart", "M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0112 7.2a4.3 4.3 0 017.5 2.6C19.5 15.4 12 20 12 20z");
+        SRC.put("flame", "M12 21a6.5 6.5 0 006.5-6.5c0-4.5-4-6.5-5-11.5-2.5 2-4 4.5-3.5 7.5-1.5-.5-2.5-2-2.5-3.5C6 9 5.5 11.5 5.5 14.5A6.5 6.5 0 0012 21z");
+        SRC.put("bolt", "M13 2L4.5 13.5h7L10.5 22 19.5 10h-7z");
+        SRC.put("gem", "M7 4h10l4 5-9 11L3 9z|M3 9h18M10 4l-2 5 4 11 4-11-2-5");
+        SRC.put("crown", "M3.5 18L2.5 7l5 4.5L12 5l4.5 6.5 5-4.5-1 11z|M4 21h16");
+        SRC.put("skull", "M12 3a8 8 0 00-8 8c0 2.8 1.4 4.4 3 5.4V20h10v-3.6c1.6-1 3-2.6 3-5.4a8 8 0 00-8-8z|c:9,11.5,1.7|c:15,11.5,1.7|M12 20v-2");
+        SRC.put("leaf", "M5 19C5 10.5 10 5 20 4c-.5 10-6 15-15 15z|M5 19l8.5-8.5");
+        SRC.put("tree", "M12 3l6 8h-3.5l4.5 6H5l4.5-6H6z|M12 17v4");
+        SRC.put("map", "M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z|M9 4v13.5M15 6.5V20");
     }
 
     /** A parsed icon: stroked shapes and filled shapes in the 24 x 24 box. */

@@ -33,6 +33,7 @@ public final class DiscordPresence {
 
     private static final long STARTED = ManagementFactory.getRuntimeMXBean().getStartTime() / 1000;
     private static volatile Activity wanted;      // null = show nothing
+    private static volatile boolean shown;        // Discord took what we show
     private static Thread worker;
     private static int ticks;
 
@@ -40,6 +41,15 @@ public final class DiscordPresence {
 
     /** What the profile card shows. */
     private record Activity(String details, String state, boolean time) {}
+
+    /** How it stands, for the account window. */
+    public enum Link { OFF, OFF_IN_LAUNCHER, WAITING, SHOWN, UNAVAILABLE }
+
+    public static Link link() {
+        if (!isWindows()) return Link.UNAVAILABLE;
+        if (!Features.on(ID)) return Link.OFF;
+        return !launcherAllows() ? Link.OFF_IN_LAUNCHER : shown ? Link.SHOWN : Link.WAITING;
+    }
 
     /** Called every client tick; cheap. */
     public static void tick(MinecraftClient client) {
@@ -104,7 +114,7 @@ public final class DiscordPresence {
         RandomAccessFile pipe = null;
         Activity sent = null;
         boolean cleared = true;
-        long nextTry = 0;
+        long nextTry = 0, sentAt = 0;
         while (true) {
             try {
                 Activity want = wanted;
@@ -117,15 +127,19 @@ public final class DiscordPresence {
                 }
                 if (want == null) {
                     if (!cleared) { send(pipe, null); cleared = true; sent = null; }
-                } else if (!want.equals(sent)) {
-                    send(pipe, want);
+                    shown = false;
+                } else if (!want.equals(sent) || System.currentTimeMillis() - sentAt > 15_000) {
+                    // the same one again now and then: only an answer shows that Discord is still there and still takes it
+                    shown = send(pipe, want);
                     sent = want;
+                    sentAt = System.currentTimeMillis();
                     cleared = false;
                 }
                 sleep(2000);
             } catch (IOException | RuntimeException error) {
                 close(pipe);                                   // Discord closed / restarted: reconnect later
                 pipe = null;
+                shown = false;
                 nextTry = System.currentTimeMillis() + 15_000;
             }
         }
@@ -150,7 +164,8 @@ public final class DiscordPresence {
         return null;
     }
 
-    private static void send(RandomAccessFile pipe, Activity activity) throws IOException {
+    /** False when Discord refused it. */
+    private static boolean send(RandomAccessFile pipe, Activity activity) throws IOException {
         JsonObject args = new JsonObject();
         args.addProperty("pid", ProcessHandle.current().pid());
         if (activity != null) {
@@ -174,10 +189,15 @@ public final class DiscordPresence {
         frame.addProperty("nonce", UUID.randomUUID().toString());
         write(pipe, 1, frame);
         JsonObject reply = read(pipe);                       // always read the answer, so the pipe never fills up
-        if (reply != null && "ERROR".equals(str(reply, "evt"))) {
+        boolean refused = reply != null && "ERROR".equals(str(reply, "evt"));
+        if (refused && !warned) {
+            warned = true;
             org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Discord presence: {}", reply);
         }
+        return !refused;
     }
+
+    private static boolean warned;
 
     private static void write(RandomAccessFile pipe, int op, JsonObject json) throws IOException {
         byte[] body = json.toString().getBytes(StandardCharsets.UTF_8);

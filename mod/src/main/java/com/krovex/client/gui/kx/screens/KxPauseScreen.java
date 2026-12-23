@@ -28,8 +28,18 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
 
     /** True while the Krovex pause screen is the open screen (other mods that decorate the pause screen skip it). */
     public static boolean showing() {
-        return net.minecraft.client.MinecraftClient.getInstance().currentScreen instanceof KxPauseScreen && KxPrefs.get().customMenu;
+        Screen now = net.minecraft.client.MinecraftClient.getInstance().currentScreen;
+        if (now instanceof KxSocialScreen s) now = s.title();      // Social over it: it is still drawn
+        return now instanceof KxPauseScreen && KxPrefs.get().customMenu;
     }
+
+    /** Is this a pause menu, the Krovex one or Minecraft's own (not the F3+Esc pause without a menu)? */
+    public static boolean pauseMenu(Screen s) {
+        return s instanceof KxPauseScreen || s != null && s.getClass() == GameMenuScreen.class && ((GameMenuScreen) s).shouldShowMenu();
+    }
+
+    /** Closes the More popup: something else opens over this screen. */
+    void closePopup() { if (newLook != null && newLook.moreOpen()) newLook.escape(); }
 
     private float angle = 25f, lastMx;
     private static final boolean OTHER_PAUSE_MOD = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("essential");
@@ -145,6 +155,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
         String menuKey = com.krovex.client.gui.kx.KxBind.menuKey().toUpperCase(java.util.Locale.ROOT);
         String hint = menuKey.isEmpty() ? "ESC to resume" : "ESC to resume · " + menuKey + " for the Krovex menu";
         Kx.chip(hint, W / 2 - Kx.chipW(hint, 12) / 2, H - 40 - 26, Kx.CHIP, 12);
+        com.krovex.client.gui.kx.screens.title.TitleStyle.social(this);
         com.krovex.client.gui.kx.screens.pause.PauseStyle.draw();   // replaces the Custom menu corner switch here
     }
 
@@ -223,6 +234,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) {
+        if (KxSocialScreen.justLeft()) return true;
         // the "Pause:" drop-down sits above both looks. With its list open, a press outside only closes it (no button
         // under it fires, and the list is never left open behind a sub-screen); a press on it goes to Kx, unless the new
         // look's More popup is open (the deck closes that first)
@@ -246,6 +258,7 @@ public final class KxPauseScreen extends GameMenuScreen implements KxSwap.Custom
     @Override public boolean mouseDragged(Click click, double dx, double dy) { return true; }
     @Override public boolean charTyped(CharInput input) { return KxHost.chars(input); }
     @Override public boolean keyPressed(KeyInput input) {
+        if (input.key() == 256 && KxSocialScreen.justLeft()) return true;
         return KxHost.key(input, () -> {
             if (com.krovex.client.gui.kx.screens.pause.PauseStyle.isOpen()) { com.krovex.client.gui.kx.screens.pause.PauseStyle.close(); return; }
             // the new look closes its More popup first

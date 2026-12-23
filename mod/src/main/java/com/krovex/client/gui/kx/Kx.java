@@ -7,6 +7,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -227,6 +228,8 @@ public final class Kx {
     public static boolean hasFocus() { return focus != null; }
     public static boolean focused(String id) { return id.equals(focus); }
     public static void clearFocus() { focus = null; }
+    /** Puts the typing focus on the field with this id (it takes the keys from its next frame on). */
+    public static void setFocus(String id) { focus = id; }
     /** True when this frame holds a press that no widget claimed so far (screens use it for "click outside"). */
     public static boolean pressedOutside() { return pressPending && active == null; }
     public static boolean pressPending() { return pressPending; }
@@ -315,6 +318,28 @@ public final class Kx {
     /** True while the press that started on {@code id} is still held (drags). */
     public static boolean dragging(String id) { return id.equals(active); }
     public static boolean isActive(String id) { return id.equals(active); }
+
+    /** Did the press that started on {@code id} end this frame, wherever the pointer is now? Takes the release, so it is no click. */
+    public static boolean released(String id) {
+        if (!releasePending || !id.equals(active)) return false;
+        active = null;
+        releasePending = false;
+        return true;
+    }
+    /** Where the button was let go (this frame's release). */
+    public static float releaseX() { return releaseX; }
+    public static float releaseY() { return releaseY; }
+
+    /** Forgets the press that is held: letting go later does nothing (a drag was put back, or its screen closed). */
+    public static void forgetPress() {
+        active = null;
+        pressPending = false;
+    }
+
+    /** Is the left button down now, asked from the window? For a release that never arrives (a loading screen took it). */
+    public static boolean leftDown() {
+        return GLFW.glfwGetMouseButton(MinecraftClient.getInstance().getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+    }
 
     /** Wheel movement over this rectangle this frame (consumed). */
     public static float wheel(String id, float x, float y, float w, float h) {
@@ -1136,8 +1161,15 @@ public final class Kx {
         float gui = size * u / fs();
         String family = font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily();
         float cut = KrovexFontRegistry.cutPx(family, weight >= 700, gui, s);
+        // Minecraft's font has one size: a line that is in it only for a letter this font lacks is drawn larger, or it would
+        // be half as high as its neighbours. Whole screen pixels per font pixel, so it stays sharp.
+        if (gui > 9f && cut == 9f && !KrovexFontRegistry.isVanilla() && KrovexFontRegistry.lacksLetter(family, s))
+            return Math.max(1f, Math.round(gui / 9f * fs()) / fs());
         return cut > gui * 1.12f ? gui / cut : 1f;     // near sizes use the cut as it is: scaling a pixel font a little drops thin letters
     }
+
+    /** Lifts such an enlarged line (its baseline is 7 font px down) to the baseline of the bundled cuts, 8 GUI px down. */
+    private static float grown(float k) { return k > 1 ? (8 - 7 * k) * fs() : 0; }
 
     /** Width of {@code s} in design units. */
     public static float textW(String s, float size, int weight, Font font) {
@@ -1184,8 +1216,8 @@ public final class Kx {
         float k = shrink(s, size, weight, font);
         // a shrunk cut is also centred in the line box the layout expects
         float cellGui = KrovexFontRegistry.cutPx(font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily(), weight >= 700, size * u / fs(), s);
-        float shrunk = k < 1 ? cellGui * fs() * (1 - k) * .15f : 0;
-        float fix = css || hosted ? baselineFix(s, size, cellGui, k, shrunk) : 0;
+        float shrunk = k < 1 ? cellGui * fs() * (1 - k) * .15f : grown(k);
+        float fix = css || hosted ? baselineFix(s, font, size, cellGui, k, shrunk) : 0;
         // pages inside the new menu: a line that would sit lower than its box (small windows) is lifted back into it
         m.translate(px(x), px(y) + px(size) * TEXT_NUDGE + shrunk + (css ? fix : Math.min(0, fix)));
         wholePixel(m, k);
@@ -1210,8 +1242,9 @@ public final class Kx {
      * small windows, and high at 1440p. Plain {@link #text} keeps the old placement (screens were laid out against it);
      * {@link #textBox}, chips, pills and the HUD use this. Minecraft's own pixel font is left alone.
      */
-    private static float baselineFix(String s, float size, float cellGui, float k, float shrunk) {
-        if (KrovexFontRegistry.isVanilla() || !KrovexFontRegistry.coverable(s)) return 0;
+    private static float baselineFix(String s, Font font, float size, float cellGui, float k, float shrunk) {
+        if (k > 1) return px(size) / 2 + (CSS_BASELINE - .5f) * cellGui * fs() * k - 8 * fs();
+        if (KrovexFontRegistry.isVanilla() || !KrovexFontRegistry.coverable(font == Font.HEAD ? "Unbounded" : KrovexFontRegistry.activeFamily(), s)) return 0;
         float em = cellGui * fs() * k;                                    // the drawn em, screen px
         float now = shrunk + 8 * fs() * k;                                // where the baseline is now
         float css = px(size) / 2 + (CSS_BASELINE - .5f) * em;             // where CSS puts it
@@ -1236,7 +1269,7 @@ public final class Kx {
         m.pushMatrix();
         float k = shrink(s, size, weight, Font.BODY);
         float cellGui = KrovexFontRegistry.cutPx(KrovexFontRegistry.activeFamily(), weight >= 700, size * u / fs(), s);
-        m.translate(px(x), px(y) + (css ? baselineFix(s, size, cellGui, k, 0) : 0));
+        m.translate(px(x), px(y) + grown(k) + (css ? baselineFix(s, Font.BODY, size, cellGui, k, 0) : 0));
         wholePixel(m, k);
         m.scale(fs() * k, fs() * k);
         c.drawText(tr, t, 0, 0, raw(color), false);
@@ -1627,17 +1660,34 @@ public final class Kx {
     }
 
     private static String toastText;
+    private static java.util.UUID toastFriend;
+    private static boolean toastFailed;
     private static long toastAt;
 
     /** A toast at the bottom centre for 2.2 s (role="status"). */
-    public static void toast(String text) { toastText = text; toastAt = System.nanoTime(); }
+    public static void toast(String text) { toast(text, null, false); }
+
+    /** About one friend: with their head ({@code friend} = a uuid with or without dashes; anything else = no head). */
+    public static void toast(String text, String friend) { toast(text, KxAccount.uuid(friend), false); }
+
+    /** Something did not work: with a warning sign. */
+    public static void toastFailed(String text) { toast(text, null, true); }
+    /** Either of the two. */
+    public static void toast(boolean worked, String text) { toast(text, null, !worked); }
+
+    private static void toast(String text, java.util.UUID friend, boolean failed) {
+        toastText = text;
+        toastFriend = friend;
+        toastFailed = failed;
+        toastAt = System.nanoTime();
+    }
 
     private static void drawToast() {
         if (toastText == null) return;
         float age = (System.nanoTime() - toastAt) / 1e9f;
         if (age > 2.2f) { toastText = null; return; }
         float t = reduced() ? 1 : Kx.easeOut(age / .3f);
-        float ts = 14, w = textW(toastText, ts, 700) + 36, h = 44;
+        float ts = 14, tw = textW(toastText, ts, 700), w = tw + 62, h = 44;
         float x = (W - w) / 2, y = H - 26 - h;
         pushAlpha(t);
         var m = c.getMatrices();
@@ -1647,7 +1697,11 @@ public final class Kx {
         m.scale(s, s);
         m.translate(-px(W / 2), -px(y + h / 2));
         glass(x, y, w, h, 18, grad(160, 0xF7401E8C, 0xFA1A0B3D));
-        textBoxC(toastText, W / 2, y + (h - ts) / 2, ts, 700, 0xFFFFFFFF);
+        float iy = y + h / 2;
+        if (toastFriend != null) KxAccount.head(toastFriend, x + 14, iy - 11, 22);
+        else if (toastFailed) icon(com.krovex.client.gui.deck.KrovexToast.I_WARN, x + 15, iy - 10, 20, 0xFFF87171);
+        else KxPaint.iconFilled(c, com.krovex.client.gui.deck.DeckMenuScreen.K_ICON, px(x + 17), px(iy - 8), px(16), 0xFFFFFFFF);
+        textBox(toastText, x + 44, y + (h - ts) / 2, ts, 700, 0xFFFFFFFF);
         m.popMatrix();
         popAlpha();
     }
@@ -1755,6 +1809,17 @@ public final class Kx {
     public static void scrollTo(String id, float offset) {
         float[] s = SCROLL.computeIfAbsent(id, k -> new float[] {0, 0});
         s[1] = Math.max(0, offset);
+    }
+
+    /** Scrolls an area by {@code delta} (below 0 = up); {@link #beginScroll} keeps it inside its content. */
+    public static void scrollBy(String id, float delta) {
+        scrollTo(id, SCROLL.computeIfAbsent(id, k -> new float[] {0, 0})[1] + delta);
+    }
+
+    /** Scrolls an area of height {@code h} just far enough to show its content from {@code top} to {@code bottom}. */
+    public static void scrollShow(String id, float top, float bottom, float h) {
+        float now = SCROLL.computeIfAbsent(id, k -> new float[] {0, 0})[1];
+        scrollTo(id, Math.max(bottom - h, Math.min(top, now)));
     }
 
     /** Consumer helper so screens can register simple callbacks inline. */

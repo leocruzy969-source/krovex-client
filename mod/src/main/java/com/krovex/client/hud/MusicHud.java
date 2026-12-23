@@ -62,7 +62,8 @@ final class MusicHud {
         boolean showBar = prefs.showProgressBar();
         float k = background();
         Identifier cover = CoverArtBridge.current();
-        return Glass.place(c, layout, w, h, () -> {
+        HudContrast.onPanel(k);
+        try { return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
             Glass.panel(0, 0, w, h, h / 2);
             float ta = Math.clamp(1f - e * 1.7f, 0f, 1f);
@@ -75,7 +76,7 @@ final class MusicHud {
                 Glass.text(Glass.fit(artist, maxW, 11, 500), tx, 8 + 13 + 4, 11, 500, Glass.alpha(Glass.dim, ta));
                 equaliser(eqX, 14, playing, ta);
                 if (showBar) {
-                    Glass.rect(18, h - 3 - 2, w - 36, 2, 1, Glass.alpha(0x24FFFFFF, ta));
+                    Glass.rect(18, h - 3 - 2, w - 36, 2, 1, Glass.alpha(HudContrast.white(), .14f * ta));
                     if (progress > 0) Glass.rect(18, h - 5, Math.max(2, (w - 36) * progress), 2, 1, Glass.alpha(Glass.accent, ta));
                 }
                 Glass.unclip();
@@ -83,10 +84,10 @@ final class MusicHud {
             float ia = Math.clamp((e - .4f) / .6f, 0f, 1f);
             if (ia > .03f) {             // pause dot: two 4 x 16 bars
                 float cx = w / 2;
-                Glass.rect(cx - 6, h / 2 - 8, 4, 16, 2, Glass.alpha(Glass.accent, ia));
-                Glass.rect(cx + 2, h / 2 - 8, 4, 16, 2, Glass.alpha(Glass.accent, ia));
+                Glass.rect(cx - 6, h / 2 - 8, 4, 16, 2, Glass.alpha(HudContrast.accent(), ia));
+                Glass.rect(cx + 2, h / 2 - 8, 4, 16, 2, Glass.alpha(HudContrast.accent(), ia));
             }
-        });
+        }); } finally { HudContrast.end("music-widget", null, false); }
     }
 
     private static void equaliser(float x, float top, boolean playing, float a) {
@@ -94,7 +95,7 @@ final class MusicHud {
         double t = System.nanoTime() / 1e9;
         for (int i = 0; i < 4; i++) {
             float bh = playing ? 5 + (float) (10 * Math.abs(Math.sin(t * (2.1 + i * .7) + i * 1.3))) : base[i] * .45f;
-            Glass.rect(x + i * 5, top + 16 - bh, 3, bh, 1.5f, Glass.alpha(Glass.accent, a));
+            Glass.rect(x + i * 5, top + 16 - bh, 3, bh, 1.5f, Glass.alpha(HudContrast.accent(), a));
         }
     }
 
@@ -136,14 +137,16 @@ final class MusicHud {
         float w = 460, h = 16 + 62 + 14 + 22 + 14 + 5 + 18;
         float k = background();
         Identifier cover = sample ? null : CoverArtBridge.current();
-        Rectangle r = Glass.place(c, layout, w, h, () -> {
+        HudContrast.onPanel(k);
+        try { return Glass.place(c, layout, w, h, () -> {
             Glass.k = k;
             Glass.panel(0, 0, w, h, 24);
+            int white = HudContrast.white();
             coverArt(c, cover, 16, 16, 62, 16, 1f);
             // controls on the right: prev 22, gap 12, play 38, gap 12, next 22
             float cy = 16 + 31, nx = w - 20 - 22, px = nx - 12 - 38, vx = px - 12 - 22;
-            Glass.stroke24(PREV_BAR, vx, cy - 11, 22, 2.2f, 0xFFFFFFFF);
-            Glass.icon24(PREV_TRI, vx, cy - 11, 22, 0xFFFFFFFF);
+            Glass.stroke24(PREV_BAR, vx, cy - 11, 22, 2.2f, white);
+            Glass.icon24(PREV_TRI, vx, cy - 11, 22, white);
             Glass.glow(px - 12, cy - 31, 62, 62, Glass.alpha(Glass.accent, .45f));
             Glass.rect(px, cy - 19, 38, 38, 19, Glass.grad(180, Glass.mix(Glass.accent, 0xFFFFFFFF, .7f), Glass.accent));
             Glass.rect(px + 8, cy - 18, 22, 1, .5f, 0x80FFFFFF);
@@ -153,8 +156,8 @@ final class MusicHud {
             } else {
                 Glass.icon24(PLAY, px + 38 * 2 / 24f, cy - 19 + 38 * 2 / 24f, 38 * 20 / 24f, 0xFFFFFFFF);
             }
-            Glass.stroke24(NEXT_BAR, nx, cy - 11, 22, 2.2f, 0xFFFFFFFF);
-            Glass.icon24(NEXT_TRI, nx, cy - 11, 22, 0xFFFFFFFF);
+            Glass.stroke24(NEXT_BAR, nx, cy - 11, 22, 2.2f, white);
+            Glass.icon24(NEXT_TRI, nx, cy - 11, 22, white);
             if (Glass.preview == null) {
                 HudClicks.add(Glass.gui(vx - 6, cy - 17, 34, 34), "previous");
                 HudClicks.add(Glass.gui(px - 2, cy - 21, 42, 42), "toggle");
@@ -169,18 +172,17 @@ final class MusicHud {
             float a = playing ? 1f : .55f;
             String shown = Glass.fit(lyric.isEmpty() ? "♪" : lyric, w - 36, 21, 800);
             float lw = Glass.w(shown, 21, 800), lx = (w - lw) / 2;
-            Glass.text(shown, lx, ly, 21, 800, Glass.alpha(Glass.mix(Glass.accent, 0xFFFFFFFF, .55f), a));
+            Glass.text(shown, lx, ly, 21, 800, Glass.alpha(Glass.mix(Glass.accent, white, .55f), a));
             if (fill > 0 && !lyric.isEmpty()) {
                 Glass.clip(lx - 2, ly - 4, 2 + lw * fill, 30);
-                Glass.text(shown, lx, ly, 21, 800, Glass.alpha(0xFFFFFFFF, a));
+                Glass.text(shown, lx, ly, 21, 800, Glass.alpha(white, a));
                 Glass.unclip();
             }
             float by = ly + 22 + 14;
-            Glass.rect(16, by, w - 36, 5, 2.5f, 0x24FFFFFF);
+            Glass.rect(16, by, w - 36, 5, 2.5f, Glass.alpha(white, .14f));
             if (progress > 0) Glass.rect(16, by, Math.max(5, (w - 36) * Math.clamp(progress, 0f, 1f)), 5, 2.5f,
                     Glass.grad(90, Glass.accent, Glass.mix(Glass.accent, 0xFFFFFFFF, .5f)));
-        });
-        return r;
+        }); } finally { HudContrast.end("hud-lyrics", null, false); }
     }
 
     /** Small bridge so the HUD package does not depend on the music package's class layout. */

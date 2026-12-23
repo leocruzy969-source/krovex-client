@@ -12,6 +12,17 @@ public final class DeckIcons {
 
     // ---------------------------------------------------------------- utility (PROMPT 12)
     public static final String SEARCH = "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM20 20l-4-4";
+    /** Discord's mark (Simple Icons, CC0): draw it with DeckGfx.iconFilled. */
+    static final String DISCORD = "M20.317 4.3698a19.7913 19.7913 0 0 0-4.8851-1.5152.0741.0741 0 0 0-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495"
+            + "-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 0 0-.0785-.037 19.7363 19.7363 0 0 0-4.8852 1.515"
+            + ".0699.0699 0 0 0-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 0 0 .0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294"
+            + "a.0777.0777 0 0 0 .0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 0 0-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923"
+            + "a.077.077 0 0 1-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 0 1 .0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0"
+            + "a.0739.0739 0 0 1 .0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 0 1-.0066.1276 12.2986 12.2986 0 0 1-1.873.8914"
+            + ".0766.0766 0 0 0-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 0 0 .0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294"
+            + "a.077.077 0 0 0 .0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 0 0-.0312-.0286z"
+            + "M8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189z"
+            + "m7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189z";
     public static final String LOCK = "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3";
 
     // ---------------------------------------------------------------- category fallbacks
@@ -84,6 +95,7 @@ public final class DeckIcons {
     static final String BLUR = "M3 8h9M3 12h13M3 16h9M17 7a5 5 0 0 1 0 10";
     static final String SPARKLE = "M12 3v4M12 17v4M3 12h4M17 12h4M12 9l1 2 2 1-2 1-1 2-1-2-2-1 2-1Z";
     static final String CONFLICT = "M3 7h18v10H3zM12 9v4M12 15h.01";
+    static final String STRETCH = "M8 5h8v14H8zM5 9l-3 3 3 3M19 9l3 3-3 3M2 12h3M19 12h3";
     static final String FADE = "M4 5h16v14H4zM8 9h.01M12 9h.01M16 9h.01M8 13h.01M12 13h.01";
 
     /** Own icon per module id; modules missing here use their category's icon. */
@@ -100,6 +112,7 @@ public final class DeckIcons {
             Map.entry("particle-controls", DOTS),
             Map.entry("equipped-item-indicator", HELD),
             Map.entry("motion-controls", TILT),
+            Map.entry("stretched-res", STRETCH),
             Map.entry("weather-audio", STEPS),
             Map.entry("dynamic-hud", FADE),
             Map.entry("keybind-conflicts", CONFLICT),
@@ -114,6 +127,7 @@ public final class DeckIcons {
             Map.entry("toggle-sprint", SNEAK),
             Map.entry("chat-plus", CHAT),
             Map.entry("own-nametag", PLATES),
+            Map.entry("krovex-badge", PLATES),
             Map.entry("hit-colour", HITC),
             Map.entry("screenshot-tools", CAMERA),
             Map.entry("waypoints", WAYPOINTS),
@@ -127,13 +141,19 @@ public final class DeckIcons {
             Map.entry("chat-heads", EMOTES),
             Map.entry("kill-effects", KILL),
             Map.entry("glint-colour", SPARKLE),
+            Map.entry("player-animations", EMOTES),
+            Map.entry("hand-animations", HELD),
+            Map.entry("screen-animations", SPARKLE),
             Map.entry("motion-blur", BLUR),
             Map.entry("time-changer", TIME),
             Map.entry("boss-titles", BOSSBAR),
             Map.entry("capes", CAPES),
             Map.entry("low-fire", FIRE),
             Map.entry("clear-view", HIDEACC),
+            Map.entry("map-viewer", "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"),
             Map.entry("shulker-preview", BOX),
+            Map.entry("enderchest-preview", BOX),
+            Map.entry("durability-tooltip", ARMOUR),
             Map.entry("shield-size", SHIELD),
             Map.entry("totem-size", TOTEM),
             Map.entry("hitboxes", HITBOX),
@@ -145,9 +165,13 @@ public final class DeckIcons {
             Map.entry("reach-display", RULER),
             Map.entry("direction-hud", COMPASS),
             Map.entry("server-info", PING),
+            Map.entry("party-hud", PING),
             Map.entry("hit-particles", HITP),
             Map.entry("block-overlay", BREAKF),
             Map.entry("item-physics", PHYSICS),
+            Map.entry("break-particles", DOTS),
+            Map.entry("item-names", PLATES),
+            Map.entry("dimension-fog", BLUR),
             Map.entry("attack-indicator", CROSSHAIR_DOT),
             Map.entry("tier-tagger", PLATES),
             Map.entry("inventory-tools", BAG),

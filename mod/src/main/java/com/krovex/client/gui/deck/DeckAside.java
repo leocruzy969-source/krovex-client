@@ -90,6 +90,8 @@ public final class DeckAside {
     /** The open card; else the first visible card; else the first module overall. */
     static DeckModules.Mod shown(List<DeckModules.Mod> cards) {
         if (DeckState.openId != null) for (DeckModules.Mod c : cards) if (c.page() == null && c.id().equals(DeckState.openId)) return c;
+        // standard order: a starred card must not start its scene by itself (by id: a search that matches a setting lists copies)
+        for (DeckModules.Mod c : DeckModules.all()) for (DeckModules.Mod k : cards) if (k.page() == null && k.id().equals(c.id())) return k;
         if (!cards.isEmpty()) return cards.get(0);
         List<DeckModules.Mod> all = DeckModules.all();
         return all.isEmpty() ? null : all.get(0);

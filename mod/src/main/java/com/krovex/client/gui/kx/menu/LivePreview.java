@@ -27,24 +27,27 @@ final class LivePreview {
 
     /** Draws a module's preview box itself (Kx units, already clipped to the box). Needs no stage. */
     public interface Painter { void draw(ModuleState s, float x, float y, float w, float h); }
-    private static final java.util.Map<String, Painter> PAINTERS = java.util.Map.of(
-            "attack-indicator", com.krovex.client.features.AttackIndicator::preview,
-            "tier-tagger", com.krovex.client.features.TierTagger::preview,
-            "inventory-tools", com.krovex.client.features.InventoryTools::preview,
-            "heart-hunger", com.krovex.client.features.HeartColours::preview,
-            "tnt-timer", com.krovex.client.features.TntTimer::preview,
-            "cobweb-outline", com.krovex.client.features.CobwebOutline::preview,
-            "clear-glass", com.krovex.client.features.ClearGlass::preview,
-            "streamer-mode", com.krovex.client.features.StreamerMode::preview);
+    private static final java.util.Map<String, Painter> PAINTERS = java.util.Map.ofEntries(
+            java.util.Map.entry("attack-indicator", com.krovex.client.features.AttackIndicator::preview),
+            java.util.Map.entry("tier-tagger", com.krovex.client.features.TierTagger::preview),
+            java.util.Map.entry("inventory-tools", com.krovex.client.features.InventoryTools::preview),
+            java.util.Map.entry("heart-hunger", com.krovex.client.features.HeartColours::preview),
+            java.util.Map.entry("tnt-timer", com.krovex.client.features.TntTimer::preview),
+            java.util.Map.entry("cobweb-outline", com.krovex.client.features.CobwebOutline::preview),
+            java.util.Map.entry("clear-glass", com.krovex.client.features.ClearGlass::preview),
+            java.util.Map.entry("streamer-mode", com.krovex.client.features.StreamerMode::preview),
+            java.util.Map.entry("player-animations", AnimPreview::draw),
+            java.util.Map.entry("screen-animations", com.krovex.client.features.ScreenAnims::preview),
+            java.util.Map.entry("stretched-res", com.krovex.client.features.StretchedRes::preview));
 
     /** Modules shown as your whole screen, in its own shape. */
-    private static final java.util.Set<String> WHOLE = java.util.Set.of("low-fire", "zoom");
+    private static final java.util.Set<String> WHOLE = java.util.Set.of("low-fire", "zoom", "stretched-res");
 
     static boolean none(String id) { return NONE.contains(id); }
 
     /** Modules that get the "See it in game" button. */
     private static final java.util.Set<String> LIVE = java.util.Set.of("saturation", "custom-hotbar", "block-outline",
-            "player-outline", "hitboxes", "own-nametag", "hit-colour", "glint-colour", "small-held-items",
+            "player-outline", "hitboxes", "own-nametag", "hit-colour", "glint-colour", "small-held-items", "hand-animations",
             "time-changer", "clear-view", "kill-effects", "projectile-trails", "hit-particles", "item-physics", "block-overlay");
 
     /** Whether the settings show a preview box for this module. */
@@ -100,7 +103,7 @@ final class LivePreview {
         switch (id) {
             case "glint-colour", "small-held-items" -> part(x, y, w, h, sw, sh, left ? .18f : .82f, .66f, .68f);       // the main hand
             case "shield-size" -> part(x, y, w, h, sw, sh, left ? .66f : .34f, .68f, .68f);                            // the off hand
-            case "totem-size", "low-fire" -> GameView.fill(x, y, w, h, 1f);
+            case "totem-size", "low-fire", "hand-animations" -> GameView.fill(x, y, w, h, 1f);
             case "time-changer" -> GameView.fill(x, y, w, h, 1f);
             case "kill-effects" -> GameView.fill(x, y, w, h, 1.45f);
             case "projectile-trails" -> GameView.fill(x, y, w, h, 1.7f);

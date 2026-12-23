@@ -197,6 +197,13 @@ final class VisualPreviews {
         float scale = (b.y - a.y) / blocksTall;
         Kx.c.addEntity(ps, scale, new Vector3f(0, ps.height / 2f, 0), q, null,
                 (int) Math.floor(a.x), (int) Math.floor(a.y), (int) Math.ceil(b.x), (int) Math.ceil(b.y));
+        return place(x, y, w, h, blocksTall);
+    }
+
+    /** What {@link #model} returns for the same box, without drawing: {centreX, centreY, scale} in GUI px. */
+    static float[] place(float x, float y, float w, float h, float blocksTall) {
+        Vector2f a = gui(x, y), b = gui(x + w, y + h);
+        float scale = (b.y - a.y) / blocksTall;
         return new float[] {(float) Math.floor(a.x) + ((int) Math.ceil(b.x) - (int) Math.floor(a.x)) / 2f,
                 (float) Math.floor(a.y) + ((int) Math.ceil(b.y) - (int) Math.floor(a.y)) / 2f, scale};
     }
@@ -221,7 +228,7 @@ final class VisualPreviews {
     }
 
     /** Entity-space point -> design units on the menu (the GUI entity renderer: centre + scale * (translation + q * p)). */
-    private static float[] project(PlayerEntityRenderState ps, Quaternionf q, float[] c, Matrix3x2f back, float x, float y, float z) {
+    static float[] project(PlayerEntityRenderState ps, Quaternionf q, float[] c, Matrix3x2f back, float x, float y, float z) {
         Vector3f v = q.transform(new Vector3f(x, y, z)).add(0, ps.height / 2f, 0).mul(c[2]);
         Vector2f d = back.transformPosition(c[0] + v.x, c[1] + v.y, new Vector2f());
         return new float[] {d.x / Kx.u, d.y / Kx.u};

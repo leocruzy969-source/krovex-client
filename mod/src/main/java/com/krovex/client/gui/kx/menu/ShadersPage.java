@@ -68,7 +68,7 @@ final class ShadersPage implements Page {
             call(iris, null, "reload");
             Kx.toast(pack == null ? "Shaders off" : "Using " + pack);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Kx.toast("Iris could not load that pack");
+            Kx.toastFailed("Iris could not load that pack");
         }
     }
 
@@ -105,7 +105,7 @@ final class ShadersPage implements Page {
                 Path d = dir(iris);
                 Files.createDirectories(d);
                 net.minecraft.util.Util.getOperatingSystem().open(d);
-            } catch (Exception e) { Kx.toast("Could not open the folder"); }
+            } catch (Exception e) { Kx.toastFailed("Could not open the folder"); }
         }
         if (enabled && current != null) {
             float sw = Ui.pillW("Pack settings");
@@ -155,7 +155,7 @@ final class ShadersPage implements Page {
             Object screen = api.getMethod("openMainIrisScreenObj", Object.class).invoke(inst, game.currentScreen);
             if (screen instanceof Screen s) game.setScreen(s);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Kx.toast("Could not open Iris's settings");
+            Kx.toastFailed("Could not open Iris's settings");
         }
     }
 }

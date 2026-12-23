@@ -107,12 +107,17 @@ public final class KillEffects {
     }
 
     private static void lightning(ClientWorld w, double x, double y, double z, double cy, double s) {
-        LightningEntity bolt = new LightningEntity(EntityType.LIGHTNING_BOLT, w);
-        bolt.setCosmetic(true);
-        bolt.setId(nextId--);
-        if (nextId < -2_900_000) nextId = -2_000_000;
-        bolt.refreshPositionAndAngles(x, y, z, 0f, 0f);
-        w.addEntity(bolt);                       // it thunders and removes itself, like a real one
+        if (Features.noFlashing()) {              // Hide Lightning Flashes: no bolt and no lit sky, only its sound and the sparks
+            w.playSoundClient(x, y, z, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, SoundCategory.WEATHER, 10000f, .8f + w.random.nextFloat() * .2f, false);
+            w.playSoundClient(x, y, z, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT, SoundCategory.WEATHER, 2f, .5f + w.random.nextFloat() * .2f, false);
+        } else {
+            LightningEntity bolt = new LightningEntity(EntityType.LIGHTNING_BOLT, w);
+            bolt.setCosmetic(true);
+            bolt.setId(nextId--);
+            if (nextId < -2_900_000) nextId = -2_000_000;
+            bolt.refreshPositionAndAngles(x, y, z, 0f, 0f);
+            w.addEntity(bolt);                   // it thunders and removes itself, like a real one
+        }
         ring(w, ParticleTypes.ELECTRIC_SPARK, 40, x, y + .15, z, .3 * s, .42 * s, .02);
         burst(w, ParticleTypes.ELECTRIC_SPARK, 50, x, cy, z, .4 * s, .32 * s);
         later(w, 2, () -> ring(w, ParticleTypes.END_ROD, 28, x, y + .1, z, .5 * s, .2 * s, 0));
@@ -129,6 +134,19 @@ public final class KillEffects {
         column(w, ParticleTypes.FIREWORK, 22, x, y, z, .12, 1.2, .3 * s);
         ring(w, ParticleTypes.END_ROD, 24, x, y + .1, z, .3 * s, .16 * s, .01);
         double h = cy + .8 * s;
+        if (Features.noFlashing()) {              // a real firework lights up white with every burst: coloured sparks instead
+            DustParticleEffect dust = new DustParticleEffect(c, (float) (1.4 * s));
+            later(w, 5, () -> {
+                sphere(w, dust, 60, x, h, z, 1.1 * s);
+                burst(w, ParticleTypes.FIREWORK, 50, x, h, z, .2 * s, .2 * s);
+                sound(w, x, h, z, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, 1f, 1f);
+            });
+            if (big()) later(w, 12, () -> {
+                sphere(w, dust, 60, x, h + .7 * s, z, 1.5 * s);
+                burst(w, ParticleTypes.FIREWORK, 40, x, h + .7 * s, z, .2 * s, .24 * s);
+            });
+            return;
+        }
         later(w, 5, () -> w.addFireworkParticle(x, h, z, 0, 0, 0, List.of(
                 new FireworkExplosionComponent(FireworkExplosionComponent.Type.LARGE_BALL, IntList.of(c), IntList.of(0xFFFFFF), true, true))));
         if (big()) later(w, 10, () -> w.addFireworkParticle(x, h + 1.1 * s, z, 0, 0, 0, List.of(

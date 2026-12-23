@@ -17,6 +17,7 @@ final class ResetAll {
     private ResetAll() {}
 
     static void run() {
+        ModulesPage.forgetOff();
         var store = KrovexClientMod.moduleStateStore();
         for (var d : ModuleRegistry.all()) store.put(new ModuleState(d.id()));
         store.save();
@@ -33,6 +34,7 @@ final class ResetAll {
         p.deckStrongGlass = false;
         p.deckSidebar = false;
         p.hudFont = "";
+        p.hudAdaptiveText = false;
         p.pauseStyle = KxPrefs.STYLE_NEW;
         p.titleStyle = KxPrefs.TITLE_CLASSIC;    // the landscape somebody built for the Scene title stays
         p.pauseMedia = true;

@@ -42,9 +42,9 @@ public final class MenuIcons {
                 MenuStyle.shade(base, 1.2f), MenuStyle.shade(base, .7f));
         String letter = "?";
         for (char ch : key.toCharArray()) if (Character.isLetterOrDigit(ch)) { letter = String.valueOf(Character.toUpperCase(ch)); break; }
-        var font = MinecraftClient.getInstance().textRenderer;
-        var text = MenuStyle.lettering(net.minecraft.text.Text.literal(letter), true);
-        c.drawText(font, text, x + (size - font.getWidth(text)) / 2, y + (size - 8) / 2, 0xFFFFFFFF, false);
+        // same spot as drawing the 9 px cut with drawText, sharp at GUI scale 3 / 4 (MenuStyle.drawSharp)
+        int w = Math.round(MenuStyle.sharpWidth(letter, true, 9f));
+        MenuStyle.drawSharp(c, letter, 9f, x + (size - w) / 2, y + (size - 8) / 2, 0xFFFFFFFF, true, false, false);
     }
 
     private Optional<Identifier> load(ImageSource source) {

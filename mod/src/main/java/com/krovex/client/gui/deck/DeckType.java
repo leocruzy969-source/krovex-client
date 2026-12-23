@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Real TTF text for the new Krovex menu (design/deck/PROMPT.md 3.3 "Text rules", section 11).
@@ -140,7 +141,47 @@ public final class DeckType {
         D_LABEL_S(Face.INTER_500, 12f, -.01f, Float.NaN, false),
         /** FPS number and its unit. */
         D_FPS(Face.INTER_600, 31f, -.02f, Float.NaN, false),
-        D_FPS_UNIT(Face.INTER_500, 15f, 0f, Float.NaN, false);
+        D_FPS_UNIT(Face.INTER_500, 15f, 0f, Float.NaN, false),
+
+        // ---- account window only (Poppins, like the new pause screen)
+        /** "Accounts". */
+        A_TITLE(Face.POPPINS_500, 22f, 0f, Float.NaN, false),
+        /** "Minecraft accounts", "Connected", a question. */
+        A_HEAD(Face.POPPINS_500, 18f, 0f, Float.NaN, false),
+        /** Names and actions. */
+        A_ROW(Face.POPPINS_500, 16.5f, 0f, Float.NaN, false),
+        /** The line under a name. */
+        A_SUB(Face.POPPINS_500, 13.5f, 0f, Float.NaN, false),
+        A_BTN(Face.POPPINS_500, 14.5f, 0f, Float.NaN, false),
+
+        // ---- lobby title only (Inter, like the Gateway title)
+        /** Tabs in the top bar. */
+        L_TAB(Face.INTER_600, 14f, -.01f, Float.NaN, false),
+        /** A page's title. */
+        L_TITLE(Face.INTER_600, 21f, -.02f, Float.NaN, false),
+        /** A panel's or section's head. */
+        L_HEAD(Face.INTER_600, 16f, -.015f, Float.NaN, false),
+        /** Names in rows and cards. */
+        L_ROW(Face.INTER_600, 13.5f, -.01f, Float.NaN, false),
+        /** The line under a name; _B = small bold (pills, notes). */
+        L_SUB(Face.INTER_500, 12f, 0f, Float.NaN, false),
+        L_SUB_B(Face.INTER_600, 12f, 0f, Float.NaN, false),
+        L_SMALL(Face.INTER_500, 10.5f, 0f, Float.NaN, false),
+        /** Numbers on badges. */
+        L_TINY(Face.INTER_600, 9.5f, 0f, Float.NaN, false),
+        /** The word under a rail icon. */
+        L_RAIL(Face.INTER_600, 10.5f, 0f, Float.NaN, false),
+        /** The name over somebody in the scene, and the line below it; drawn without a box, so a bit bigger. */
+        L_PLATE(Face.INTER_600, 15f, -.01f, Float.NaN, false),
+        /** A small head over a group of rows or cards. */
+        L_SECTION(Face.INTER_600, 11.5f, .01f, Float.NaN, false),
+        L_BTN(Face.INTER_600, 13f, -.005f, Float.NaN, false),
+        /** The big Play button. */
+        L_PLAY(Face.INTER_600, 19f, -.015f, Float.NaN, false),
+        L_FIELD(Face.INTER_500, 13f, 0f, Float.NaN, false),
+        /** Big numbers on Profile. */
+        L_NUM(Face.INTER_600, 24f, -.02f, Float.NaN, false),
+        L_HUGE(Face.INTER_600, 44f, -.035f, Float.NaN, false);
 
         final Face face;
         /** Font size in design px. */
@@ -264,8 +305,9 @@ public final class DeckType {
     static final FontRenderContext FRC = new FontRenderContext(null, true, true);
     private static final String FONT_DIR = "/assets/krovex-client/deck/fonts/";
     private static final Map<String, Float> WIDTHS = new HashMap<>();
-    private static final Map<String, Font> DERIVED = new HashMap<>();
-    private static final Map<Style, float[]> METRICS = new HashMap<>();
+    /** Also asked by the worker that paints notification cards ({@link ToastPicture}), unlike the other two. */
+    private static final Map<String, Font> DERIVED = new ConcurrentHashMap<>();
+    private static final Map<Style, float[]> METRICS = new ConcurrentHashMap<>();
     private static final Map<String, Raster> RASTERS = new LinkedHashMap<>(256, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Raster> e) { return size() > 2048; }
     };

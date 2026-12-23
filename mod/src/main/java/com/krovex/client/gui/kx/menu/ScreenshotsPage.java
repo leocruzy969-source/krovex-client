@@ -92,7 +92,7 @@ final class ScreenshotsPage implements Page {
                     && Kx.pill("shot-edit-" + i, "Edit", cx + cw - 10 - 76, cy + ch - 10 - 34, 76, 34, Kx.Pill.DARK))
                 com.krovex.client.gui.kx.screens.KxScreenshotEditor.open(menu, p.toFile());
             if (Kx.area("shot-" + i, cx, cy, cw, ch)) {
-                try { net.minecraft.util.Util.getOperatingSystem().open(p); } catch (Exception e) { Kx.toast("Could not open the picture"); }
+                try { net.minecraft.util.Util.getOperatingSystem().open(p); } catch (Exception e) { Kx.toastFailed("Could not open the picture"); }
             }
             Kx.endEnter();
         }
@@ -131,6 +131,6 @@ final class ScreenshotsPage implements Page {
 
     private static void openFolder() {
         try { Files.createDirectories(dir()); net.minecraft.util.Util.getOperatingSystem().open(dir()); }
-        catch (Exception e) { Kx.toast("Could not open the folder"); }
+        catch (Exception e) { Kx.toastFailed("Could not open the folder"); }
     }
 }

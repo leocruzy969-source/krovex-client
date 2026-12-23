@@ -42,6 +42,7 @@ public final class KxFormSkin {
         FORMS.put(net.minecraft.client.gui.screen.multiplayer.DirectConnectScreen.class, "form");
         FORMS.put(net.minecraft.client.gui.screen.world.EditWorldScreen.class, "form");
         FORMS.put(net.minecraft.client.gui.screen.multiplayer.MultiplayerWarningScreen.class, "dialog");
+        FORMS.put(com.krovex.client.gui.deck.LobbyWarning.class, "dialog");
         FORMS.put(net.minecraft.client.gui.screen.ConfirmScreen.class, "dialog");
         FORMS.put(net.minecraft.client.gui.screen.ConfirmLinkScreen.class, "dialog");
         FORMS.put(net.minecraft.client.gui.screen.NoticeScreen.class, "dialog");

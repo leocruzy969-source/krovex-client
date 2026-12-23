@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Motion Controls: the wobbling portal / nausea overlay. */
+/** Motion Controls: the green portal / nausea overlay (the bending view itself is in KrovexMotionMixin). */
 @Mixin(InGameHud.class)
 abstract class KrovexPortalMixin {
     // method_61980 = InGameHud.renderNauseaOverlay(DrawContext, float)

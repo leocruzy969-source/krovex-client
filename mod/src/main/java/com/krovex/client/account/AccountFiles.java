@@ -53,12 +53,15 @@ public final class AccountFiles {
         List<Account> out = new ArrayList<>();
         for (Map<String, Object> m : entries(read())) {
             if (!(m.get("accountId") instanceof String id) || !(m.get("minecraftUsername") instanceof String name) || name.isBlank()) continue;
-            out.add(new Account(id, name, str(m, "minecraftUuid"), str(m, "skinUrl"), Boolean.TRUE.equals(m.get("offline"))));
+            out.add(new Account(id, name, str(m, "minecraftUuid"), str(m, "skinUrl"), offline(m)));
         }
         return out;
     }
 
-    /** Adds or updates an account with its sign-in. The active account stays (the first account becomes active). */
+    /**
+     * Adds or updates an account with its sign-in. The active account stays; without one that can start the game (the launcher
+     * cannot play with an offline account) this one becomes active.
+     */
     public void put(Account a, String refreshToken) throws IOException {
         locked(() -> {
             if (refreshToken != null) storeToken(a.id(), refreshToken);
@@ -66,7 +69,8 @@ public final class AccountFiles {
             List<Map<String, Object>> list = entries(root);
             int i = index(list, a.id());
             if (i < 0) list.add(map(a)); else list.get(i).putAll(map(a));
-            if (index(list, root.get("activeAccountId")) < 0) root.put("activeAccountId", a.id());
+            int active = index(list, root.get("activeAccountId"));
+            if (!a.offline() && (active < 0 || offline(list.get(active)))) root.put("activeAccountId", a.id());
             write(root, list);
             return null;
         });
@@ -100,11 +104,14 @@ public final class AccountFiles {
             Map<String, Object> root = read();
             List<Map<String, Object>> list = entries(root);
             list.removeIf(m -> id.equals(m.get("accountId")));
-            if (id.equals(root.get("activeAccountId"))) root.put("activeAccountId", list.isEmpty() ? null : list.get(0).get("accountId"));
+            if (id.equals(root.get("activeAccountId")))
+                root.put("activeAccountId", list.stream().filter(m -> !offline(m)).map(m -> m.get("accountId")).findFirst().orElse(null));
             write(root, list);
             return null;
         });
     }
+
+    private static boolean offline(Map<String, Object> entry) { return Boolean.TRUE.equals(entry.get("offline")); }
 
     private Map<String, Object> read() throws IOException {
         for (int left = TRIES; ; left--) {
@@ -178,6 +185,12 @@ public final class AccountFiles {
                 return null;
             }
         });
+    }
+
+    /** When this account's Microsoft sign-in was stored last (the file's time, nothing is read); 0 = there is none. */
+    public long signInTime(String id) {
+        try { return Files.getLastModifiedTime(tokenFile(id)).toMillis(); }
+        catch (IOException e) { return 0; }
     }
 
     private void storeToken(String id, String token) throws IOException {

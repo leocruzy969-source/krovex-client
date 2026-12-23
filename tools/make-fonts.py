@@ -12,11 +12,16 @@ Text is always drawn at one of these NATIVE sizes (never scaled), and OVERSAMPLE
 places glyphs on multiples of 1/oversample GUI px, so at GUI scale 2 (the default most people use) oversample 2
 puts every letter on a whole screen pixel. Oversample 4 put them on half pixels = uneven, soft-looking text.
 The family names are mapped to these keys in KrovexFontRegistry.java.
+
+It also writes mod/src/main/java/com/krovex/client/gui/FontGaps.java: the letters each family lacks (see write_gaps).
+Only that file, from the fonts as they are now:   python tools/make-fonts.py --gaps
 """
 import json
 import math
 import pathlib
 import shutil
+import sys
+import unicodedata
 
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
@@ -24,6 +29,7 @@ from fontTools.varLib import instancer
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "tools" / "font-sources"
 OUT = ROOT / "mod" / "src" / "main" / "resources" / "assets" / "krovex-client" / "font"
+GAPS = ROOT / "mod" / "src" / "main" / "java" / "com" / "krovex" / "client" / "gui" / "FontGaps.java"
 
 FAMILIES_VARIABLE = {
     "inter":            ("inter.ttf",          {"wght": 500, "opsz": 14}, {"wght": 700, "opsz": 14}),
@@ -65,6 +71,11 @@ KEEP = (list(range(0x20, 0x250)) + list(range(0x2010, 0x2028)) + list(range(0x20
         + [0x20AC, 0x2122, 0x2190, 0x2191, 0x2192, 0x2193, 0x2212, 0x221E, 0x2022])
 
 
+# Marks that Minecraft's bitmap letters (minecraft:include/default, the last resort in every font JSON) do not have
+# either: they would show as a box. Every other mark a font lacks (arrows, infinity ...) is borrowed from there.
+NOT_BORROWED = [0x2012, 0x2015, 0x2016, 0x2017, 0x201B, 0x201F, *range(0x2023, 0x2026), *range(0x2027, 0x2030), 0x2038]
+
+
 def shrink(path):
     from fontTools import subset
     options = subset.Options()
@@ -84,11 +95,23 @@ def provider(ttf, size, oversample):
     # walks every glyph of every font on the render thread at each resource reload: with ~110 fonts that froze the
     # game for ~50 s ("Not responding"). include/default is only the ~1k bitmap glyphs, and krovex_symbols.ttf
     # covers the handful of symbols the UI draws.
+    # The symbols font is a SHARED reference (krovex-client:include/symbols_<size>_<oversample>, written by
+    # symbols_provider): Minecraft opens one FreeType face per inline ttf provider, so inlining it in every one of
+    # the ~460 JSONs opened 460 copies of the same file at each reload. Keep it second so glyph priority is unchanged.
     return {"providers": [
         {"type": "ttf", "file": f"krovex-client:{ttf}", "shift": [0, 1], "size": size, "oversample": oversample},
-        {"type": "ttf", "file": "krovex-client:krovex_symbols.ttf", "shift": [0, 1], "size": size, "oversample": oversample},
+        {"type": "reference", "id": f"krovex-client:include/{symbols_name(size, oversample)}"},
         {"type": "reference", "id": "minecraft:include/space"},
         {"type": "reference", "id": "minecraft:include/default"}]}
+
+
+def symbols_name(size, oversample):
+    return f"symbols_{size}_{oversample}"
+
+
+def symbols_provider(size, oversample):
+    return {"providers": [
+        {"type": "ttf", "file": "krovex-client:krovex_symbols.ttf", "shift": [0, 1], "size": size, "oversample": oversample}]}
 
 
 def make_symbols(path):
@@ -150,13 +173,68 @@ def make_symbols(path):
     fb.save(path)
 
 
+def write_gaps():
+    """FontGaps.java: per family the characters that send a whole text to Minecraft's own font (KrovexFontRegistry.coverable).
+
+    Letters a font lacks (Fredoka has no Polish ones, Orbitron no "\u00d8") would be borrowed one by one from Minecraft's
+    pixel letters, in the middle of a word and at another size. Borrowed marks look fine in a line, so they do not count,
+    except the ones that would be a box."""
+    symbols = set(TTFont(OUT / "krovex_symbols.ttf").getBestCmap())
+    rows = []
+    for key in [*FAMILIES_VARIABLE, *FAMILIES_STATIC]:
+        has = set(TTFont(OUT / f"{key}_regular.ttf").getBestCmap()) & set(TTFont(OUT / f"{key}_bold.ttf").getBestCmap()) | symbols
+        gaps = [cp for cp in range(0x80, 0x250) if cp not in has and unicodedata.category(chr(cp)).startswith("L")]
+        gaps += [cp for cp in NOT_BORROWED if cp not in has]
+        runs = []
+        for cp in gaps:
+            if runs and runs[-1][1] == cp - 1:
+                runs[-1][1] = cp
+            else:
+                runs.append([cp, cp])
+        rows.append((key, len(gaps), "".join(f"\\u{a:04x}\\u{b:04x}" for a, b in runs)))
+    puts = "\n".join(f'        put("{key}", "{text}");     // {n}' for key, n, text in rows)
+    GAPS.write_text(f"""package com.krovex.client.gui;
+
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Written by tools/make-fonts.py from the bundled fonts, do not edit. Per font the letters it lacks, out of the characters
+ * KrovexFontRegistry.coverable lets through: text with one of them is drawn in Minecraft's own font.
+ */
+final class FontGaps {{
+    private FontGaps() {{}}
+
+    private static final BitSet NONE = new BitSet();
+    private static final Map<String, BitSet> GAPS = new HashMap<>();
+
+    /** Read only. {{@code key}} = the font's file name without _regular / _bold; null (Minecraft's own font) has no gaps. */
+    static BitSet of(String key) {{ return GAPS.getOrDefault(key, NONE); }}
+
+    /** Pairs of characters: from, to (both included). */
+    private static void put(String key, String ranges) {{
+        BitSet set = new BitSet(0x2040);
+        for (int i = 0; i < ranges.length(); i += 2) set.set(ranges.charAt(i), ranges.charAt(i + 1) + 1);
+        GAPS.put(key, set);
+    }}
+
+    static {{
+{puts}
+    }}
+}}
+""", encoding="ascii", newline="\n")
+
+
 def write_json(name, data):
-    (OUT / f"{name}.json").write_text(json.dumps(data, separators=(",", ":")), encoding="ascii")
+    path = OUT / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, separators=(",", ":")), encoding="ascii")
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for stale in list(OUT.glob("*.ttf")) + list(OUT.glob("*.json")):
+    for stale in list(OUT.glob("*.ttf")) + list(OUT.glob("*.json")) + list(OUT.glob("include/*.json")):
         stale.unlink()
     make_symbols(OUT / "krovex_symbols.ttf")
     for key, (src, regular, bold) in FAMILIES_VARIABLE.items():
@@ -176,8 +254,11 @@ def main():
             write_json(f"{key}_b{size}", provider(f"{key}_bold.ttf", size, OVERSAMPLE))
         for over in (3, 4):   # open-chat text at GUI scale 3 / 4 (KxChatStyle): same size, finer raster
             write_json(f"{key}_8x{over}", provider(f"{key}_regular.ttf", 8, over))
+    for size, over in sorted({(s, OVERSAMPLE) for s in REGULAR_SIZES + BOLD_SIZES} | {(8, 3), (8, 4)}):
+        write_json(f"include/{symbols_name(size, over)}", symbols_provider(size, over))
+    write_gaps()
     print("generated:", ", ".join(sorted(p.name for p in OUT.glob("*.ttf"))))
 
 
 if __name__ == "__main__":
-    main()
+    write_gaps() if "--gaps" in sys.argv else main()

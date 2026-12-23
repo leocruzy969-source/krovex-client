@@ -29,7 +29,7 @@ public final class SkyPreviews {
 
     public static final int W = 480, H = 300;
     private static final int SS = 2;                 // samples per pixel along each axis
-    private static final String VERSION = "-v4";
+    private static final String VERSION = "-v5";
     private static final Map<String, Identifier> READY = new ConcurrentHashMap<>();
     private static final Set<String> QUEUED = ConcurrentHashMap.newKeySet();
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
@@ -58,34 +58,64 @@ public final class SkyPreviews {
         return null;
     }
 
-    private static final Map<String, int[]> PIXELS = new ConcurrentHashMap<>();
+    private static final class Pixels {
+        final int[] px;
+        volatile long asked = System.nanoTime();
+
+        Pixels(int[] px) { this.px = px; }
+    }
+
+    private static final long HOLD_NS = 60_000_000_000L;
+    private static final Map<String, Pixels> PIXELS = new ConcurrentHashMap<>();
     private static final Set<String> PIXELS_ASKED = ConcurrentHashMap.newKeySet();
 
     /**
      * The same preview as RGB pixels (W x H), for screens that draw their own pictures; Vanilla gets a drawing of
-     * Minecraft's own sky. Null while it is being made (asked for on the first call). {@link #dropPixels()} frees them.
+     * Minecraft's own sky. Null while it is being made (asked for on the first call). They go a minute after the last call.
      */
     public static int[] pixels(SkyPreset p) {
         if (p == null || p.isImageSky() && p.imagePath() == null) return null;
         String k = p.isVanilla() ? "vanilla" : key(p);
-        int[] px = PIXELS.get(k);
-        if (px == null && PIXELS_ASKED.add(k)) WORKER.submit(() -> {
+        Pixels had = PIXELS.get(k);
+        if (had != null) had.asked = System.nanoTime();
+        else if (PIXELS_ASKED.add(k)) WORKER.submit(() -> {
             try {
-                if (p.isVanilla()) { PIXELS.put(k, vanilla()); return; }
+                if (p.isVanilla()) { keep(k, vanilla()); return; }
                 Path file = file(k, p);
                 BufferedImage img = file == null ? null : javax.imageio.ImageIO.read(file.toFile());
-                if (img != null && img.getWidth() == W && img.getHeight() == H) PIXELS.put(k, img.getRGB(0, 0, W, H, null, 0, W));
+                if (img != null && img.getWidth() == W && img.getHeight() == H) keep(k, img.getRGB(0, 0, W, H, null, 0, W));
             } catch (Throwable e) {
                 org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Sky preview {} could not be made: {}", k, e.toString());
             }
         });
-        return px;
+        return had == null ? null : had.px;
+    }
+
+    private static void keep(String k, int[] px) {
+        Pixels p = new Pixels(px);
+        PIXELS.put(k, p);
+        look(k, p);
+    }
+
+    /** Lets the pixels go when nobody asked for them lately, else looks again later. */
+    private static void look(String k, Pixels p) {
+        java.util.concurrent.CompletableFuture.delayedExecutor(HOLD_NS, java.util.concurrent.TimeUnit.NANOSECONDS).execute(() -> {
+            if (System.nanoTime() - p.asked < HOLD_NS) { if (PIXELS.get(k) == p) look(k, p); }
+            else if (PIXELS.remove(k, p)) PIXELS_ASKED.remove(k);
+        });
     }
 
     /** A name for this preset's preview that changes when its look changes. */
     public static String id(SkyPreset p) { return p.isVanilla() ? "vanilla" : key(p); }
 
-    /** Frees what {@link #pixels} kept. */
+    /** Frees the pixels of one sky, for a caller that has made its own picture of them. */
+    public static void dropPixels(SkyPreset p) {
+        String k = p.isVanilla() ? "vanilla" : key(p);
+        PIXELS.remove(k);
+        PIXELS_ASKED.remove(k);
+    }
+
+    /** Frees what {@link #pixels} keeps, now. */
     public static void dropPixels() {
         PIXELS.clear();
         PIXELS_ASKED.clear();
@@ -183,6 +213,7 @@ public final class SkyPreviews {
                         { sampler = com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().get(com.mojang.blaze3d.textures.FilterMode.LINEAR); }
                     };
                     MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+                    texture.setImage(null);                    // the graphics card has it: frees the picture it came from
                     READY.put(k, id);
                 } catch (Exception e) {
                     org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Sky preview {} could not be shown: {}", k, e.toString());

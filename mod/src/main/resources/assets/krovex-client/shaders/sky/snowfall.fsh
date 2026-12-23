@@ -2,34 +2,30 @@
 
 #moj_import <krovex-client:sky_paint.glsl>
 
-// Winter overcast: pale light behind soft layered clouds, snow falling at four distances.
+// Winter: a bright quiet day. Pale cloud lies in two soft sheets, a faint low sun glows through them, snow comes down at four
+// distances, the closest flakes big and out of focus.
 
-// Round puffs: balls scattered in space, melted together. xyz = which way their surface faces, w = its height 0..1.
-vec4 puffs(vec3 p) {
-    vec3 base = floor(p - 0.5);
-    vec4 sum = vec4(0.0, 0.0, 0.0, 0.0001);
-    for (int i = 0; i < 8; i++) {
-        vec3 cell = base + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
-        vec2 rnd = texelFetch(NoiseSampler, (ivec2(cell.xy) + ivec2(37, 239) * int(cell.z)) & 255, 0).rg;
-        vec3 o = p - cell - 0.2 - vec3(rnd, fract(rnd.x * 7.31 + rnd.y * 3.77)) * 0.6;
-        float w = max(0.0, 1.0 - dot(o, o) * 2.1);
-        w *= w * w;
-        w *= w;
-        sum += vec4(o, 1.0) * w;
-    }
-    return vec4(sum.xyz / sum.w * 1.45, sqrt(sqrt(sum.w)) * 0.85);
+const vec2 LOW = vec2(0.82, 0.57);
+const mat2 SPIN = mat2(0.80, 0.60, -0.60, 0.80);
+
+float fold(float n) {
+    n = n * 2.0 - 1.0;
+    return sqrt(n * n + 0.035) - 0.03;
 }
 
-// Puffs on puffs with rough edges: one painted cumulus. rough 0 = smooth balls, 1 = torn. It boils slowly with t.
-vec4 heap(vec3 p, float t, float rough) {
-    vec3 m = p * 1.7 + vec3(0.0, t, 0.0);
-    p += (vec3(noise3(m), noise3(m + 31.0), noise3(m + 67.0)) - 0.5) * 0.5;
-    vec4 a = puffs(p);
-    float f = noise3(p * 5.0 + vec3(0.0, -t * 0.3, 0.0));
-    float c = noise3(p * 11.0);
-    vec4 b = puffs(TURN * p * 2.7 + 3.7 + (f - 0.5) * rough);
-    float e = noise3(p * 23.0 + 5.0);
-    return vec4(a.xyz * 0.7 + (b.xyz * TURN) * 0.6 + (c + e - 1.0) * 0.25 * rough, a.w * 0.5 + b.w * 0.3 + (f * 0.4 + c * 0.35 + e * 0.25) * 0.3);
+// One sheet of cloud seen from below. x = how thick it is here (0 and less = open), y = how much light it shows 0..1,
+// z = its small puffs, about -0.3..0.3
+vec3 sheet(vec2 w, float t, float seed, float need) {
+    float m = noise3(vec3(w * 0.9, seed + 3.0 + t * 0.02));
+    float a = fold(noise3(vec3(SPIN * w * 2.0, seed + 11.0 + t * 0.03)));
+    float b = fold(noise3(vec3(w * 4.3 + 3.0, seed + 23.0 + t * 0.045)));
+    float c = noise3(vec3(SPIN * w * 9.1, seed + 31.0 + t * 0.06));
+    float small = b * 0.55 + c * 0.45;
+    float n = m * 0.58 + a * 0.20 + small * 0.28;
+    vec2 q = w + LOW * 0.22;
+    float n2 = noise3(vec3(q * 0.9, seed + 3.0 + t * 0.02)) * 0.58 + fold(noise3(vec3(SPIN * q * 2.0, seed + 11.0 + t * 0.03))) * 0.20;
+    float thick = n - need;
+    return vec3(thick, exp(-max(thick, 0.0) * 4.5) * 0.70 + (m * 0.58 + a * 0.20 - n2) * 2.0 + 0.10, small - 0.48);
 }
 
 // Small things floating in the air, evenly spread at every height: snow, petals, embers, bubbles. They travel against "move"
@@ -58,44 +54,59 @@ float snow(vec3 d, float scale, float fall, float drift, float amount, float siz
     vec4 f = fleck(d, scale, move, amount);
     if (f.z <= 0.0) return 0.0;
     float r = length(f.xy) / (size * (0.6 + 0.8 * f.w));
-    return (1.0 - smoothstep(1.0 - soft, 1.0, r)) * f.z;
+    return (1.0 - smoothstep(1.0 - soft, 1.0, r)) * f.z * (0.6 + 0.4 * f.w);
 }
 
 void main() {
     vec3 d = normalize(skyPos);
     float t = Clock.x;
-    vec3 sun = normalize(vec3(0.75, 0.42, 0.55));
-    float toSun = 0.5 + 0.5 * dot(d, sun);
+    vec3 sun = normalize(vec3(LOW.x, 0.27, LOW.y));
+    float to = max(dot(d, sun), 0.0);
     vec3 pale = Primary.rgb;
-    vec3 slate = mix(Secondary.rgb, vec3(0.34, 0.43, 0.60), 0.72);
-
-    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.56, 0.66, 0.81), vec3(0.38, 0.48, 0.66));
-    col = mix(col, pale, pow(toSun, 7.0) * 0.55);
-
+    vec3 warm = vec3(1.0, 0.955, 0.885);
+    vec3 blue = mix(Secondary.rgb, vec3(0.43, 0.525, 0.675), 0.86);
+    vec3 col = gradient(d.y, Horizon.rgb, vec3(0.665, 0.745, 0.865), vec3(0.52, 0.61, 0.755));
+    float up = max(d.y, 0.0);
+    vec3 back = mix(col, warm, pow(to, 5.0) * 0.55);
     if (d.y > -0.07) {
-        // far soft sheet
-        vec3 q = vec3(d.x, 0.0, d.z) / (d.y + 0.5) * 2.1 + vec3(t * 0.012, t * 0.01, 0.0);
-        float sheet = noise3(q) * 0.62 + noise3(q * 2.6 + 3.0) * 0.38;
-        col = mix(col, mix(slate * 1.15, pale, 0.35 + 0.5 * toSun), smoothstep(0.35, 0.8, sheet) * 0.5 * Clock.y);
+        vec2 dir = d.xz / (up + 0.28) * 1.35;
+        dir += (vec2(noise3(vec3(dir * 0.8, t * 0.015)), noise3(vec3(dir * 0.8 + 40.0, 9.0 + t * 0.015))) - 0.5) * 0.36;
+        float disc = smoothstep(0.99905, 0.99955, dot(d, sun)) * 0.55 + exp(-(1.0 - dot(d, sun)) * 260.0) * 0.40 + exp(-(1.0 - dot(d, sun)) * 26.0) * 0.30;
+        vec3 sum = vec3(0.0);
+        float open = 1.0;
+        for (int i = 0; i < 2; i++) {
+            float k = float(i);
+            vec2 p = dir * (0.78 + 0.34 * k) + vec2(t * 0.022, t * 0.012) * (1.0 - 0.35 * k);
+            vec3 s = sheet(p, t, 7.0 + k * 13.0, 0.44 - 0.07 * k);
+            float a = smoothstep(0.0, 0.16 + 0.05 * k, s.x) * (0.94 - 0.10 * k);
+            if (a <= 0.0) continue;
+            s.z *= smoothstep(-0.02, 0.26, up);
+            float l = s.y + 0.14 + 0.08 * k;
+            l = 0.5 * (l + sqrt(l * l + 0.04));
+            l = l * (1.0 + s.z * 1.2) + s.z * 0.22;
+            l = l > 0.6 ? 0.6 + (l - 0.6) / (1.0 + 1.4 * (l - 0.6)) : max(l, 0.0);
+            vec3 c = mix(blue, mix(pale, warm, 0.15 + 0.65 * pow(to, 3.0)) * 1.03, l);
+            // light coming through the thin places near the sun
+            c += warm * pow(to, 9.0) * exp(-s.x * 5.0) * 0.24;
+            c = mix(c, back, smoothstep(0.32, 0.02, up) * (0.78 + 0.08 * k));
+            sum += open * a * c;
+            open *= 1.0 - a;
+        }
+        sum += open * back;
+        sum += (vec3(1.0, 0.985, 0.95) - sum) * sat(disc * (0.45 + 0.55 * open));
+        col = mix(col, sum, Clock.y);
+        // far snow haze low down
+        col = mix(col, mix(Horizon.rgb, vec3(0.86, 0.915, 0.97), 0.45 * pow(to, 2.0)), exp(-up * 16.0) * 0.6);
+        col = mix(col, Horizon.rgb, smoothstep(0.08, 0.0, d.y) * 0.8);
 
-        // heavy snow clouds
-        vec3 p = d * vec3(3.0, 5.0, 3.0) + vec3(t * 0.025, 0.0, t * 0.012);
-        float big = noise3(p * 0.42 + vec3(0.0, t * 0.008, 0.0)) * 0.6 + noise3(p * 0.95 + 4.0) * 0.4;
-        vec4 k = heap(p, t * 0.2, 0.75);
-        float cover = smoothstep(0.42, 0.66, big * 0.66 + k.w * 0.44);
-        float shade = sat(0.48 + dot(k.xyz, normalize(sun + vec3(0.0, 0.5, 0.0))) * 0.50 + (k.w - 0.55) * 0.4);
-        vec3 c = mix(slate, mix(pale * vec3(0.82, 0.88, 0.95), pale * 1.04, pow(toSun, 3.0)), shade);
-        c += pale * pow(toSun, 10.0) * (1.0 - cover) * 0.35;
-        c = mix(c, Horizon.rgb, smoothstep(0.30, 0.0, d.y) * 0.75);
-        col = mix(col, c, cover * 0.9 * Clock.y);
+        // snow: fine and slow far off, a few big soft flakes close by
+        float low = smoothstep(-0.03, 0.08, d.y);
+        float s = snow(d, 96.0, 4.4, 1.0, 0.42, 0.17, 0.8) * 0.50;
+        s = max(s, snow(d, 56.0, 3.5, 1.1, 0.34, 0.16, 0.7) * 0.72);
+        s = max(s, snow(d.zyx, 31.0, 2.6, 0.9, 0.24, 0.14, 0.6) * 0.92);
+        s = max(s, snow(d, 11.0, 1.25, 0.5, 0.20, 0.14, 0.60) * 0.55);
 
-        // snow
-        float low = smoothstep(-0.03, 0.10, d.y);
-        float s = snow(d, 88.0, 5.5, 1.2, 0.45, 0.16, 0.7) * 0.6;
-        s = max(s, snow(d, 52.0, 4.6, 1.3, 0.38, 0.16, 0.6) * 0.8);
-        s = max(s, snow(d.zyx, 29.0, 3.6, 1.1, 0.30, 0.15, 0.6) * 0.95);
-        s = max(s, snow(d, 13.0, 2.2, 0.8, 0.22, 0.13, 0.9) * 0.6);
-        col = mix(col, vec3(1.0), s * low * Clock.y);
+        col = mix(col, vec3(0.985, 0.995, 1.0), sat(s) * low * Clock.y);
     }
     finish(col, d);
 }

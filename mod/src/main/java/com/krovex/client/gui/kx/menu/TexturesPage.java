@@ -134,7 +134,7 @@ final class TexturesPage implements Page {
             try {
                 Files.createDirectories(game.getResourcePackDir());
                 net.minecraft.util.Util.getOperatingSystem().open(game.getResourcePackDir());
-            } catch (Exception e) { Kx.toast("Could not open the folder"); }
+            } catch (Exception e) { Kx.toastFailed("Could not open the folder"); }
         }
         Kx.endScroll();
     }

@@ -120,6 +120,7 @@ public final class KxSwap {
         KxPaintOver.register();
         KxChatScreen.registerVanillaCorner();
         com.krovex.client.gui.kx.screens.pause.VanillaPauseHook.register();     // vanilla pause: "Pause:" drop-down
+        OptionsStyle.register();                                                 // vanilla Options: "Title:" / "Pause:" drop-down
         com.krovex.client.gui.kx.screens.title.VanillaTitleHook.register();      // title style "Vanilla": switch + intro
     }
 }

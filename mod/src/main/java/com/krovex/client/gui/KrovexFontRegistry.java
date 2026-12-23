@@ -76,6 +76,12 @@ public final class KrovexFontRegistry {
     public static void invalidate() { cachedAt = 0; }
 
     /** True when the active font is Minecraft's own pixel font (which has no separate small cut). */
+    /** The file of the bold cut of the font in use (in assets/krovex-client/font), or null for Minecraft's own font. */
+    public static String boldFile() {
+        String key = key(activeFamily());
+        return key == null ? null : key + "_bold.ttf";
+    }
+
     public static boolean isVanilla() { return key(activeFamily()) == null; }
 
     /** Native sizes the bundled fonts are cut at (GUI px). Must match tools/make-fonts.py. */
@@ -96,17 +102,31 @@ public final class KrovexFontRegistry {
         String key = key(family);
         if (key == null) return bold ? label.copy().styled(s -> s.withBold(true)) : label;
         // The bundled fonts only hold Latin text + a few symbols. Anything else (Chinese, Japanese, Cyrillic,
-        // emoji...) is drawn in Minecraft's own font, which has every character, instead of showing boxes.
-        if (!coverable(label.getString())) return bold ? label.copy().styled(s -> s.withBold(true)) : label;
+        // emoji...) is drawn in Minecraft's own font, which has every character, instead of showing boxes. So is text
+        // with a letter this one font lacks (Polish in Fredoka): a word would mix its letters with Minecraft's.
+        if (!coverable(family, label.getString())) return bold ? label.copy().styled(s -> s.withBold(true)) : label;
         String name = bold ? key + "_b" + nearest(BOLD_SIZES, px) : key + "_" + nearest(REGULAR_SIZES, px);
         StyleSpriteSource.Font font = FONTS.computeIfAbsent(name, n -> new StyleSpriteSource.Font(Identifier.of("krovex-client", n)));
         return label.copy().styled(style -> style.withFont(font));
     }
 
-    /** True when every character is one the bundled fonts can draw (must match KEEP in tools/make-fonts.py + the symbols font). */
+    /** True when the active font draws every character of {@code text} itself (see {@link #coverable(String, String)}). */
     public static boolean coverable(String text) {
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) >= 0x80) return coverable(activeFamily(), text);
+        return true;
+    }
+
+    /**
+     * True when {@code family} can draw {@code text}: every character is in the range the bundled fonts are cut to (must
+     * match KEEP in tools/make-fonts.py + the symbols font) and none is a letter that this one font lacks (FontGaps).
+     */
+    public static boolean coverable(String family, String text) {
+        java.util.BitSet gaps = null;
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
+            if (ch < 0x80) continue;
+            if (gaps == null) gaps = FontGaps.of(key(family));
+            if (gaps.get(ch)) return false;
             if (ch < 0x250) continue;
             if (ch >= 0x2010 && ch <= 0x203A) continue;
             switch (ch) {
@@ -118,15 +138,27 @@ public final class KrovexFontRegistry {
         return true;
     }
 
+    /** True when {@code text} goes to Minecraft's font only because {@code family} lacks one of its letters (FontGaps). */
+    public static boolean lacksLetter(String family, String text) {
+        java.util.BitSet gaps = null;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch < 0x80) continue;
+            if (gaps == null) gaps = FontGaps.of(key(family));
+            if (gaps.get(ch)) return true;
+        }
+        return false;
+    }
+
     /** Same, in the active family. */
     public static Text sized(Text label, boolean bold, float px) { return sized(label, activeFamily(), bold, px); }
 
     /** The size (GUI px) of the cut {@link #sized} picks for {@code px}; 9 for Minecraft's own font. */
     public static float cutPx(String family, boolean bold, float px) { return cutPx(family, bold, px, ""); }
 
-    /** As above for {@code text}: text the bundled fonts don't cover is drawn in Minecraft's font (9 px). */
+    /** As above for {@code text}: text the font doesn't cover is drawn in Minecraft's font (9 px). */
     public static float cutPx(String family, boolean bold, float px, String text) {
-        if (key(family) == null || (text != null && !text.isEmpty() && !coverable(text))) return 9f;
+        if (key(family) == null || (text != null && !text.isEmpty() && !coverable(family, text))) return 9f;
         return bold ? nearest(BOLD_SIZES, px) : nearest(REGULAR_SIZES, px);
     }
 

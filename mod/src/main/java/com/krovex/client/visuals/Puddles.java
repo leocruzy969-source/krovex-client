@@ -1,8 +1,10 @@
 package com.krovex.client.visuals;
 
+import com.krovex.client.features.DimensionFog;
 import com.krovex.client.features.Features;
 import com.krovex.client.sky.SkyPreset;
 import com.krovex.client.sky.SkyRenderer;
+import com.krovex.client.sky.SkyWindow;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -17,8 +19,10 @@ import net.minecraft.client.gl.UniformType;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.LightType;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 
@@ -29,7 +33,11 @@ import java.util.OptionalInt;
  * the depth buffer to find flat, upward-facing ground, lays organic noise-shaped puddles on it and fills them with a
  * mirror image of what is above them. The mirror is taken from the frame itself, so whatever sky is on screen -- vanilla
  * or any Krovex sky preset from {@link SkyRenderer} -- is what the water shows; where the mirrored direction is off
- * screen it falls back to that same preset's own sky colours. Nothing here knows about individual presets.
+ * screen it shows a small picture of the same painted sky seen straight up (or, for other skies, their plain colours).
+ * Nothing here knows about individual presets.
+ * <p>
+ * The water looks the same whatever the player does (stand, jump, fly): the shader's world pass is told nothing about the
+ * player. Only the wet hand in the grade pass knows whether you stand in a puddle.
  */
 public final class Puddles {
     public static final String ID = "puddles";
@@ -41,12 +49,13 @@ public final class Puddles {
     private static GpuTexture out;
     private static GpuTextureView outView;
     private static int copyWidth, copyHeight;
+    private static final int CONFIG_BYTES = 288;
     private static final GpuBuffer[] configs = new GpuBuffer[2];
     private static boolean failed;
 
     private static final Matrix4f view = new Matrix4f(), projection = new Matrix4f();
     private static Vec3d cameraPos = Vec3d.ZERO;
-    private static boolean captured;
+    private static boolean captured, known;      // known: some world frame's matrices are here (project() also works after the pass)
 
     /** How wet the ground still is: climbs while it rains, dries slowly afterwards. */
     private static float wetness;
@@ -62,6 +71,8 @@ public final class Puddles {
                     .withFragmentShader(Identifier.of("krovex-client", "post/puddles"))
                     .withSampler("InSampler")
                     .withSampler("DepthSampler")
+                    .withSampler("SkySampler")
+                    .withSampler("NoiseSampler")
                     .withUniform("PuddleConfig", UniformType.UNIFORM_BUFFER)
                     .withoutBlend()
                     .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
@@ -77,7 +88,7 @@ public final class Puddles {
         view.set(positionMatrix);
         projection.set(projectionMatrix);
         cameraPos = camera;
-        captured = true;
+        captured = known = true;
     }
 
     /**
@@ -85,7 +96,7 @@ public final class Puddles {
      * the window (0..1, y down) into {@code out} and returns false when the point is behind the camera.
      */
     public static boolean project(double x, double y, double z, float[] out) {
-        if (!captured) return false;
+        if (!known) return false;
         org.joml.Vector4f v = new org.joml.Vector4f((float) (x - cameraPos.x), (float) (y - cameraPos.y), (float) (z - cameraPos.z), 1f);
         view.transform(v);
         projection.transform(v);
@@ -97,14 +108,21 @@ public final class Puddles {
 
     public static Vec3d cameraPos() { return cameraPos; }
 
+    /** Half a window height, seen at a distance of one block, is 1 / this many blocks (the zoom is in it). */
+    public static float lens() { return known && projection.m11() > .1f ? projection.m11() : 1.43f; }
+
+    /** The matrices of the last world frame (camera-relative world space -> view -> clip). Copies, safe to change. */
+    public static Matrix4f viewMatrix() { return new Matrix4f(view); }
+    public static Matrix4f projectionMatrix() { return new Matrix4f(projection); }
+
+    /** 0..1: how strongly the storm look shows this frame (weather level x how open the sky is), 0 = module off or no storm. */
+    public static float storm() { return storm; }
+
     /** True if the effect hit a graphics error and switched itself off for this session. */
     public static boolean failed() { return failed; }
 
     /** 0..1: how much of the configured coverage is showing right now (weather link). */
-    private static float level(MinecraftClient client) {
-        long now = System.nanoTime();
-        float dt = lastNanos == 0 ? 0f : Math.min(.25f, (now - lastNanos) / 1e9f);
-        lastNanos = now;
+    private static float level(MinecraftClient client, float dt) {
         float rain = client.world == null ? 0f : client.world.getRainGradient(1f);
         if (rain > .05f) wetness = Math.min(1f, wetness + dt / 9f);        // puddles fill in about nine seconds of rain
         else wetness = Math.max(0f, wetness - dt / 150f);                  // and take a couple of minutes to dry
@@ -112,32 +130,31 @@ public final class Puddles {
         return Math.max(wetness, rain * .6f);
     }
 
-    /** 0..1: how deep in a puddle the player is standing right now (smoothed). Drives the extra reflectivity and the wet skin. */
+    /** 0..1: how deep in a puddle the player's feet are (smoothed). Only for the wet hand in the grade pass, never for the water. */
     private static float standing;
 
-    // The shader's noise, ported 1:1 (only fract / multiply / add, so the CPU and GPU agree) to find out whether the feet are in a puddle.
-    private static float fract(float v) { return v - (float) Math.floor(v); }
-    private static float hash(float x, float y) {
-        float a = fract(x * .1031f), b = fract(y * .1031f), c = fract(x * .1031f);
-        float d = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
-        a += d; b += d; c += d;
-        return fract((a + b) * c);
+    /**
+     * Follows the puddle under the player: also while jumping or stepping down close above it, so the hand does not flicker
+     * between wet and dry. Gets wet quickly, dries slowly.
+     */
+    private static void feet(MinecraftClient client, float coverage, float dt) {
+        float target = 0f;
+        var player = client.player;
+        if (storm > 0f && player != null) {
+            double x = player.getX(), y = player.getY(), z = player.getZ();
+            boolean close = !client.world.isSpaceEmpty(new Box(x - .05, y - 1.6, z - .05, x + .05, y, z + .05));      // ground just below
+            if (close) target = puddleMaskAt(x, z, coverage);
+        }
+        standing += (target - standing) * ease(dt, target > standing ? .4f : 1.8f);
     }
-    private static float noise(float x, float y) {
-        float ix = (float) Math.floor(x), iy = (float) Math.floor(y), fx = x - ix, fy = y - iy;
-        fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy);
-        float top = hash(ix, iy) + (hash(ix + 1, iy) - hash(ix, iy)) * fx;
-        float bottom = hash(ix, iy + 1) + (hash(ix + 1, iy + 1) - hash(ix, iy + 1)) * fx;
-        return top + (bottom - top) * fy;
-    }
-    private static float fbm(float x, float y) {
-        return noise(x, y) * .55f + noise(x * 2.13f + 7.1f, y * 2.13f + 7.1f) * .28f + noise(x * 4.7f + 3.3f, y * 4.7f + 3.3f) * .17f;
-    }
+
+    /** Share of the way to go in this frame for something that needs about {@code seconds} to settle. */
+    private static float ease(float dt, float seconds) { return 1f - (float) Math.exp(-dt / seconds); }
+
+    /** 1 in a puddle, 0 on dry ground: the same shapes the shader draws. */
     private static float puddleMaskAt(double worldX, double worldZ, float coverage) {
-        float x = (float) (worldX - (cameraPos.x - cameraPos.x % 4096.0)), z = (float) (worldZ - (cameraPos.z - cameraPos.z % 4096.0));
-        float field = fbm(x * .085f, z * .085f) * .74f + fbm(x * .31f + 31.7f, z * .31f + 31.7f) * .26f;
         float threshold = .74f + (.27f - .74f) * Math.clamp(coverage, 0f, 1f);
-        float t = Math.clamp((field - threshold) / .07f, 0f, 1f);
+        float t = Math.clamp((StormNoise.field(worldX, worldZ) - threshold) / .03f, 0f, 1f);
         return t * t * (3f - 2f * t);
     }
 
@@ -145,28 +162,35 @@ public final class Puddles {
     private static float storm;
     /** 0..1: how open to the sky the camera is (0 = no fog pass); the fog uses it instead of the weather. */
     private static float fogOpen;
+    /** The same, eased: the light level under the camera goes in steps, which must not show as jumps. */
+    private static float open;
+    /** 0..1: how much puddle water the weather allows (without {@link #open}: puddles never grow or shrink because the camera moved). */
+    private static float coverage;
 
-    /** Called right after the world is drawn (and before the hand): puddles, haze, sky dimming, glow and rain. */
+    /** Called right after the world is drawn (and before the hand): puddles, fog, sky dimming and glow. */
     public static void render() {
         var client = MinecraftClient.getInstance();
         storm = 0f;
         fogOpen = 0f;
         if (failed || !captured || client.world == null || !Features.on(ID)) return;
         captured = false;
-        float level = level(client);
+        long now = System.nanoTime();
+        float dt = lastNanos == 0 ? 0f : Math.min(.25f, (now - lastNanos) / 1e9f);
+        boolean first = lastNanos == 0 || now - lastNanos > 1_000_000_000L;      // just joined, switched on or came back: no fading in
+        lastNanos = now;
+        float level = level(client, dt);
         if (!client.world.getDimension().hasSkyLight()) return;
         // only where the sky can reach: no storm or fog deep inside caves or buildings
-        float open = client.world.getLightLevel(LightType.SKY, BlockPos.ofFloored(cameraPos)) / 15f;
-        open = Math.clamp((open - .2f) / .5f, 0f, 1f);
+        float light = client.world.getLightLevel(LightType.SKY, BlockPos.ofFloored(cameraPos)) / 15f;
+        light = Math.clamp((light - .2f) / .5f, 0f, 1f);
+        open = first ? light : open + (light - open) * ease(dt, .35f);
         if (open < .02f) return;
         // the fog shows in any weather (the Fog slider), so the pass also runs when there is no rain at all
         fogOpen = Features.value(ID, "haze", 1.0) > .01 ? open : 0f;
         if (level < .02f && fogOpen < .02f) return;
         storm = level < .02f ? 0f : level * open;
-        float coverage = (float) Features.value(ID, "density", .55) * storm;
-        float target = 0f;
-        if (storm > 0f && client.player != null && client.player.isOnGround()) target = puddleMaskAt(client.player.getX(), client.player.getZ(), coverage);
-        standing += (target - standing) * .12f;                       // eased, so stepping in and out is gradual
+        coverage = storm > 0f ? (float) Features.value(ID, "density", .55) * level : 0f;
+        feet(client, coverage, dt);
         if (!VkCompat.depthMissing()) draw(client, 0f);
     }
 
@@ -179,10 +203,57 @@ public final class Puddles {
         draw(client, 1f);
     }
 
-    /** Distance (blocks) at which puddles have faded out. Fog 1 = 110 (the old fixed value), less fog = farther, none = as far as you can see. */
-    private static float puddleRange() {
-        float fog = (float) Features.value(ID, "haze", 1.0);
-        return fog <= .01f ? 1.0e6f : Math.min(1.0e6f, 110f / fog);
+    /** Distance (blocks) at which the land has faded into the game's own fog, and the puddles on it. The storm's fog hides them in the shader. */
+    private static float puddleRange(MinecraftClient client) {
+        if (client.options == null) return 1.0e6f;                  // the offline picture tool has none
+        float fog = DimensionFog.distance(client.world);
+        return fog <= .005f ? 1.0e6f : client.options.getClampedViewDistance() * 16f * fog;
+    }
+
+    // ------------------------------------------------------------------ the sky from below, for the water
+
+    /** Size of the sky picture, and how far it reaches to each side at height 1 (7 = down to 8 degrees above the horizon). */
+    private static final int SKY_SIZE = 576;
+    private static final float SKY_REACH = 7f;
+    private static final float[] SKY_AXES = {0, 1, 0, 0, SKY_REACH, 0, 0, 0, 0, 0, -SKY_REACH, 0};
+    private static GpuTexture skyMap;
+    private static GpuTextureView skyMapView;
+    private static String skyMapOf;
+    private static int skyMapAge;
+
+    /**
+     * Keeps a small picture of the painted sky, seen straight up, so puddles can mirror the part of the sky that is not on the
+     * screen. Painted again every fourth frame (the clouds move slowly). Null for skies without a shader (vanilla, pictures).
+     */
+    private static GpuTextureView skyMap(com.mojang.blaze3d.systems.GpuDevice device) {
+        SkyPreset preset = SkyRenderer.activeCustom();
+        if (preset == null || coverage <= .001f || !SkyWindow.viewLive(preset)) { skyMapOf = null; return null; }
+        if (skyMap == null) {
+            skyMap = device.createTexture("Krovex storm sky", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
+                    com.mojang.blaze3d.textures.TextureFormat.RGBA8, SKY_SIZE, SKY_SIZE, 1, 1);
+            skyMapView = device.createTextureView(skyMap);
+        }
+        if (!preset.id().equals(skyMapOf) || ++skyMapAge >= 4) {
+            if (!SkyWindow.draw(preset, skyMapView, SkyRenderer.seconds(), SKY_AXES)) { skyMapOf = null; return null; }
+            skyMapOf = preset.id();
+            skyMapAge = 0;
+        }
+        return skyMapView;
+    }
+
+    /**
+     * Colours of the sky (up, at the horizon) for the water where neither the screen nor the sky picture shows it. Vanilla's are
+     * the ones the game itself draws its sky and fog with right now (biome, time of day, weather).
+     */
+    private static int[] mirrorColours(MinecraftClient client, int[] storm) {
+        if (SkyRenderer.activeCustom() != null || client.gameRenderer == null || client.gameRenderer.getCamera() == null) return storm;
+        try {
+            var now = client.gameRenderer.getCamera().getEnvironmentAttributeInterpolator();
+            return new int[] {now.get(net.minecraft.world.attribute.EnvironmentAttributes.SKY_COLOR_VISUAL, 1f),
+                    now.get(net.minecraft.world.attribute.EnvironmentAttributes.FOG_COLOR_VISUAL, 1f)};
+        } catch (RuntimeException e) {
+            return storm;       // not known yet (the first frame in a world)
+        }
     }
 
     private static com.mojang.blaze3d.textures.GpuTexture ownDepthTexture;
@@ -213,6 +284,8 @@ public final class Puddles {
             var device = RenderSystem.getDevice();
             var depthView = depthView(target, device);
             if (depthView == null) return;
+            GpuTextureView noise = StormNoise.view(device);
+            if (noise == null) return;
             if (copy == null || copyWidth != w || copyHeight != h) {
                 releaseCopy();
                 copy = device.createTexture("Krovex storm copy", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
@@ -227,38 +300,52 @@ public final class Puddles {
                 copyHeight = h;
             }
             int slot = mode < .5f ? 0 : 1;
-            if (configs[slot] == null) configs[slot] = device.createBuffer(() -> "Krovex storm config", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 256L);
+            if (configs[slot] == null) configs[slot] = device.createBuffer(() -> "Krovex storm config", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, CONFIG_BYTES);
 
-            float coverage = (float) Features.value(ID, "density", .55) * storm;
             float reflectivity = (float) Features.value(ID, "reflect", .85);
             float rain = client.world.getRainGradient(1f);
             boolean grading = Features.flag(ID, "grade", true);
             int tint = 0xFF3E6F86;       // a fixed cold storm blue: the theme colour must never tint the game
             int[] sky = skyColours(client);
+            int[] mirror = slot == 0 ? mirrorColours(client, sky) : sky;
+            GpuTextureView skyPicture = slot == 0 ? skyMap(device) : null;
             // VulkanMod builds every projection with a 0..1 depth range (zZeroToOne); the shader expects OpenGL's -1..1
             // (z = depth * 2 - 1), so there the clip z is remapped (z' = 2z - w), which keeps distances and fog right
-            var viewProjection = VkCompat.ACTIVE
-                    ? new Matrix4f().m22(2f).m32(-1f).mul(projection).mul(view)
-                    : new Matrix4f(projection).mul(view);
-            var inverse = new Matrix4f(viewProjection).invert();
+            var toScreen = VkCompat.ACTIVE
+                    ? new Matrix4d().m22(2).m32(-1).mul(new Matrix4d(projection)).mul(new Matrix4d(view))
+                    : new Matrix4d(projection).mul(new Matrix4d(view));
+            // the eye is not exactly at the camera position while the view bobs or tilts: everything is counted from the real eye
+            var toWorld = new Matrix4d(toScreen).invert();
+            double ex = toWorld.m20() / toWorld.m23(), ey = toWorld.m21() / toWorld.m23(), ez = toWorld.m22() / toWorld.m23();
+            toScreen.translate(ex, ey, ez);
+            toWorld.translateLocal(-ex, -ey, -ez);
+            double pixel = 2.0 / h * Math.sqrt(toWorld.m10() * toWorld.m10() + toWorld.m11() * toWorld.m11() + toWorld.m12() * toWorld.m12());
             float time = (float) ((System.nanoTime() / 1e9) % 3600.0);
 
             boolean vkRoute = VkCompat.usable() && outView != null;   // VulkanMod: draw into out, depth sampled upside down (Extra.w = 2)
             var encoder = device.createCommandEncoder();
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                var data = Std140Builder.onStack(stack, 256)
-                        .putMat4f(inverse)
-                        .putMat4f(viewProjection)
-                        .putVec4((float) (cameraPos.x % 4096.0), (float) cameraPos.y, (float) (cameraPos.z % 4096.0), time)
+                var data = Std140Builder.onStack(stack, CONFIG_BYTES)
+                        // Ray: the way to a pixel (x: to the right edge, y: to the top edge, w: through the middle), per block of distance;
+                        // its fourth numbers give 1 / distance from the depth, worked out here because the shader is not exact enough for it
+                        .putVec4((float) toWorld.m00(), (float) toWorld.m01(), (float) toWorld.m02(), (float) (toWorld.m33() + toWorld.m23()))
+                        .putVec4((float) toWorld.m10(), (float) toWorld.m11(), (float) toWorld.m12(), (float) (-2 * toWorld.m23()))
+                        .putVec4((float) pixel, 0f, 0f, 0f)
+                        .putVec4((float) toWorld.m30(), (float) toWorld.m31(), (float) toWorld.m32(), 0f)
+                        .putMat4f(new Matrix4f(toScreen))
+                        .putVec4((float) ((cameraPos.x + ex) % 4096.0), (float) (cameraPos.y + ey), (float) ((cameraPos.z + ez) % 4096.0), time)
                         .putVec4(coverage, reflectivity, storm, rain)
                         .putVec4((sky[0] >> 16 & 255) / 255f, (sky[0] >> 8 & 255) / 255f, (sky[0] & 255) / 255f, 1f)
                         .putVec4((sky[1] >> 16 & 255) / 255f, (sky[1] >> 8 & 255) / 255f, (sky[1] & 255) / 255f, 1f)
                         .putVec4((float) Features.value(ID, "sky", .35), (float) Features.value(ID, "haze", 1.0),
-                                (float) Features.value(ID, "glow", .65), Features.flag(ID, "rain", false) ? 1f : 0f)
+                                (float) Features.value(ID, "glow", .65), StormWeather.rain())
                         .putVec4(grading ? (float) Features.value(ID, "saturation", .65) : 1f, grading ? (float) Features.value(ID, "brightness", .95) : 1f,
                                 grading ? (float) Features.value(ID, "contrast", 1.05) : 1f, grading ? (float) Features.value(ID, "tint", .30) : 0f)
                         .putVec4((tint >> 16 & 255) / 255f, (tint >> 8 & 255) / 255f, (tint & 255) / 255f, mode)
-                        .putVec4(standing, puddleRange(), fogOpen, VkCompat.depthMissing() ? 1f : vkRoute ? 2f : 0f)
+                        // the world pass gets no "standing": the water must not know what the player does
+                        .putVec4(slot == 0 ? 0f : standing, puddleRange(client), fogOpen, VkCompat.depthMissing() ? 1f : vkRoute ? 2f : 0f)
+                        .putVec4((mirror[0] >> 16 & 255) / 255f, (mirror[0] >> 8 & 255) / 255f, (mirror[0] & 255) / 255f, skyPicture == null ? 0f : 1f)
+                        .putVec4((mirror[1] >> 16 & 255) / 255f, (mirror[1] >> 8 & 255) / 255f, (mirror[1] & 255) / 255f, 1f)
                         .get();
                 encoder.writeToBuffer(configs[slot].slice(), data);
             }
@@ -266,7 +353,7 @@ public final class Puddles {
             GpuTextureView dest = target.getColorAttachmentView();
             boolean viaOut = vkRoute;
             if (viaOut) {
-                if (!VkCompat.makeReadable(depthView.texture(), copy)) return;
+                if (!VkCompat.makeReadable(depthView.texture(), copy, StormNoise.texture(), skyPicture == null ? null : skyMap)) return;
                 var depthOnly = VkCompat.depthOnlyView(depthView.texture());
                 if (VkCompat.depthMissing()) return;
                 if (depthOnly != null) depthView = depthOnly;
@@ -276,14 +363,20 @@ public final class Puddles {
                 pass.setPipeline(pipeline());
                 pass.bindTexture("InSampler", copyView, RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
                 pass.bindTexture("DepthSampler", depthView, RenderSystem.getSamplerCache().get(FilterMode.NEAREST));
+                pass.bindTexture("SkySampler", skyPicture == null ? copyView : skyPicture, RenderSystem.getSamplerCache().get(FilterMode.LINEAR));
+                pass.bindTexture("NoiseSampler", noise, RenderSystem.getSamplerCache().getRepeated(FilterMode.LINEAR, true));
                 pass.setUniform("PuddleConfig", configs[slot]);
                 pass.draw(0, 3);
             }
             if (viaOut) FrameCopy.copy(encoder, outView, target.getColorAttachmentView(), true);   // the third draw of the chain: flip it back
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             failed = true;      // a graphics problem must never crash the game: switch the effect off for this session
             storm = 0f;
             releaseCopy();
+            if (skyMapView != null) skyMapView.close();
+            if (skyMap != null) skyMap.close();
+            skyMapView = null;
+            skyMap = null;
             for (int i = 0; i < configs.length; i++) if (configs[i] != null) { configs[i].close(); configs[i] = null; }
             org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Storm shader disabled: {}", e.toString());
         }

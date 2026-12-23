@@ -60,7 +60,10 @@ public final class StylePicker {
         pill = new float[] {x, y, w, h};
         unit = Kx.u;
         int cur = current();
-        float rowH = 52, pad = 6, lw = Math.max(w, 300), lh = labels.length * rowH + 2 * pad;
+        float rowH = 52, pad = 6, lw0 = Math.max(w, 300), lh = labels.length * rowH + 2 * pad;
+        for (int i = 0; i < labels.length; i++)                         // widest line + its padding + the tick, so nothing runs past the edge
+            lw0 = Math.max(lw0, Math.max(Kx.textW(descriptions[i], Kx.sz(12), 500), Kx.textW(labels[i], Kx.sz(14), 800)) + 2 * pad + 14 + 46);
+        final float lw = Math.min(lw0, Kx.W - 32);
         float lx = x, ly = up ? y - 6 - lh : y + h + 6;
         if (lx + lw > Kx.W - 16) lx = Kx.W - 16 - lw;
         if (lx < 16) lx = 16;

@@ -14,19 +14,27 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/** Persists HUD profiles (and which one is active) to `hud-profiles.json` under the mod's config dir. */
+/**
+ * Persists HUD profiles (and which one is active) to `hud-profiles.json` under the mod's config dir. Words for switching
+ * layouts that are not simply the name of a game mode may be a server or a name: they go to `hud-chat-words.json`
+ * instead, which Export Modpack leaves out ("chat-words" is on its list of private files).
+ */
 public final class HudProfileStore {
 
     public static final String PVP = "PvP";
     public static final String SURVIVAL = "Survival";
     public static final String RECORDING = "Recording";
 
-    private final Path file;
+    private final Path file, wordsFile;
     private final List<HudProfile> profiles = new ArrayList<>();
     private String activeProfileName = PVP;
+    private boolean autoLayouts;
+    private String autoReturn;
+    private String wordsWritten = "{}";
 
     public HudProfileStore(Path modConfigDir) {
         this.file = modConfigDir.resolve("hud-profiles.json");
+        this.wordsFile = modConfigDir.resolve("hud-chat-words.json");
     }
 
     public void initializeIfNeeded() {
@@ -99,10 +107,14 @@ public final class HudProfileStore {
     @SuppressWarnings("unchecked")
     public void load() {
         profiles.clear();
+        autoLayouts = false;
+        autoReturn = null;
         if (!Files.exists(file)) return;
         try {
             Map<String, Object> root = Json.parseObject(ConfigFiles.readText(file));
             activeProfileName = root.get("activeProfile") instanceof String a ? a : PVP;
+            autoLayouts = Boolean.TRUE.equals(root.get("autoLayouts"));
+            autoReturn = root.get("autoReturn") instanceof String s ? s : null;
             Object list = root.get("profiles");
             if (list instanceof List<?> l) {
                 for (Object o : l) {
@@ -114,6 +126,39 @@ public final class HudProfileStore {
             activeProfileName = PVP;
             ConfigFiles.keepBroken(file, e);
         }
+        loadWords();
+    }
+
+    /** {config: {layout: [words]}}: puts the private words back into their layouts. */
+    private void loadWords() {
+        wordsWritten = "{}";
+        if (!Files.exists(wordsFile)) return;
+        try {
+            Map<String, Object> root = Json.parseObject(ConfigFiles.readText(wordsFile));
+            for (HudProfile p : profiles) {
+                if (!(root.get(p.name()) instanceof Map<?, ?> byLayout)) continue;
+                for (HudLayout l : p.layouts()) {
+                    if (byLayout.get(l.name()) instanceof List<?> words) for (Object w : words) if (w instanceof String s) l.addWord(s);
+                }
+            }
+            wordsWritten = Json.write(privateWords(), true);
+        } catch (IOException | RuntimeException e) {
+            ConfigFiles.keepBroken(wordsFile, e);
+        }
+    }
+
+    private Map<String, Object> privateWords() {
+        Map<String, Object> root = new LinkedHashMap<>();
+        for (HudProfile p : profiles) {
+            Map<String, Object> byLayout = new LinkedHashMap<>();
+            for (HudLayout l : p.layouts()) {
+                List<Object> words = new ArrayList<>();
+                for (String w : l.words()) if (!HudLayout.shareable(w)) words.add(w);
+                if (!words.isEmpty()) byLayout.put(l.name(), words);
+            }
+            if (!byLayout.isEmpty()) root.put(p.name(), byLayout);
+        }
+        return root;
     }
 
     public void save() {
@@ -121,9 +166,32 @@ public final class HudProfileStore {
         root.put("activeProfile", activeProfileName);
         List<Object> list = new ArrayList<>();
         for (HudProfile p : profiles) list.add(p.toMap());
+        if (autoLayouts) root.put("autoLayouts", true);
+        if (autoReturn != null) root.put("autoReturn", autoReturn);
         root.put("profiles", list);
         ConfigFiles.save(file, Json.write(root, true));
+        if (ConfigFiles.leftAlone(file)) return;       // the layouts were not read this run, so neither were their words
+        Map<String, Object> words = privateWords();
+        String text = Json.write(words, true);
+        if (text.equals(wordsWritten) || words.isEmpty() && !Files.exists(wordsFile)) return;
+        wordsWritten = text;
+        ConfigFiles.save(wordsFile, text);
     }
+
+    /** Switch layouts by the scoreboard title (off unless the player turns it on). */
+    public boolean autoLayouts() { return autoLayouts; }
+
+    public void setAutoLayouts(boolean on) {
+        if (on == autoLayouts) return;
+        autoLayouts = on;
+        save();
+    }
+
+    /** The layout to go back to after an automatic switch, or null. Stored, so a game closed in between still goes back. */
+    public String autoReturn() { return autoReturn; }
+
+    /** Saved with the next {@link #save()}. */
+    public void setAutoReturn(String layout) { autoReturn = layout; }
 
     public List<HudProfile> all() { return List.copyOf(profiles); }
 

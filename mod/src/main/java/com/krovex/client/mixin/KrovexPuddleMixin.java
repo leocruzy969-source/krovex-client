@@ -24,7 +24,9 @@ abstract class KrovexPuddleMixin {
     private void krovex$captureMatrices(ObjectAllocator allocator, RenderTickCounter tickCounter, boolean renderBlockOutline, Camera camera,
                                         Matrix4f positionMatrix, Matrix4f basicProjectionMatrix, Matrix4f projectionMatrix,
                                         GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, CallbackInfo ci) {
-        Puddles.capture(positionMatrix, projectionMatrix, camera.getCameraPos());
+        // basicProjectionMatrix is the one the world is drawn with (zoom, view bobbing, hurt tilt, nausea). projectionMatrix is only
+        // for deciding which chunks are in view: without those, so reflections and puddles slid over the ground with every step
+        Puddles.capture(positionMatrix, basicProjectionMatrix, camera.getCameraPos());
     }
 
     @Inject(method = "method_22710", at = @At("RETURN"), remap = false, require = 0)
@@ -32,5 +34,7 @@ abstract class KrovexPuddleMixin {
                                     Matrix4f positionMatrix, Matrix4f basicProjectionMatrix, Matrix4f projectionMatrix,
                                     GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, CallbackInfo ci) {
         Puddles.render();
+        com.krovex.client.hud.SkyLyrics.world(tickCounter);          // the lyrics hang in the sky, behind the falling weather
+        com.krovex.client.visuals.StormWeather.world(tickCounter);
     }
 }

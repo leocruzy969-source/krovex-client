@@ -159,7 +159,8 @@ final class HomePage implements Page {
         Kx.outline(x + 16, cy, cs, cs, cover != null ? 2 : 14, 1, 0x40FFFFFF);
         float tx = x + 16 + cs + 14, tw = w - (tx - x) - 16;
         String title = playing ? track.title() : prefs != null && !prefs.enabled() ? "Music is off" : "Nothing playing";
-        String artist = playing ? (track.artist() == null ? "" : track.artist()) : prefs != null && !prefs.enabled() ? "Turn it on in Music" : "Play a song in Spotify to see it here";
+        String artist = playing ? (track.artist() == null ? "" : track.artist()) : prefs != null && !prefs.enabled() ? "Turn it on in Music" : com.krovex.client.music.MusicApp.current().videos() ? "Play something to see it here"
+                : "Play a song in " + com.krovex.client.music.MusicApp.current().label + " to see it here";
         Kx.text(Kx.fit(title, tw, 16, 800), tx, cy + cs / 2 - 20, 16, 800, 0xFFFFFFFF);
         Kx.text(Kx.fit(artist, tw, Kx.sz(13), 500), tx, cy + cs / 2 + 2, Kx.sz(13), 500, Kx.SUB);
         if (playing) {

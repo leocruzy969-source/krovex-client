@@ -19,7 +19,8 @@ import java.util.stream.Stream;
 public final class CrashReader {
     private CrashReader() {}
 
-    public record Crash(Path file, boolean hard, String cause, String error, String mod, String report) {}
+    public record Crash(Path file, boolean hard, String cause, String error, String mod, String report,
+                        boolean sendable) {}
 
     private static final Pattern PROVIDED = Pattern.compile("provided by '([^']+)'");
     private static final Pattern MIXIN_ID = Pattern.compile("\\$[a-z]{3}\\d{3}\\$([a-z0-9_.\\-]+)\\$");
@@ -27,6 +28,7 @@ public final class CrashReader {
 
     /** The newest crash file written at or after {@code sinceMs} (a little slack for clocks), or null. */
     public static Crash find(Path gameDir, long sinceMs) {
+        CrashLogCleaner.cleanFolder(gameDir);            // the popup offers this file: take the login out first
         Path newest = null;
         long time = sinceMs - 2000;
         for (Path f : candidates(gameDir)) {
@@ -36,11 +38,12 @@ public final class CrashReader {
             } catch (IOException ignored) { }
         }
         if (newest == null) return null;
+        boolean sendable = CrashLogCleaner.clean(newest);
         try {
             String text = Files.readString(newest, StandardCharsets.ISO_8859_1);
-            return read(newest, text);
+            return read(newest, text, sendable);
         } catch (IOException | RuntimeException error) {
-            return new Crash(newest, false, "Minecraft crashed. The report could not be read.", "", null, "");
+            return new Crash(newest, false, "Minecraft crashed. The report could not be read.", "", null, "", sendable);
         }
     }
 
@@ -55,7 +58,7 @@ public final class CrashReader {
         return out;
     }
 
-    static Crash read(Path file, String text) {
+    static Crash read(Path file, String text, boolean sendable) {
         boolean hard = file.getFileName().toString().startsWith("hs_err_pid");
         String[] ls = text.split("\\R");
         String base = hard ? nativeCause(text, ls) : reportCause(text);
@@ -72,7 +75,7 @@ public final class CrashReader {
         } else {
             error = afterDescription(ls);
         }
-        return new Crash(file, hard, cause, error, mod, safeReport(file, ls, hard, mod));
+        return new Crash(file, hard, cause, error, mod, safeReport(file, ls, hard, mod), sendable);
     }
 
     private static String reportCause(String text) {
@@ -157,9 +160,24 @@ public final class CrashReader {
                 out.add(l);
             }
         }
-        String home = System.getProperty("user.home", "");
-        String text = String.join("\n", out);
-        return home.isEmpty() ? text : text.replace(home, "~");
+        return hideHome(CrashLogCleaner.strip(String.join("\n", out)), System.getProperty("user.home", ""));
+    }
+
+    /**
+     * The user folder (it holds the Windows user name) as "~", in every way a report writes it: with single or double backslashes or /, as part
+     * of a file: address (%20 for a space) and in any upper / lower case, since Windows does not care about that.
+     */
+    static String hideHome(String text, String home) {
+        StringBuilder p = new StringBuilder();
+        for (String part : home.split("[\\\\/]+")) {
+            if (part.isEmpty()) continue;
+            if (p.length() > 0) p.append("[\\\\/]+");
+            String[] words = part.split(" ", -1);
+            for (int i = 0; i < words.length; i++) p.append(i == 0 ? "" : "(?: |%20)").append(Pattern.quote(words[i]));
+        }
+        if (p.length() == 0) return text;
+        if (home.startsWith("/")) p.insert(0, "/");
+        return Pattern.compile(p.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(text).replaceAll("~");
     }
 
     /** Tells the mod's own crash screen that the launcher already showed this crash. */

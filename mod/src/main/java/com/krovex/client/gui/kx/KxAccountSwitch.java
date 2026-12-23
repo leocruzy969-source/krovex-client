@@ -10,6 +10,7 @@ import com.mojang.authlib.minecraft.UserApiService;
 import com.mojang.authlib.yggdrasil.ProfileResult;
 import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
 import net.minecraft.client.network.SocialInteractionsManager;
 import net.minecraft.client.realms.RealmsClient;
 import net.minecraft.client.realms.RealmsPeriodicCheckers;
@@ -49,9 +50,12 @@ public final class KxAccountSwitch {
     private static volatile boolean busy;
     private static volatile String lastError;
     private static volatile boolean signInAgain;
+    private static volatile String target;
 
     public static Accounts accounts() { return ACCOUNTS; }
     public static boolean busy() { return busy; }
+    /** The account (id) the running or last switch is for. */
+    public static String target() { return target; }
     public static String lastError() { return lastError; }
     /** The last switch failed because that account has to sign in again. */
     public static boolean signInAgain() { return signInAgain; }
@@ -68,10 +72,20 @@ public final class KxAccountSwitch {
     /** Only known from this game's launcher: it cannot be removed here. */
     public static boolean fromLauncher(Account a) { return a.id().equals(START_ID); }
 
+    /** The name only counts for offline accounts: a Microsoft account may have a new one that the list does not know yet. */
     public static boolean playing(Account a) {
         Session s = MinecraftClient.getInstance().getSession();
-        return a.name().equals(s.getUsername()) && a.playerId().equals(s.getUuidOrNull());
+        return a.playerId().equals(s.getUuidOrNull()) && (!a.offline() || a.name().equals(s.getUsername()));
     }
+
+    /** In a world or on a server, or on the way into one (the old account is already being used for it). */
+    public static boolean inGame() {
+        var mc = MinecraftClient.getInstance();
+        return mc.world != null || mc.getServer() != null || mc.currentScreen instanceof ConnectScreen;
+    }
+
+    /** Blocks. This account needs a new Microsoft sign-in before the game can switch to it. */
+    public static boolean signedOut(Account a) { return !a.offline() && !isStart(a) && !ACCOUNTS.signedIn(a); }
 
     private static boolean isStart(Account a) {
         return a.offline() == START_OFFLINE && a.playerId().equals(START.getUuidOrNull()) && (!a.offline() || a.name().equals(START.getUsername()));
@@ -82,7 +96,8 @@ public final class KxAccountSwitch {
         var mc = MinecraftClient.getInstance();
         if (busy) return;
         clearError();
-        if (mc.world != null) { lastError = LEAVE; done.run(); return; }
+        target = account.id();
+        if (inGame()) { lastError = LEAVE; done.run(); return; }
         busy = true;
         CompletableFuture.supplyAsync(() -> {
             String login;
@@ -97,10 +112,11 @@ public final class KxAccountSwitch {
         }, Util.getIoWorkerExecutor()).whenComplete((ready, error) -> mc.execute(() -> {
             try {
                 if (error != null) fail(error);
-                else if (mc.world != null) lastError = LEAVE;
+                else if (inGame()) lastError = LEAVE;
                 else {
                     apply(account, ready.login(), ready.profile());
-                    if (!fromLauncher(account)) Util.getIoWorkerExecutor().execute(() -> ACCOUNTS.setActive(account));   // the launcher follows
+                    // the launcher follows, but not to an offline account: it cannot start the game with one
+                    if (!fromLauncher(account) && !account.offline()) Util.getIoWorkerExecutor().execute(() -> ACCOUNTS.setActive(account));
                 }
             } catch (RuntimeException e) {
                 lastError = "Could not switch: " + e.getClass().getSimpleName();
@@ -138,7 +154,9 @@ public final class KxAccountSwitch {
         var mc = MinecraftClient.getInstance();
         var access = (MinecraftClientSessionAccess) mc;
         boolean offline = a.offline();
-        Session session = login == null ? START : new Session(a.name(), a.playerId(), login,
+        // the name Mojang has now: the list still holds the old one after a rename
+        String name = profile == null ? a.name() : profile.profile().name();
+        Session session = login == null ? START : new Session(name, a.playerId(), login,
                 offline ? Optional.empty() : Optional.of("0"), Optional.of("krovex-launcher"));
         UserApiService api = login == null ? START_API : UserApiService.OFFLINE;
         if (login != null && !offline) {

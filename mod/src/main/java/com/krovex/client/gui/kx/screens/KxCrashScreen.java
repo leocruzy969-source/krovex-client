@@ -25,7 +25,7 @@ import java.util.stream.Stream;
  * folder is replaced by ~), Discord support, the crash folder, and going on normally or in safe mode (Custom menu off).
  */
 public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
-    private static final String DISCORD = "https://discord.gg/HZk2wXyQRu";
+    static final String DISCORD = "https://discord.gg/HZk2wXyQRu";
     private final Path report;
     private final String text;
 
@@ -42,6 +42,8 @@ public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
 
     /** A crash report or hard-crash log newer than the last one shown, or null. */
     public static Path pending() {
+        // this screen opens the folder these files are in: take the login out first
+        com.krovex.client.config.CrashLogCleaner.cleanFolder(FabricLoader.getInstance().getGameDir());
         Path report = pendingReport();
         return report != null ? report : pendingNative();
     }
@@ -321,7 +323,7 @@ public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
             if (++n >= 40) break;
         }
         String home = System.getProperty("user.home");
-        String s = String.join("\n", out);
+        String s = com.krovex.client.config.CrashLogCleaner.strip(String.join("\n", out));
         if (home != null && !home.isBlank()) s = s.replace(home, "~").replace(home.replace('\\', '/'), "~");
         return s;
     }
@@ -376,7 +378,7 @@ public final class KxCrashScreen extends KxScreen implements KxSwap.Custom {
             KxPrefs p = KxPrefs.get();
             p.customMenu = false;
             p.save();
-            Kx.toast("Custom menu is off. Turn it on again with the Title menu in the top-left corner.");
+            Kx.toast("Krovex menus are off. Turn them on again at the top right: \"Title: Vanilla\"");
             KxHost.later(() -> MinecraftClient.getInstance().setScreen(new net.minecraft.client.gui.screen.TitleScreen()));
         }
         Kx.endEnter();

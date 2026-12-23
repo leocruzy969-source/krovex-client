@@ -54,9 +54,7 @@ public final class KrovexHudOverlay {
         if (!com.krovex.client.visuals.ColorGradeStore.get().enabled() && !com.krovex.client.features.Features.on("puddles")) return;
         effectsPauseShown = true;
         org.slf4j.LoggerFactory.getLogger("krovex-client").warn("Color Grading / Storm Shader paused: incompatible with Gnetum in this setup (GameRenderer hook missing)");
-        net.minecraft.client.toast.SystemToast.show(client.getToastManager(), net.minecraft.client.toast.SystemToast.Type.PERIODIC_NOTIFICATION,
-                net.minecraft.text.Text.literal("Color Grading and Storm Shader paused"),
-                net.minecraft.text.Text.literal("Incompatible with Gnetum here. Remove Gnetum to use them."));
+        com.krovex.client.gui.deck.KrovexToast.warn("effects", "Color Grading and Storm Shader paused", "Incompatible with Gnetum here. Remove Gnetum to use them.", null);
     }
 
     /** Color Grading + the Storm Shader's grade, over the world and hand, before any HUD. Called right before InGameHud.render. */
@@ -69,6 +67,7 @@ public final class KrovexHudOverlay {
         if (client.player == null) return;
         com.krovex.client.visuals.Puddles.grade(client);    // the Storm shader's colour grade (hand included), before any HUD
         com.krovex.client.visuals.ColorGrade.apply(client); // colour grading over the world, before any HUD is drawn
+        SkyLyrics.overWorld();                              // the sky lyrics, only when they could not be drawn into the world
         com.krovex.client.visuals.MotionBlur.apply(client); // last, so the trail is made of the finished picture
         com.krovex.client.visuals.GameView.capture(client); // the finished picture, for the live module previews
     }
@@ -151,7 +150,7 @@ public final class KrovexHudOverlay {
                 finally { com.krovex.client.features.HudAlpha.reset(); }
             }
         }
-        if (bounds == null) renderSkyLyrics(context, theme);
+        if (bounds == null) SkyLyrics.text(context);
     }
 
     /** The widgets Dynamic HUD may fade (the rest of the module list has no HUD of its own). */
@@ -201,6 +200,7 @@ public final class KrovexHudOverlay {
             case "item-counter" -> HudWidgets.items(context, client, layout, editor);
             case "toggle-sprint" -> HudWidgets.sprint(context, layout, editor);
             case "clock" -> HudWidgets.clock(context, layout);
+            case "party-hud" -> HudWidgets.party(context, client, layout, editor);
             case "saturation" -> HudWidgets.saturation(context, client, layout, editor);
             case "combo-counter" -> CombatWidgets.combo(context, layout, editor);
             case "totem-pops" -> CombatWidgets.pops(context, layout, editor);
@@ -286,7 +286,6 @@ public final class KrovexHudOverlay {
     }
 
     private final MusicHud music = new MusicHud();
-    private final SkyWords skyWords = new SkyWords();
 
     private void renderMusicWidget(DrawContext context, HudProfile profile, KrovexTheme theme, MinecraftClient client,
                                    java.util.Map<String, java.awt.Rectangle> bounds) {
@@ -330,13 +329,5 @@ public final class KrovexHudOverlay {
         TabFade.seen("hud-lyrics", rectangle);
         if (editor && rectangle != null) bounds.put("hud-lyrics", rectangle);
         return true;
-    }
-    private void renderSkyLyrics(DrawContext context, KrovexTheme theme) {
-        MusicPreferences prefs = KrovexClientMod.musicPreferences();
-        if (!prefs.enabled() || !prefs.skyLyricsEnabled()) return; // independent toggle from HUD Lyrics
-        var track = KrovexClientMod.spotifyNowPlayingClient().currentTrack();
-        var lyrics = KrovexClientMod.currentLyrics();
-        if (track.isEmpty() || !track.get().hasTrack() || lyrics.isEmpty() || lyrics.get().isEmpty()) return;
-        skyWords.draw(context, MinecraftClient.getInstance(), theme, lyrics.get(), track.get().progressMs(), prefs);
     }
 }

@@ -3,7 +3,6 @@ package com.krovex.launcher.ui;
 import com.krovex.theme.json.Json;
 
 import javax.imageio.ImageIO;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -182,9 +181,8 @@ final class SkinService {
                 reader.setInput(in);
                 if (reader.getWidth(0) > 1024 || reader.getHeight(0) > 1024) return null;
                 BufferedImage got = reader.read(0), out = new BufferedImage(got.getWidth(), got.getHeight(), BufferedImage.TYPE_INT_ARGB);
-                Graphics2D g = out.createGraphics();
-                g.drawImage(got, 0, 0, null);
-                g.dispose();
+                int w = got.getWidth(), h = got.getHeight();                 // exact copies: drawing rounds see-through colours, and the file name comes from the pixels
+                out.setRGB(0, 0, w, h, got.getRGB(0, 0, w, h, null, 0, w), 0, w);
                 return out;
             } finally { reader.dispose(); }
         } catch (IOException | RuntimeException e) {
@@ -220,11 +218,25 @@ final class SkinService {
     }
 
     static List<Saved> load(Path home) {
+        List<Saved> l = read(home);
+        return l == null ? new ArrayList<>() : l;
+    }
+
+    /** When the two lists were last written (by this launcher or by the game). */
+    static long written(Path home) {
+        long t = 0;
+        for (String f : new String[] {"skins.json", "outfits.json"})
+            try { t = t * 31 + Files.getLastModifiedTime(home.resolve("skins").resolve(f)).toMillis(); } catch (IOException ignored) { t *= 31; }
+        return t;
+    }
+
+    /** The saved skins; null when there is no list or it cannot be read. */
+    static List<Saved> read(Path home) {
         List<Saved> out = new ArrayList<>();
         Path dir = home.resolve("skins"), list = dir.resolve("skins.json");
-        if (!Files.isRegularFile(list)) return out;
+        if (!Files.isRegularFile(list)) return null;
         try {
-            if (!(Json.parseObject(Files.readString(list, StandardCharsets.UTF_8)).get("skins") instanceof List<?> l)) return out;
+            if (!(Json.parseObject(Files.readString(list, StandardCharsets.UTF_8)).get("skins") instanceof List<?> l)) return null;
             for (Object o : l) {
                 if (!(o instanceof Map<?, ?> m) || !(m.get("file") instanceof String file) || !file.matches("[0-9a-f]{16}\\.png")) continue;
                 Path p = dir.resolve(file);
@@ -233,7 +245,7 @@ final class SkinService {
                 if (valid(skin)) out.add(new Saved(file, m.get("name") instanceof String n && !n.isBlank() ? n : "Skin", Boolean.TRUE.equals(m.get("slim")), skin));
             }
         } catch (IOException | RuntimeException ignored) {
-            // an unreadable list shows as empty; the pictures stay in the folder
+            return null;                                       // shows as empty; the pictures stay in the folder
         }
         return out;
     }
@@ -275,6 +287,62 @@ final class SkinService {
         root.put("skins", l);
         try { replace(home.resolve("skins").resolve("skins.json"), Json.write(root, true).getBytes(StandardCharsets.UTF_8)); }
         catch (IOException e) { throw new Problem("The skin list could not be saved."); }
+    }
+
+    // ------------------------------------------------------------------ outfits: a saved skin + arms + a cape, worn together
+
+    /**
+     * One outfit. {@code skinFile} is a file of the skins list; {@code capeId} null = no Minecraft cape; {@code krovex} =
+     * the Krovex cosmetics worn with it, null in outfits saved before they were kept (those leave the cosmetics alone).
+     */
+    record Outfit(String name, String skinFile, boolean slim, String capeId, String capeName, Cosmetics.Look krovex) {}
+
+    static List<Outfit> loadOutfits(Path home) {
+        List<Outfit> l = readOutfits(home);
+        return l == null ? new ArrayList<>() : l;
+    }
+
+    /** The outfits; null when there is no list or it cannot be read. */
+    static List<Outfit> readOutfits(Path home) {
+        List<Outfit> out = new ArrayList<>();
+        Path list = home.resolve("skins").resolve("outfits.json");
+        if (!Files.isRegularFile(list)) return null;
+        try {
+            if (!(Json.parseObject(Files.readString(list, StandardCharsets.UTF_8)).get("outfits") instanceof List<?> l)) return null;
+            for (Object o : l) {
+                if (!(o instanceof Map<?, ?> m) || !(m.get("skin") instanceof String file) || !file.matches("[0-9a-f]{16}\\.png")) continue;
+                String cape = m.get("cape") instanceof String c && c.matches("[A-Za-z0-9-]{1,64}") ? c : null;
+                out.add(new Outfit(m.get("name") instanceof String n && !n.isBlank() ? n : "Outfit", file, Boolean.TRUE.equals(m.get("slim")),
+                        cape, cape != null && m.get("capeName") instanceof String cn ? cn : null,
+                        m.get("krovex") instanceof Map<?, ?> k ? Cosmetics.Look.read(k, Cosmetics.Look.NONE) : null));
+            }
+        } catch (IOException | RuntimeException ignored) {
+            return null;                                       // shows as empty
+        }
+        return out;
+    }
+
+    static void saveOutfits(Path home, List<Outfit> all) throws Problem {
+        List<Object> l = new ArrayList<>();
+        for (Outfit o : all) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", o.name());
+            m.put("skin", o.skinFile());
+            m.put("slim", o.slim());
+            if (o.capeId() != null) { m.put("cape", o.capeId()); if (o.capeName() != null) m.put("capeName", o.capeName()); }
+            if (o.krovex() != null) {
+                Map<String, Object> k = new LinkedHashMap<>();
+                o.krovex().write(k);
+                m.put("krovex", k);
+            }
+            l.add(m);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("outfits", l);
+        try {
+            Files.createDirectories(home.resolve("skins"));
+            replace(home.resolve("skins").resolve("outfits.json"), Json.write(root, true).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) { throw new Problem("The outfit list could not be saved."); }
     }
 
     private static void replace(Path file, byte[] bytes) throws IOException {

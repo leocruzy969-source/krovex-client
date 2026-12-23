@@ -132,6 +132,7 @@ public final class DeckPalette {
         }
         boolean known = s instanceof KxTitleScreen || s instanceof TitleScreen || s instanceof GameMenuScreen || s instanceof OptionsScreen
                 || s instanceof GameOptionsScreen && !(s instanceof KeybindsScreen) || s instanceof QuickPopupScreen;
+        if (s instanceof KxTitleScreen t && t.lobbyBusy()) return false;
         return known && !Kx.hasFocus();
     }
 
@@ -345,7 +346,7 @@ public final class DeckPalette {
 
     private static void join(ServerInfo s, Screen from) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (!ServerAddress.isValid(s.address)) { Kx.toast("That server address can't be joined."); return; }
+        if (!ServerAddress.isValid(s.address)) { Kx.toastFailed("That server address can't be joined."); return; }
         if (mc.world == null) {
             ConnectScreen.connect(from == null ? new TitleScreen() : from, mc, ServerAddress.parse(s.address), s, false, null);
             return;

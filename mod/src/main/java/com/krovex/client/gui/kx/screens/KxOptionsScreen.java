@@ -95,6 +95,7 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
             y += 74 + 16;
             grid(items, ws, x, y, cw, gap, rowH);
             Kx.endEnter();
+            styleSwitch();
             return;
         }
         Kx.textBox("Difficulty", dx + 16, y + 30, 14, 800, 0xFFFFFFFF);
@@ -114,6 +115,12 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
         y += 74 + 16;
         grid(items, ws, x, y, cw, gap, rowH);
         Kx.endEnter();
+        styleSwitch();
+    }
+
+    /** The title / pause look switch (OptionsStyle), bottom right like on the pause screen, clear of the panel. */
+    private void styleSwitch() {
+        OptionsStyle.draw(this, Kx.W - 40 - OptionsStyle.width(), Kx.H - 24 - 36, true);
     }
 
     // ------------------------------------------------------------------ Title: Scene layout
@@ -150,6 +157,8 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
         Kx.enter(t, .5f, 10, .98f, x0 + cw - 65, M + 26);
         if (KxSceneLook.action("opt-scene-done", "Done", null, x0 + cw - 130, M + 3, 130, 46, true, false, true)) finish.run();
         Kx.endEnter();
+        // the title / pause look switch in the top bar, left of Done (the list below scrolls under it otherwise)
+        OptionsStyle.draw(this, x0 + cw - 130 - 12 - OptionsStyle.width(), M + 3 + 5, false);
 
         int cols = cw >= 760 ? 3 : 1;
         float gap = 12, tileH = 74, quickH = 86, groupGap = 26, labelH = 26;
@@ -264,6 +273,7 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
     @Override
     protected void init() {
         super.init();
+        OptionsStyle.close();
     }
 
     @Override public boolean mouseClicked(Click click, boolean doubled) { return KxHost.click(click); }
@@ -271,5 +281,8 @@ public final class KxOptionsScreen extends OptionsScreen implements KxSwap.Custo
     @Override public boolean mouseScrolled(double x, double y, double h, double v) { return KxHost.scroll(v); }
     @Override public boolean mouseDragged(Click click, double dx, double dy) { return true; }
     @Override public boolean charTyped(CharInput input) { return KxHost.chars(input); }
-    @Override public boolean keyPressed(KeyInput input) { return KxHost.key(input, this::close); }
+    @Override public boolean keyPressed(KeyInput input) {
+        if (input.key() == 256 && OptionsStyle.isOpen()) { OptionsStyle.close(); return true; }
+        return KxHost.key(input, this::close);
+    }
 }

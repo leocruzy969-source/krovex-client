@@ -106,6 +106,7 @@ public final class GatewayTitle {
         enter(t, .1f, W - 260, 70);
         TitleStyle.corner(screen);
         Kx.endEnter();
+        GatewayMusicCard.draw(t);                            // the song playing, under the corner (deck pass of its own)
     }
 
     private static final float[][] rowBox = new float[3][4];
@@ -236,7 +237,7 @@ public final class GatewayTitle {
 
     private static void play(KxTitleScreen screen, LevelSummary world) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (!mc.getLevelStorage().levelExists(world.getName())) { findLastWorld(); Kx.toast("That world is not there any more"); return; }
+        if (!mc.getLevelStorage().levelExists(world.getName())) { findLastWorld(); Kx.toastFailed("That world is not there any more"); return; }
         mc.send(() -> {                                      // not in the middle of drawing this screen
             mc.setScreenAndRender(new MessageScreen(Text.translatable("selectWorld.data_read")));
             mc.createIntegratedServerLoader().start(world.getName(), () -> mc.setScreen(screen));

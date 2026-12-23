@@ -68,6 +68,8 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
     private final JLabel totalValue = new JLabel("");
     private final JButton export;
     private boolean measured;
+    /** The Krovex mod (and Fabric API when needed) that every pack carries, whatever is switched on. */
+    private long alwaysBytes;
     private boolean updating;
 
 
@@ -165,8 +167,20 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
             items.get(category).add(new Item(dirName(category) + "/" + entry.fileName(), folder.resolve(entry.fileName()),
                     entry.fileName(), entry.enabled(), entry.sizeBytes()));
         }
+        // worlds: one entry per saves/<world> folder (exported whole, without the game's session.lock)
+        List<Item> worlds = new ArrayList<>();
+        items.put(ContentCategory.WORLDS, worlds);
+        Path saves = installation.savesDirectory();
+        if (Files.isDirectory(saves)) {
+            try (var children = Files.list(saves)) {
+                for (Path world : children.filter(Files::isDirectory).toList()) {
+                    String name = world.getFileName().toString();
+                    worlds.add(new Item("saves/" + name, world, name, true, 0));
+                }
+            } catch (java.io.IOException ignored) { }
+        }
         // disabled pack FOLDERS live in a hidden folder (the Content tab lists them too)
-        for (ContentCategory category : items.keySet()) {
+        for (ContentCategory category : new ContentCategory[] {ContentCategory.MODS, ContentCategory.TEXTURE_PACKS, ContentCategory.SHADERS}) {
             Path hidden = folder(category).resolve(".krovex-disabled");
             if (!Files.isDirectory(hidden)) continue;
             try (var children = Files.list(hidden)) {
@@ -189,6 +203,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
         return switch (category) {
             case MODS -> installation.modsDirectory();
             case TEXTURE_PACKS -> installation.resourcePacksDirectory();
+            case WORLDS -> installation.savesDirectory();
             default -> installation.shaderPacksDirectory();
         };
     }
@@ -197,6 +212,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
         return switch (category) {
             case MODS -> "mods";
             case TEXTURE_PACKS -> "resourcepacks";
+            case WORLDS -> "saves";
             default -> "shaderpacks";
         };
     }
@@ -299,7 +315,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
                     BorderFactory.createEmptyBorder(6, 58, 6, 0)));
             JPanel names = new JPanel(new GridLayout(2, 1, 0, 1));
             names.setOpaque(false);
-            names.add(text(displayName(item.fileName), 13.5f, true));
+            names.add(text(category == ContentCategory.WORLDS ? item.fileName : displayName(item.fileName), 13.5f, true));
             JLabel fileName = text(item.fileName, 12, false);
             fileName.setToolTipText(item.fileName);
             names.add(fileName);
@@ -395,6 +411,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
             case GAME_OPTIONS -> "G";
             case KEYBINDS -> "K";
             case KROVEX_SETTINGS -> "";      // drawn as the Krovex logo
+            case WORLDS -> "W";
         };
         final boolean logo = category == ContentCategory.KROVEX_SETTINGS;
         JComponent tile = new JComponent() {
@@ -429,18 +446,20 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
             case GAME_OPTIONS -> "Game options";
             case KEYBINDS -> "Keybinds";
             case KROVEX_SETTINGS -> "Krovex settings";
+            case WORLDS -> "Worlds";
         };
     }
 
     private static String description(ContentCategory category) {
         return switch (category) {
-            case MODS -> "Every mod in the instance's mods folder";
+            case MODS -> "Every mod in the instance's mods folder (the Krovex mod is always included)";
             case TEXTURE_PACKS -> "Resource packs";
             case SHADERS -> "Shader packs";
             case MOD_CONFIGS -> "Settings files of your mods (sign-in data is left out)";
             case GAME_OPTIONS -> "Video, sound, controls layout and other game options";
             case KEYBINDS -> "Your key bindings only";
             case KROVEX_SETTINGS -> "Krovex modules, HUD layout, theme and sky";
+            case WORLDS -> "Your worlds with all their data";
         };
     }
 
@@ -449,11 +468,13 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
     private void measure() {
         new SwingWorker<Void, Void>() {
             private final Map<ContentCategory, Long> measuredSizes = new EnumMap<>(ContentCategory.class);
+            private long always;
 
             @Override protected Void doInBackground() {
                 for (var entry : items.entrySet()) {
                     for (Item item : entry.getValue()) item.size = sizeOf(item.path);
                 }
+                always = exporter.bundledSizeBytes(installation, EnumSet.of(ContentCategory.MODS), Set.of());
                 for (ContentCategory category : ContentCategory.values()) {
                     if (listed(category)) continue;
                     measuredSizes.put(category, exporter.estimateSizeBytes(installation, EnumSet.of(category)));
@@ -463,6 +484,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
 
             @Override protected void done() {
                 sizes.putAll(measuredSizes);
+                alwaysBytes = always;
                 measured = true;
                 for (var entry : items.entrySet()) for (Item item : entry.getValue()) if (item.sizeLabel != null) item.sizeLabel.setText(size(item.size));
                 refreshTotal();
@@ -520,7 +542,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
                     boolean on = item.toggle == null ? category.preselected : item.toggle.isSelected();
                     if (on) { categoryBytes += item.size; count++; }
                 }
-                if (label != null && measured) label.setText(count + " of " + items.get(category).size() + " files  \u00b7  " + size(categoryBytes));
+                if (label != null && measured) label.setText(count + " of " + items.get(category).size() + (category == ContentCategory.WORLDS ? " worlds" : " files") + "  \u00b7  " + size(categoryBytes));
                 if (selected.contains(category)) { bytes += categoryBytes; files += count; }
             } else {
                 long categoryBytes = sizes.getOrDefault(category, 0L);
@@ -529,7 +551,7 @@ public final class ExportModpackPanel extends JPanel implements com.krovex.launc
             }
         }
         if (!measured || selected.isEmpty()) status(!measured ? "Measuring\u2026" : "Nothing selected");
-        else { total.setText("Estimated size"); totalValue.setText(size(bytes)); refitTotals(); }
+        else { total.setText("Estimated size"); totalValue.setText(size(bytes + alwaysBytes)); refitTotals(); }
         if (export != null) export.setEnabled(!selected.isEmpty());
     }
 

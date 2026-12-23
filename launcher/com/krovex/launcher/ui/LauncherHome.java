@@ -491,7 +491,7 @@ final class LauncherHome extends JPanel implements DeckPage {
             setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText("Open " + i.name());
-            add(new DeckTile(36, 10, null).instanceColour(i.logoId()), BorderLayout.WEST);
+            add(new DeckTile(36, 10, null).instance(i), BorderLayout.WEST);
             JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
             text.setOpaque(false);
             text.add(primary ? new NameStar(i.name()) : new DeckText(i.name(), Deck.sans(600, 13.5f), Color.WHITE));

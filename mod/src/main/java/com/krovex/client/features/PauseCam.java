@@ -104,7 +104,7 @@ public final class PauseCam {
         double cx = feet.x, cy = feet.y + h * .52, cz = feet.z;
         double vfov = Math.toRadians(Math.clamp(mc.options.getFov().getValue(), 30, 110));
         double tanV = Math.tan(vfov / 2);
-        double aspect = (double) Math.max(1, mc.getWindow().getFramebufferWidth()) / Math.max(1, mc.getWindow().getFramebufferHeight());
+        double aspect = StretchedRes.aspect((double) Math.max(1, mc.getWindow().getFramebufferWidth()) / Math.max(1, mc.getWindow().getFramebufferHeight()));
         double dist = Math.clamp(h / (.60 * 2 * tanV), 1.5, 5.0);
 
         // in front of you, a little to your right side; if something is in the way, the first clear side around you
