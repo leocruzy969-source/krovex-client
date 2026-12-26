@@ -71,6 +71,12 @@ public final class SkyRenderer implements AutoCloseable {
 
     /** The preset currently replacing vanilla's sky, or null when vanilla's own sky should show. */
     public static SkyPreset activeCustom() {
+        SkyPreset party = com.krovex.client.features.PartySky.current();
+        return party != null ? party : ownCustom();
+    }
+
+    /** The Krovex sky you picked yourself, whatever sky your party shares; null = vanilla's. */
+    public static SkyPreset ownCustom() {
         var store = KrovexClientMod.skyPresetStore();
         if (store == null || !store.enabled()) return null;
         var preset = store.active();
@@ -512,7 +518,10 @@ public final class SkyRenderer implements AutoCloseable {
             case EMBER_STORM -> buildEmberStorm(m, next.primary(), next.secondary());
             case COMET -> buildComet(m, next.primary(), next.secondary());
             case POLAR_NIGHT -> buildPolarNight(m, next.primary(), next.secondary());
-            default -> throw new IllegalArgumentException("No mesh for " + next.kind());
+            case RINGED_GIANT, ORBITAL_RING, TOTAL_ECLIPSE, SHATTERED_MOON, HYPERSPACE, FORCE_FIELD, STAR_ATLAS -> buildStars(m, next.primary());
+            default -> {      // a painted sky without an older version: where its shader cannot run, its three colours are the sky
+                if (PaintedSky.of(next.kind()) == null) throw new IllegalArgumentException("No mesh for " + next.kind());
+            }
         }
         m.mark = m.count;          // anything a builder left outside a layer was never drawn: keep it that way
         buildSkirt(m, pal);

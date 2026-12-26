@@ -26,11 +26,11 @@ final class FriendProfile extends JPanel {
     private static final String[] CAPE_KEYS = {"purple", "theme", "midnight", "aurora", "ember", "mono",
             "sunset", "ocean", "forest", "galaxy", "stripes", "gold", "custom",
             "nightfall", "sakura", "obsidian", "arctic", "neon", "royal",
-            "starfall", "flow", "pulse", "plasma", "lavalamp", "voltage"};
+            "starfall", "flow", "pulse", "plasma", "lavalamp", "voltage", "fire", "cat"};
     private static final String[] CAPE_NAMES = {"Krovex Purple", "Theme colour", "Midnight", "Aurora", "Ember", "Monochrome",
             "Sunset", "Ocean", "Forest", "Galaxy", "Stripes", "Gold", "Custom colour",
             "Nightfall", "Sakura", "Obsidian", "Arctic", "Neon", "Royal",
-            "Starfall", "Flow", "Pulse", "Plasma", "Lava Lamp", "Voltage"};
+            "Starfall", "Flow", "Pulse", "Plasma", "Lava Lamp", "Voltage", "Fire Cape", "Cat Cape"};
     private static final String[] WING_KEYS = {"angel", "dragon", "theme", "butterfly"};
     private static final String[] WING_NAMES = {"Angel", "Dragon", "Theme colour", "Butterfly"};
     private static final String[] HAT_KEYS = {"tophat", "crown", "bandana", "halo"};

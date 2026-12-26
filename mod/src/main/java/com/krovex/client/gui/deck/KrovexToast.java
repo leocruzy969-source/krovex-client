@@ -42,7 +42,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class KrovexToast implements Toast {
     /** The small mark at a friend's face. */
-    public enum Mark { ONLINE, CHAT, SERVER, PARTY }
+    public enum Mark { ONLINE, CHAT, SERVER, PARTY, REQUEST, ACCEPTED }
     public record Who(String uuid, String name) {}
 
     /**
@@ -90,6 +90,11 @@ public final class KrovexToast implements Toast {
     public static void friends(List<Who> who, Mark mark, String title, String there, String line) {
         String talk = who.size() == 1 ? who.get(0).uuid : "";
         show(new News("friend:" + talk, talk, List.copyOf(who.size() > 3 ? who.subList(0, 3) : who), mark, LobbyKit.I_PEOPLE, false, null, title, there, line, null));
+    }
+
+    /** Somebody wants to be your friend: a click opens the friends list, where the request is answered. */
+    public static void request(List<Who> who, String title, String there, String line) {
+        show(new News("request:" + (who.size() == 1 ? who.get(0).uuid : ""), "", List.copyOf(who.size() > 3 ? who.subList(0, 3) : who), Mark.REQUEST, LobbyKit.I_PEOPLE, false, null, title, there, line, null));
     }
 
     /** Something about a server's place in the Lobby, with its card picture. */
@@ -230,7 +235,7 @@ public final class KrovexToast implements Toast {
         for (int i = 0; i < n.who.size(); i++) { faces.add(DeckHeads.pixels(skins.get(i).get())); names.add(n.who.get(i).name); }
         boolean logo = n.icon == null;
         if (logo) DeckMenuScreen.kLogo(1, 1);                         // so that class is not loaded by the worker
-        String mark = n.mark == null ? null : switch (n.mark) { case ONLINE -> null; case CHAT -> LobbyKit.I_CHAT; case SERVER -> LobbyKit.I_GLOBE; case PARTY -> LobbyKit.I_CROWN; };
+        String mark = n.mark == null ? null : switch (n.mark) { case ONLINE -> null; case CHAT -> LobbyKit.I_CHAT; case SERVER -> LobbyKit.I_GLOBE; case PARTY -> LobbyKit.I_CROWN; case REQUEST -> LobbyKit.I_PLUS; case ACCEPTED -> LobbyKit.I_CHECK; };
         return new ToastPicture.Art(faces, names, n.mark == Mark.ONLINE ? LobbyKit.GREEN : 0, mark, n.icon, n.warning, logo, null);
     }
 
@@ -352,6 +357,7 @@ public final class KrovexToast implements Toast {
         this.time = time;
         if (time < from) from = time;                                 // newer news brought it back while it slid out: Minecraft counts from 0 again
         if ((news.mark == Mark.CHAT || news.mark == Mark.SERVER) && FriendChat.isViewing(news.talk)) gone = true;       // that talk shows it (it says nothing about parties)
+        if (news.mark == Mark.REQUEST && news.who.size() == 1 && !LobbyNotes.waits(news.who.get(0).uuid)) gone = true;           // it was just answered
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.options.hudHidden && on(mc.currentScreen)) from = time;                // Spotlight hides the HUD, and cards with it: it waits until it can be seen
         if (System.nanoTime() - drawnAt > 300_000_000L) over = false;                 // not drawn (F1): a mouse that was on it does not hold it

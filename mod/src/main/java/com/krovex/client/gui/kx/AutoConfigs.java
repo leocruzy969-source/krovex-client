@@ -141,6 +141,7 @@ public final class AutoConfigs {
     /** A place as shown on the page: "Singleplayer", or the address (hidden by Streamer Mode). */
     public static String shown(String place) {
         if (SINGLEPLAYER.equals(place)) return "Singleplayer";
+        if (com.krovex.client.features.FriendWorld.is(place)) return "A friend's world (" + place.substring(0, place.indexOf('.')) + ")";
         String a = StreamerMode.address(place);
         return a == null ? "" : a;
     }

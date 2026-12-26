@@ -40,8 +40,14 @@ public final class ChatView {
         Tab(String label) { this.label = label; }
     }
 
-    /** What Krovex knows about one message. */
-    private record Meta(boolean player, boolean friend, boolean join, boolean mention, boolean mine, String plain) {}
+    /** What Krovex knows about one message. {@code quiet} = can't name you; {@code words} = the words {@code mention} is about. */
+    private record Meta(boolean player, boolean friend, boolean join, boolean mention, boolean mine, String plain, boolean quiet, int words) {
+        Meta again() { return new Meta(player, friend, join, !quiet && names(plain), mine, plain, quiet, ChatWords.version()); }
+        static boolean names(String plain) {
+            Pattern p = ChatWords.marked(MinecraftClient.getInstance().getSession().getUsername());
+            return p != null && p.matcher(plain).find();
+        }
+    }
 
     private static final Map<ChatHudLine, Meta> KNOWN = new MapMaker().weakKeys().makeMap();
     private static final Map<OrderedText, Boolean> MENTIONED = new MapMaker().weakKeys().makeMap();
@@ -103,14 +109,9 @@ public final class ChatView {
         }
         boolean ours = plain.startsWith("[Krovex] ");                    // FriendChat's lines; only this game writes them
         if (Friends.on()) friend = ours || sender != null && Friends.friend(sender.toString()) != null;
-        String me = mc.getSession().getUsername();
         boolean mine = sender != null && mc.player != null && sender.equals(mc.player.getUuid()) || ours && plain.startsWith("[Krovex] To ");
-        boolean mention = false;
-        if (!mine && !join && !key.startsWith("death.")) {
-            Pattern p = ChatWords.marked(me);
-            mention = p != null && p.matcher(plain).find();
-        }
-        return new Meta(sender != null || friend, friend, join, mention, mine, plain.toLowerCase(Locale.ROOT));
+        boolean quiet = mine || join || key.startsWith("death.");
+        return new Meta(sender != null || friend, friend, join, !quiet && Meta.names(plain), mine, plain.toLowerCase(Locale.ROOT), quiet, ChatWords.version());
     }
 
     /** "[Admin] Steve: hi" -> Steve, when Steve is on the Tab list. */
@@ -136,7 +137,7 @@ public final class ChatView {
         if (m == null) {                                                 // from before the module was switched on
             String plain = TIME.matcher(ChatHeads.stripPlain(line.content().getString())).replaceFirst("");
             KNOWN.put(line, m = look(line.content(), plain, null));
-        }
+        } else if (m.words() != ChatWords.version()) KNOWN.put(line, m = m.again());
         return m;
     }
 
@@ -148,6 +149,13 @@ public final class ChatView {
         pending = null;
         if (!ChatPlus.on()) return true;
         if (now != null) KNOWN.put(line, now);
+        layout++;
+        return shown(line);
+    }
+
+    /** Whether a message has lines in the chat as it is now. */
+    public static boolean shown(ChatHudLine line) {
+        if (!ChatPlus.on()) return true;
         Meta m = meta(line);
         if (!passes(m)) return false;
         if (!narrowed()) return true;
@@ -220,31 +228,37 @@ public final class ChatView {
 
     // ------------------------------------------------------------------------------------------------ stepping through hits
 
-    /** First line (lowest place) of every message on screen, newest first. */
-    private static List<Integer> messages(List<ChatHudLine.Visible> lines) {
-        List<Integer> out = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) if (lines.get(i).endOfEntry()) out.add(i);
-        return out;
+    private static int layout, startsFor = -1, startsSize;
+    private static int[] starts = {};
+
+    /** The chat was laid out differently. */
+    public static void changed() { layout++; }
+
+    /** First line (lowest place) of every message on screen, newest first; counted again only when the lines changed. */
+    private static int[] messages(List<ChatHudLine.Visible> lines) {
+        if (startsFor == layout && startsSize == lines.size()) return starts;
+        int n = 0;
+        int[] out = new int[lines.size()];
+        for (int i = 0; i < out.length; i++) if (lines.get(i).endOfEntry()) out[n++] = i;
+        startsFor = layout;
+        startsSize = lines.size();
+        return starts = java.util.Arrays.copyOf(out, n);
     }
 
     private static List<ChatHudLine.Visible> lines() { return ((ChatHudAccess) MinecraftClient.getInstance().inGameHud.getChatHud()).krovex$visible(); }
 
-    public static int hits() {
-        int n = 0;
-        for (var l : lines()) if (l.endOfEntry()) n++;
-        return n;
-    }
+    public static int hits() { return messages(lines()).length; }
 
     /** 1 = the newest hit; 0 = none picked yet. */
     public static int hit() { return at + 1; }
 
     /** {@code step} 1 = the next older hit, -1 = the next newer one. */
     public static void jump(int step) {
-        List<Integer> found = messages(lines());
-        if (found.isEmpty()) { at = -1; return; }
-        at = at < 0 ? (step > 0 ? 0 : found.size() - 1) : Math.floorMod(at + step, found.size());
+        int[] found = messages(lines());
+        if (found.length == 0) { at = -1; return; }
+        at = at < 0 ? (step > 0 ? 0 : found.length - 1) : Math.floorMod(at + step, found.length);
         ChatHud hud = MinecraftClient.getInstance().inGameHud.getChatHud();
-        int line = found.get(at), scrolled = ((ChatHudAccess) hud).krovex$scrolled(), rows = hud.getVisibleLineCount();
+        int line = found[at], scrolled = ((ChatHudAccess) hud).krovex$scrolled(), rows = hud.getVisibleLineCount();
         if (line < scrolled || line >= scrolled + rows - 1) hud.scroll(line - rows / 2 - scrolled);
     }
 
@@ -252,12 +266,9 @@ public final class ChatView {
     private static boolean picked(OrderedText text) {
         if (at < 0 || query.isEmpty()) return false;
         List<ChatHudLine.Visible> lines = lines();
-        int n = -1;
-        for (var l : lines) {
-            if (l.endOfEntry()) n++;
-            if (n > at) return false;
-            if (n == at && l.content() == text) return true;
-        }
+        int[] found = messages(lines);
+        if (at >= found.length) return false;
+        for (int i = found[at], end = at + 1 < found.length ? found[at + 1] : lines.size(); i < end; i++) if (lines.get(i).content() == text) return true;
         return false;
     }
 
@@ -370,6 +381,6 @@ public final class ChatView {
         if (now.equals(shownFor)) return;
         boolean first = shownFor.isEmpty();
         shownFor = now;
-        if (!first) { KNOWN.clear(); MENTIONED.clear(); refresh(); }
+        if (!first) { MENTIONED.clear(); MARKS.clear(); refresh(); }
     }
 }

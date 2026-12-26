@@ -128,6 +128,38 @@ public final class ExportToast extends JPanel {
         });
     }
 
+    /** Ended without a result and without an error (cancelled): quiet heading; goes away by itself. */
+    public void stopped(String heading, String text) {
+        SwingUtilities.invokeLater(() -> {
+            title.setText(heading);
+            status.setText(text);
+            status.setToolTipText(text);
+            autoDismiss(5_000);
+        });
+    }
+
+    /**
+     * The card's one button, right of the status line: "Cancel" while a job runs, "Open instance" at its end.
+     * A null {@code label} takes it away. A finished job's button closes the card too.
+     */
+    public void action(String label, String icon, Runnable run) {
+        SwingUtilities.invokeLater(() -> {
+            actions.removeAll();
+            if (label != null) {
+                boolean ended = dismiss != null;
+                actions.add(new com.krovex.launcher.ui.deck.DeckButton(label, ended ? com.krovex.launcher.ui.deck.Deck.Look.PRIMARY
+                        : com.krovex.launcher.ui.deck.Deck.Look.NORMAL, () -> { if (ended) dismiss(); run.run(); })
+                        .icon(icon).height(28).fontSize(12));
+                if (ended) autoDismiss(20_000);
+            }
+            revalidate();
+            repaint();
+        });
+    }
+
+    /** False once the card was closed (by its x, or by itself). */
+    public boolean isOpen() { return ACTIVE.contains(this); }
+
     /** Like {@link #failed(String)} with the caller's own heading instead of "Export failed". */
     public void failed(String heading, String message) {
         failed(message);

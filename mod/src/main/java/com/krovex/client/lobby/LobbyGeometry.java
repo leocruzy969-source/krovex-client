@@ -16,6 +16,8 @@ final class LobbyGeometry {
 
     /** Side of the pieces a place is cut into, in blocks: pieces that are not in the picture are not drawn. */
     private static final int PIECE = 16;
+    /** How far corners get out of their place: plants sway a little, and see {@link LobbyLayers}. */
+    private static final float ROOM = .06f + LobbyLayers.FURTHEST;
 
     /**
      * The vertices of a scene: first {@code solid} quads of blocks, then {@code clear} quads of water and glass (far ones first).
@@ -41,7 +43,11 @@ final class LobbyGeometry {
             y0 = Math.min(y0, m.corners[i + 1]);
             z0 = Math.min(z0, m.corners[i + 2]);
         }
+        boolean[] flat = new boolean[m.quads];
+        for (int q = 0; q < m.quads; q++) flat[q] = clear(m.surface[q]);
+        LobbyLayers layers = LobbyLayers.of(m, flat, seen);     // so that faces in the same spot do not flicker
         for (int q = 0; q < m.quads; q++) {
+            if (layers.push() != null && Float.isNaN(layers.push()[q * 3])) continue;
             int c = q * 20;
             float x = (m.corners[c] + m.corners[c + 10]) / 2, y = (m.corners[c + 1] + m.corners[c + 11]) / 2, z = (m.corners[c + 2] + m.corners[c + 12]) / 2;
             if (!clear(m.surface[q])) {
@@ -61,8 +67,8 @@ final class LobbyGeometry {
         float[] boxes = new float[solids * 6];
         ByteBuffer out = MemoryUtil.memAlloc(Math.max(1, m.quads) * 4 * VERTEX);
         try {
-            int pieces = solid(out, m, atlas, solid, solids, from, boxes);
-            for (int i = 0; i < clears; i++) quad(out, m, atlas, (int) (clear[i] & 0xFFFFFF));
+            int pieces = solid(out, m, atlas, layers, solid, solids, from, boxes);
+            for (int i = 0; i < clears; i++) quad(out, m, atlas, null, (int) (clear[i] & 0xFFFFFF));
             return new Blocks(out.flip(), solids, clears, area > 0 ? (float) (level / area) : Float.NaN, Arrays.copyOf(from, pieces + 1), Arrays.copyOf(boxes, pieces * 6));
         } catch (Throwable e) {
             MemoryUtil.memFree(out);
@@ -71,7 +77,7 @@ final class LobbyGeometry {
     }
 
     /** Writes the sorted quads and fills in the pieces they are in; returns how many pieces. */
-    private static int solid(ByteBuffer out, LobbyMesh m, LobbyAtlas atlas, long[] solid, int solids, int[] from, float[] boxes) {
+    private static int solid(ByteBuffer out, LobbyMesh m, LobbyAtlas atlas, LobbyLayers layers, long[] solid, int solids, int[] from, float[] boxes) {
         int pieces = 0;
         for (int i = 0; i < solids; i++) {
             if (i == 0 || solid[i] >> 24 != solid[i - 1] >> 24) {
@@ -80,11 +86,11 @@ final class LobbyGeometry {
                 from[pieces++] = i;
             }
             int q = (int) (solid[i] & 0xFFFFFF), b = pieces * 6 - 6;
-            quad(out, m, atlas, q);
+            quad(out, m, atlas, layers, q);
             for (int k = 0; k < 4; k++) for (int j = 0; j < 3; j++) {
                 float v = m.corners[q * 20 + k * 5 + j];
-                boxes[b + j] = Math.min(boxes[b + j], v - .06f);            // plants sway a little out of their place
-                boxes[b + 3 + j] = Math.max(boxes[b + 3 + j], v + .06f);
+                boxes[b + j] = Math.min(boxes[b + j], v - ROOM);
+                boxes[b + 3 + j] = Math.max(boxes[b + 3 + j], v + ROOM);
             }
         }
         from[pieces] = solids;
@@ -116,13 +122,15 @@ final class LobbyGeometry {
 
     private static boolean clear(byte surface) { return surface == LobbyMesh.WATER || surface == LobbyMesh.GLASS; }
 
-    private static void quad(ByteBuffer out, LobbyMesh m, LobbyAtlas atlas, int q) {
+    private static void quad(ByteBuffer out, LobbyMesh m, LobbyAtlas atlas, LobbyLayers layers, int q) {
         int t = m.texture[q], c = q * 20, l = q * 12;
         float u0 = atlas.uv[t * 4], v0 = atlas.uv[t * 4 + 1], du = atlas.uv[t * 4 + 2], dv = atlas.uv[t * 4 + 3];
         float low = Float.MAX_VALUE, high = -Float.MAX_VALUE;
         for (int k = 0; k < 4; k++) { low = Math.min(low, m.corners[c + k * 5 + 1]); high = Math.max(high, m.corners[c + k * 5 + 1]); }
+        float[] push = layers == null ? null : layers.push();
+        float px = push == null ? 0 : push[q * 3], py = push == null ? 0 : push[q * 3 + 1], pz = push == null ? 0 : push[q * 3 + 2];
         String name = m.surface[q] == LobbyMesh.SWAY || m.surface[q] == LobbyMesh.GLOW ? m.textures[t] : "";
-        int plain = m.surface[q] == LobbyMesh.GLOW ? name.endsWith("_fire") || name.endsWith("fire_0") || name.endsWith("fire_1") ? FLAME : 0 : facing(m.corners, c);
+        int plain = m.surface[q] == LobbyMesh.GLOW ? name.endsWith("_fire") || name.endsWith("fire_0") || name.endsWith("fire_1") ? FLAME : 0 : facing(m.corners, c, layers != null && layers.side() != null && layers.side()[q]);
         // leaves and the upper half of tall plants move as a whole, things that hang move at the bottom, plants at the top
         boolean all = name.contains("leaves") || name.endsWith("_top"), hangs = name.contains("vine") || name.contains("roots");
         for (int k = 0; k < 4; k++, c += 5, l += 3) {
@@ -132,17 +140,24 @@ final class LobbyGeometry {
                 case LobbyMesh.SWAY -> all || (hangs ? y < high - .01f : y > low + .01f) ? 3 : 2;
                 default -> plain;
             };
-            out.putFloat(m.corners[c]).putFloat(y).putFloat(m.corners[c + 2])
+            out.putFloat(m.corners[c] + px).putFloat(y + py).putFloat(m.corners[c + 2] + pz)
                     .putFloat(u0 + du * m.corners[c + 3]).putFloat(v0 + dv * m.corners[c + 4])
                     .put(m.light[l]).put(m.light[l + 1]).put(m.light[l + 2]).put((byte) kind);
         }
     }
 
+    /** Up, down, +x, -x, +z, -z as {@link #facing} counts, and the numbers for the same ways when only that side is drawn. */
+    private static final int[] STRAIGHT = {64, 124, 119, 9, 69, 59}, SIDE = {65, 4, 120, 10, 80, 70};
+
     /** The last light byte of a flame: it glows, and is gone when its fire is out. */
     private static final int FLAME = 127;
 
-    /** Which way a quad faces as a number 4..124 (lobby.vsh reads it): the octahedron around the origin laid flat, 11 x 11 steps. */
-    static int facing(float[] c, int at) {
+    /**
+     * Which way a quad faces as a number 4..124 (lobby.vsh reads it): the octahedron around the origin laid flat, 11 x 11 steps.
+     * {@code side} = it is exactly straight and only drawn from the side it faces: six numbers of their own say that
+     * (the same six as in lobby.vsh); a slanted quad that would get one of them takes the straight one next to it.
+     */
+    static int facing(float[] c, int at, boolean side) {
         float ax = c[at + 5] - c[at], ay = c[at + 6] - c[at + 1], az = c[at + 7] - c[at + 2], bx = c[at + 15] - c[at], by = c[at + 16] - c[at + 1], bz = c[at + 17] - c[at + 2];
         float x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, all = Math.abs(x) + Math.abs(y) + Math.abs(z);
         if (all < 1e-9f) return 4 + 60;                     // no area: up
@@ -153,7 +168,9 @@ final class LobbyGeometry {
             z = (1 - Math.abs(x)) * (z < 0 ? -1 : 1);
             x = u;
         }
-        return 4 + Math.round((x + 1) * 5) * 11 + Math.round((z + 1) * 5);
+        int n = 4 + Math.round((x + 1) * 5) * 11 + Math.round((z + 1) * 5);
+        for (int i = 0; i < STRAIGHT.length; i++) if (n == (side ? STRAIGHT : SIDE)[i]) return (side ? SIDE : STRAIGHT)[i];
+        return n;
     }
 
     /** Adds one person; {@code out} must have room for {@code f.count} vertices. */

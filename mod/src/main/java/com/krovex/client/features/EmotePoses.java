@@ -16,12 +16,23 @@ import org.joml.Vector3f;
 public final class EmotePoses {
     private EmotePoses() {}
 
-    /** Length of each emote in seconds, same order as Outfits.EMOTE_KEYS. Never over 6 (the cape server forgets them then). */
+    /** Length of each emote in seconds, same order as Outfits.EMOTE_KEYS. Never over 6 (the cape server forgets them
+     *  then), except the dances: 8 is how long one runs where nothing keeps it going. */
     static final float[] SECONDS = {3.0f, 3.0f, 2.8f, 2.8f, 3.3f, 3.4f, 2.6f, 2.6f, 3.4f, 3.4f, 3.8f, 3.8f, 3.6f, 4.0f, 5.6f,
-            3.2f, 5.0f, 4.2f, 3.6f, 2.6f, 3.0f, 2.6f};
+            3.2f, 5.0f, 4.2f, 3.6f, 2.6f, 3.0f, 2.6f, 8, 8, 8, 8};
 
     /** Duo emotes (since 0.1.314): with a player facing you doing the same one, both hands meet (see {@link EmoteDuo}). */
     public static final int FIRST_DUO = 19;
+    public static boolean duo(int index) { return index >= FIRST_DUO && index < FIRST_DANCE; }
+
+    /** Party dances (since 0.1.355): they loop, and everybody's clock is the time of day, so all dancers are in step. */
+    public static final int FIRST_DANCE = 22;
+    public static boolean dance(int index) { return index >= FIRST_DANCE && index < SECONDS.length; }
+    /** One loop of a dance in seconds: 8 beats of half a second. It ends in the pose it starts with. */
+    public static final float LOOP = 4;
+    /** Where in the loop every dancer is right now (seconds since 1970, with fractions). */
+    public static float clock(double unixSeconds) { return (float) (unixSeconds - Math.floor(unixSeconds / LOOP) * LOOP); }
+
     /** When the hands meet, seconds into each duo emote (high five, handshake, fist bump). */
     public static final float[] CONTACT = {1.0f, .95f, .9f};
 
@@ -39,6 +50,7 @@ public final class EmotePoses {
         private float hipX, drop, hipZ, lift, spin;
         private float bodyPitch, bodyYaw, bodyRoll, headPitch, headYaw, headRoll, shrug;
         private final float[] foot = new float[6];                  // right x, z, up; left x, z, up
+        private float twistR, twistL;                               // legs turned about themselves (dances)
         private final Vector3f hips = new Vector3f();
         /** Duo emotes: the spot on the right arm that touches the other hand (pixels of the arm). */
         final Vector3f palm = new Vector3f();
@@ -46,6 +58,7 @@ public final class EmotePoses {
         public Rig() { for (int i = 0; i < 6; i++) { at[i] = new Vector3f(); turn[i] = new Quaternionf(); } }
 
         private void clear() {
+            twistR = twistL = 0;
             hipX = drop = hipZ = lift = spin = bodyPitch = bodyYaw = bodyRoll = headPitch = headYaw = headRoll = shrug = 0;
             feet(2.1f, 0, 2.1f, 0);
             java.util.Arrays.fill(length, 1);
@@ -138,6 +151,8 @@ public final class EmotePoses {
                 length[part] = Math.clamp(d.length() / 12, .66f, 1.1f);
                 d.normalize();
                 turn[part].rotationTo(0, 1, 0, d.x, d.y, d.z);
+                float twist = i == 0 ? twistR : twistL;
+                if (twist != 0) turn[part].rotateY(twist);
             }
             if (spin != 0) for (int i = 0; i < 6; i++) { at[i].rotateY(spin); turn[i].rotateLocalY(spin); }
         }
@@ -176,15 +191,17 @@ public final class EmotePoses {
         return k >= 1 ? 0 : .5f + .5f * cos(k * PI);
     }
 
-    /** How much of the emote shows at {@code t}: in from the normal pose and back to it. */
+    /** How much of the emote shows at {@code t}: in from the normal pose and back to it. A dance only comes in: whoever stops it fades it out. */
     public static float weight(int index, float t) {
+        if (dance(index)) return ease(t, 0, .35f);
         float len = SECONDS[index];
         return t <= 0 || t >= len ? 0 : ease(t, 0, .24f) * (1 - ease(t, len - .34f, len));
     }
 
     // ------------------------------------------------------------------ the emotes
 
-    /** Poses {@code r} for emote {@code index} at {@code t} seconds. {@code lookPitch / lookYaw}: where the player looks (radians). */
+    /** Poses {@code r} for emote {@code index} at {@code t} seconds. {@code lookPitch / lookYaw}: where the player looks (radians).
+     *  For a dance {@code t} is the {@link #clock}. */
     public static void pose(Rig r, int index, float t, float lookPitch, float lookYaw) { pose(r, index, t, lookPitch, lookYaw, null); }
 
     /** The same; {@code meet} = the one who joins a duo emote, null = nobody. */
@@ -213,6 +230,10 @@ public final class EmotePoses {
             case 16 -> sit(r, t);
             case 17 -> headbang(r, t);
             case 18 -> victory(r, t);
+            case 22 -> groove(r, beat(t));
+            case 23 -> shuffle(r, beat(t));
+            case 24 -> robot(r, beat(t));
+            case 25 -> disco(r, beat(t));
             default -> {
                 duo(r, index - FIRST_DUO, t, meet);
                 return;
@@ -694,5 +715,169 @@ public final class EmotePoses {
         r.toward(LEFT_ARM, v, () -> r.arm(LEFT_ARM, .62f, -1, -.18f - .06f * shake));
         r.toward(RIGHT_ARM, pumps, () -> r.arm(RIGHT_ARM, -.45f, -1 + 1.25f * pump, -.35f - .4f * pump));
         r.toward(LEFT_ARM, pumps, () -> r.hand(LEFT_ARM, r.onBody(6.3f, 10.2f, -1.4f)));
+    }
+
+    // ------------------------------------------------------------------ party dances: b = beats, 0 to 8, then from the start again
+
+    private static float beat(float t) { return (t - (float) Math.floor(t / LOOP) * LOOP) * 2; }
+
+    /** A value for each beat (the last one goes on to the first), moving in the last {@code move} of the beat before it. */
+    private static float keys(float b, float move, float[] v) {
+        int i = (int) b % v.length;
+        float k = ease(b - (int) b, 1 - move, 1);
+        return mix(v[i], v[(i + 1) % v.length], k);
+    }
+
+    /** The same for the direction of an arm (x, y, z for each beat, seen from the torso). */
+    private static void armKeys(Rig r, int part, float b, float move, float[] v) {
+        int i = (int) b % 8 * 3, n = (i + 3) % 24;
+        float k = ease(b - (int) b, 1 - move, 1);
+        r.arm(part, mix(v[i], v[n], k), mix(v[i + 1], v[n + 1], k), mix(v[i + 2], v[n + 2], k));
+    }
+
+    /** A foot that steps from spot to spot (x and z for each beat) and is in the air only on the way. */
+    private static void stepKeys(Rig r, int foot, float b, float move, float high, float[] x, float[] z) {
+        int i = (int) b % 8, n = (i + 1) % 8;
+        float way = Math.min(1, (Math.abs(x[n] - x[i]) + Math.abs(z[n] - z[i])) / 3);
+        r.foot[foot * 3] = keys(b, move, x);
+        r.foot[foot * 3 + 1] = keys(b, move, z);
+        r.foot[foot * 3 + 2] = high * way * arc(b - (int) b, 1 - move, 1);
+    }
+
+    /** 1 on the beat, 0 between two beats. */
+    private static float onBeat(float b) { return .5f + .5f * cos(b * 2 * PI); }
+
+    private static final float[] GROOVE_RX = {-2.4f, -7.4f, -7.4f, -7.4f, -2.4f, -2.4f, 3.2f, -2.4f}, GROOVE_LX = {2.4f, 2.4f, -3.2f, 2.4f, 2.4f, 7.4f, 7.4f, 7.4f},
+            GROOVE_RZ = {0, -.6f, -.6f, -.6f, 0, 0, -1.8f, 0}, GROOVE_LZ = {0, 0, -1.8f, 0, 0, -.6f, -.6f, -.6f},
+            GROOVE_HIP = {0, -3, -5.8f, -3, 0, 3, 5.8f, 3}, GROOVE_TURN = {0, .2f, .38f, .15f, 0, -.2f, -.38f, -.15f},
+            GROOVE_R = {.1f, 1, -.75f, -.9f, .5f, -.5f, -.75f, -1, -.35f, -.9f, .5f, -.4f, .1f, 1, -.75f, -.5f, .6f, -.8f, .3f, -.12f, -1, -.4f, .7f, -.6f},
+            GROOVE_L = {-.1f, 1, -.75f, .5f, .6f, -.8f, -.3f, -.12f, -1, .4f, .7f, -.6f, -.1f, 1, -.75f, .9f, .5f, -.5f, .75f, -1, -.35f, .9f, .5f, -.4f};
+
+    /** Groove: side step and touch, right and left, both arms swinging low past the knees and up to the side. Soft and round. */
+    private static void groove(Rig r, float b) {
+        float down = onBeat(b), late = b < .12f ? b + 7.88f : b - .12f;            // the head comes a little after the body
+        r.hipX = keys(b, .9f, GROOVE_HIP);
+        r.drop = .7f + 1.2f * down;
+        r.bodyYaw = keys(b, .9f, GROOVE_TURN);
+        r.bodyRoll = .045f * r.hipX * .6f + .06f * sin(b * PI / 2);
+        r.bodyPitch = .05f + .1f * down;
+        r.headYaw = 1.1f * keys(late, .9f, GROOVE_TURN);
+        r.headRoll = -.03f * keys(late, .9f, GROOVE_HIP);
+        r.headPitch = -.06f + .16f * onBeat(late);
+        r.shrug = .6f * (1 - down);
+        stepKeys(r, 0, b, .8f, 1.6f, GROOVE_RX, GROOVE_RZ);
+        stepKeys(r, 1, b, .8f, 1.6f, GROOVE_LX, GROOVE_LZ);
+        r.torso();
+        armKeys(r, RIGHT_ARM, b, .95f, GROOVE_R);
+        armKeys(r, LEFT_ARM, b, .95f, GROOVE_L);
+    }
+
+    /** One foot of the running step: p 0 to .5 through the air to the front, .5 to 1 sliding back over the floor. */
+    private static void run(Rig r, int foot, float p) {
+        p -= (float) Math.floor(p);
+        float k = p < .5f ? ease(p, 0, .42f) : 1 - ease(p, .5f, 1);
+        r.foot[foot * 3 + 1] = mix(4.2f, -4.6f, k);
+        r.foot[foot * 3 + 2] = p < .5f ? 4.2f * arc(p, 0, .46f) : 0;
+    }
+
+    /** Shuffle: four quick running steps on the spot, a kick to each side, then a whole turn on one foot. Fast feet, fists pumping. */
+    private static void shuffle(Rig r, float b) {
+        float kick = hold(b, 3.7f, 4.1f, 5.8f, 6.1f), turn = hold(b, 5.9f, 6.3f, 7.45f, 7.95f), run = 1 - Math.min(1, kick + turn);
+        float right = hold(b, 4.05f, 4.5f, 4.6f, 5), left = hold(b, 4.95f, 5.5f, 5.6f, 6), step = cos(b * PI);
+        r.lift = .9f * (1 - onBeat(b)) * (1 - turn) + .5f * turn;
+        r.drop = 1.1f + 1.1f * onBeat(b) - .8f * turn;
+        r.bodyPitch = .2f * run + .05f * kick;
+        r.hipZ = 1.2f * run;
+        r.hipX = 2 * right - 2 * left;
+        r.bodyRoll = .2f * right - .2f * left;
+        r.bodyYaw = .26f * step * run;
+        r.headPitch = -.1f * run + .1f * onBeat(b);
+        r.headYaw = .5f * right - .5f * left;
+        r.spin = 2 * PI * ease(b, 6.05f, 7.75f);
+        run(r, 0, b / 2);
+        run(r, 1, b / 2 + .5f);
+        float stay = 1 - run;
+        r.foot[0] = -2.3f - 6.4f * right + .6f * left;
+        r.foot[3] = 2.3f + 6.4f * left - .6f * right;
+        for (int i = 0; i < 2; i++) {
+            r.foot[i * 3 + 1] *= 1 - stay;
+            r.foot[i * 3 + 2] = r.foot[i * 3 + 2] * (1 - stay) + 4.2f * (i == 0 ? right : left);
+        }
+        r.foot[5] += 3 * turn;                             // the turn is on the right foot, the left one is pulled up
+        r.foot[4] -= 2.2f * turn;
+        r.twistR = -.5f * left;
+        r.twistL = .5f * right;
+        r.torso();
+        r.arm(RIGHT_ARM, -.25f, .75f - .45f * step, -.5f - .75f * step);
+        r.arm(LEFT_ARM, .25f, .75f + .45f * step, -.5f + .75f * step);
+        r.toward(RIGHT_ARM, kick, () -> r.arm(RIGHT_ARM, -.75f + .2f * right - .3f * left, .75f - .5f * left - .9f * right, -.45f));
+        r.toward(LEFT_ARM, kick, () -> r.arm(LEFT_ARM, .75f - .2f * left + .3f * right, .75f - .5f * right - .9f * left, -.45f));
+        r.toward(RIGHT_ARM, turn, () -> r.hand(RIGHT_ARM, r.onBody(-2.8f, 4.6f, -7)));
+        r.toward(LEFT_ARM, turn, () -> r.arm(LEFT_ARM, .55f, -1, -.12f));
+        r.toward(RIGHT_ARM, .8f * dip(b, 7.6f, .35f), () -> r.arm(RIGHT_ARM, -.35f, .4f, -1));     // round the body, not through it
+    }
+
+    private static final float[] ROBOT_R = {0, 0, -1, -.1f, 1, 0, 0, 0, -1, -1, 0, 0, -.2f, 1, 0, -.2f, 1, 0, -.2f, 1, 0, -1, 0, 0},
+            ROBOT_L = {.1f, 1, 0, 0, 0, -1, 0, 0, -1, 1, 0, 0, .2f, 1, 0, .2f, 1, 0, .2f, 1, 0, .1f, 1, 0},
+            ROBOT_TURN = {.4f, -.4f, 0, 0, 0, 0, 0, .25f}, ROBOT_HEAD = {-.6f, .6f, 0, .7f, 0, 0, 0, -.5f},
+            ROBOT_BEND = {0, 0, 0, -.06f, .85f, .85f, .55f, 0}, ROBOT_LEAN = {0, 0, 0, .12f, 0, 0, 0, -.1f},
+            ROBOT_RX = {-2.4f, -2.4f, -2.4f, -3.6f, -3.6f, -3.6f, -3.6f, -2.4f}, ROBOT_LX = {2.4f, 2.4f, 2.4f, 2.4f, 3.6f, 3.6f, 3.6f, 3.6f},
+            ROBOT_RZ = {-1.5f, 1.5f, 0, 0, 0, 0, 0, 0}, ROBOT_LZ = {1.5f, -1.5f, 0, 0, 0, 0, 0, 0};
+
+    /** Robot: every move is short and hard and stops dead with a shiver; then it runs down, the arms dangle, and it winds up again. */
+    private static void robot(Rig r, float b) {
+        float f = b - (int) b, shiver = (float) Math.exp(-9 * f) * sin(f * 40), half = b + .5f >= 8 ? b - 7.5f : b + .5f;
+        float dangle = hold(b, 3.75f, 4, 6.75f, 7);
+        r.bodyYaw = keys(b, .24f, ROBOT_TURN) + .035f * shiver;
+        r.bodyPitch = keys(b, .24f, ROBOT_BEND) + .03f * shiver;
+        r.bodyRoll = keys(b, .24f, ROBOT_LEAN);
+        r.headYaw = keys(half, .22f, ROBOT_HEAD);                                // the head turns between the beats
+        r.headPitch = .75f * r.bodyPitch + .06f * shiver;
+        r.headRoll = r.bodyRoll;
+        r.hipZ = 3 * r.bodyPitch;
+        r.drop = .4f + .35f * Math.abs(shiver) + .6f * dangle;
+        stepKeys(r, 0, b, .3f, 1.2f, ROBOT_RX, ROBOT_RZ);
+        stepKeys(r, 1, b, .3f, 1.2f, ROBOT_LX, ROBOT_LZ);
+        r.torso();
+        armKeys(r, RIGHT_ARM, b, .24f, ROBOT_R);
+        armKeys(r, LEFT_ARM, b, .24f, ROBOT_L);
+        // no power: the arms hang straight down from the bent shoulders and swing out
+        float swing = b < 4 ? 0 : .95f * (float) Math.exp(-.45f * (b - 4)) * sin((b - 4) * PI * 1.5f);
+        r.toward(RIGHT_ARM, dangle, () -> r.hand(RIGHT_ARM, r.spot(-.05f, 9, -.1f).add(0, 0, -9 * swing).add(r.at[RIGHT_ARM])));
+        r.toward(LEFT_ARM, dangle, () -> r.hand(LEFT_ARM, r.spot(.05f, 9, -.1f).add(0, 0, 9 * swing).add(r.at[LEFT_ARM])));
+        r.length[RIGHT_ARM] = r.length[LEFT_ARM] = 1;
+    }
+
+    private static final float[] DISCO_SIDE = {1, -.8f, 1, -.8f, 0, 0, -1, .8f},
+            DISCO_R = {-.9f, -1, -.35f, .62f, .75f, -1.25f, -.9f, -1, -.35f, .62f, .75f, -1.25f, 0, .3f, -1, 0, .3f, -1, -.5f, .8f, -.3f, -.6f, .7f, -.3f},
+            DISCO_L = {.6f, .7f, -.3f, .5f, .8f, -.3f, .6f, .7f, -.3f, .5f, .8f, -.3f, 0, .3f, -1, 0, .3f, -1, .9f, -1, -.35f, -.62f, .75f, -1.25f};
+
+    /** Disco: hip out, the finger up to the sky and down across to the other hip, arms rolling round each other, then the other side. */
+    private static void disco(Rig r, float b) {
+        float side = keys(b, .7f, DISCO_SIDE), down = onBeat(b), roll = hold(b, 3.3f, 3.9f, 5.2f, 5.8f);     // side: + = up on the right
+        float leftOne = hold(b, 5.2f, 5.9f, 7.2f, 7.9f), rightOne = 1 - Math.min(1, roll + leftOne);
+        float way = b * PI * 2;
+        r.hipX = 2.1f * side + 1.1f * roll * sin(b * PI);
+        r.drop = .9f + .8f * down + 1.3f * roll;
+        r.bodyRoll = -.15f * side;
+        r.bodyYaw = .2f * side;
+        r.bodyPitch = .04f - .1f * Math.max(0, Math.abs(side) - .82f) * 5 * (1 - roll) + .14f * roll;
+        r.headYaw = .55f * side + .25f * roll * sin(b * PI);
+        r.headPitch = -.16f * Math.max(0, side * (rightOne - leftOne)) * 2 + .1f * roll + .06f * down;
+        r.headRoll = -.1f * side;
+        // the weight is on one leg, the other foot is out on its toes
+        r.feet(4 + .9f * Math.max(0, side), -.7f * Math.max(0, side), 4 + .9f * Math.max(0, -side), -.7f * Math.max(0, -side));
+        r.foot[2] = 1 * Math.max(0, side) * (1 - down);
+        r.foot[5] = 1 * Math.max(0, -side) * (1 - down);
+        r.twistR = .35f * side;
+        r.twistL = .35f * side;
+        r.torso();
+        armKeys(r, RIGHT_ARM, b, .7f, DISCO_R);
+        armKeys(r, LEFT_ARM, b, .7f, DISCO_L);
+        r.toward(LEFT_ARM, rightOne, () -> r.hand(LEFT_ARM, r.onBody(6.6f, 10.2f, -1.4f)));                  // the other hand on the hip
+        r.toward(RIGHT_ARM, leftOne, () -> r.hand(RIGHT_ARM, r.onBody(-6.6f, 10.2f, -1.4f)));
+        r.toward(LEFT_ARM, .8f * dip(b, 7.42f, .4f), () -> r.arm(LEFT_ARM, .35f, .6f, -1));                 // round the body, not through it
+        r.toward(RIGHT_ARM, roll, () -> r.hand(RIGHT_ARM, r.onBody(-2.6f, 5.2f + 2.3f * sin(way), -7 + 2 * cos(way))));
+        r.toward(LEFT_ARM, roll, () -> r.hand(LEFT_ARM, r.onBody(2.6f, 5.2f - 2.3f * sin(way), -7 - 2 * cos(way))));
     }
 }

@@ -21,6 +21,7 @@ public final class ChatClicks {
 
     public static void register() {
         ChatView.register();
+        ChatMemory.register();
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
             if (!(screen instanceof ChatScreen)) return;
             ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {

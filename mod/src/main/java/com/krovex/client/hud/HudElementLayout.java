@@ -1,5 +1,7 @@
 package com.krovex.client.hud;
 
+import com.krovex.theme.json.Json;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -41,10 +43,91 @@ public final class HudElementLayout {
     public boolean visible() { return visible; }
     public void setVisible(boolean v) { this.visible = v; }
 
+    /** Everything about where and how an element sits, for undo. */
+    public record Place(Anchor anchor, float x, float y, float scale, float opacity, boolean visible) {}
+
+    public Place place() { return new Place(anchor, offsetXFraction, offsetYFraction, scale, opacity, visible); }
+
+    public void place(Place p) {
+        anchor = p.anchor;
+        offsetXFraction = p.x;
+        offsetYFraction = p.y;
+        scale = p.scale;
+        opacity = p.opacity;
+        visible = p.visible;
+    }
+
+    /** Back to the shipped place and size; whether it shows stays as it is. */
+    public void resetPlace() {
+        boolean shown = visible;
+        float o = opacity;
+        reset();
+        visible = shown;
+        opacity = o;
+    }
+
+    /** True when the element sits at its shipped place with its shipped size. */
+    public boolean atDefault() { return shipped() && scale == SHIPPED.get(elementId).scale; }
+
+    /** One untouched layout per element, to compare with (asked for every element in every frame). */
+    private static final Map<String, HudElementLayout> SHIPPED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** True at the shipped place, whatever the size. */
+    private boolean shipped() {
+        var d = SHIPPED.computeIfAbsent(elementId, HudElementLayout::new);
+        return d.anchor == anchor && d.offsetXFraction == offsetXFraction && d.offsetYFraction == offsetYFraction;
+    }
+
+    /**
+     * The places a new player starts with (default-setup.json), arranged on a screen {@link #H} GUI pixels high (1080p at
+     * GUI scale 2). They are not the shipped ones, and at GUI scale Auto ping sat on FPS and the held item on the hearts.
+     */
+    private static final class Setup {
+        static final int H = 540;
+        static final Map<String, HudElementLayout> PLACES = places();
+
+        @SuppressWarnings("unchecked")
+        private static Map<String, HudElementLayout> places() {
+            Map<String, HudElementLayout> all = new java.util.HashMap<>();
+            try (var in = HudElementLayout.class.getResourceAsStream("/assets/krovex-client/default-setup.json")) {
+                if (in != null && Json.parseObject(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).get("hud") instanceof Map<?, ?> hud
+                        && hud.get("elements") instanceof Map<?, ?> els)
+                    for (var e : els.entrySet()) if (e.getValue() instanceof Map<?, ?> v) all.put((String) e.getKey(), read((String) e.getKey(), (Map<String, Object>) v));
+            } catch (java.io.IOException | RuntimeException ignored) { }      // then they count as places put by hand
+            return all;
+        }
+    }
+
+    /** True at the place the default setup gave it, whatever the size. */
+    private boolean asSetUp() {
+        var d = Setup.PLACES.get(elementId);
+        return d != null && d.anchor == anchor && d.offsetXFraction == offsetXFraction && d.offsetYFraction == offsetYFraction;
+    }
+
+    /** Put here by hand: never taken for a shipped place, which has its own rule on small screens (it stays the same pixel). */
+    private void byHand() { if (shipped() || asSetUp()) offsetYFraction = Math.nextUp(offsetYFraction); }
+
     /** Resolves this layout to actual pixel coordinates for a given screen size and element size. */
     public int[] resolvePixelPosition(int screenWidth, int screenHeight, int elementWidth, int elementHeight) {
+        return resolvePixelPosition(screenWidth, screenHeight, elementWidth, elementHeight, 1);
+    }
+
+    /**
+     * The same on a picture of the screen, where one GUI pixel is {@code unit} pixels.
+     * A module keeps its size when the screen gets smaller, but shares of the screen move closer together: at 480 x 270 GUI
+     * pixels (1080p with GUI scale Auto; the design is 640 x 360) the shipped rows ran into each other. So a shipped place
+     * keeps the design's distance to the first one of its corner or, below the crosshair, of its column. Not at the top
+     * centre (it would reach the crosshair), and not CPS sideways (the hotbar). A place of the default setup keeps the
+     * height it has on the screen it was arranged for; sideways it stays a share (some of them hang near the middle).
+     */
+    public int[] resolvePixelPosition(int screenWidth, int screenHeight, int elementWidth, int elementHeight, float unit) {
         int x = (int) (offsetXFraction * screenWidth);
         int y = (int) (offsetYFraction * screenHeight);
+        if (anchor != Anchor.TOP_CENTER && shipped()) {
+            boolean column = anchor == Anchor.CENTER;
+            if (!column && !elementId.equals("cps-counter")) x = Math.max(x, apart(offsetXFraction * 1280, 14, screenWidth / 1280f, unit));
+            y = Math.max(y, apart(offsetYFraction * 720, column ? 60 : 14, screenHeight / 720f, unit));
+        } else if (anchor != Anchor.TOP_CENTER && asSetUp()) y = Math.max(y, (int) (offsetYFraction * Setup.H * unit));
         return switch (anchor) {
             case TOP_LEFT -> new int[]{x, y};
             case TOP_RIGHT -> new int[]{screenWidth - x - elementWidth, y};
@@ -53,6 +136,11 @@ public final class HudElementLayout {
             case TOP_CENTER -> new int[]{(screenWidth - elementWidth) / 2 + x, y};
             case CENTER -> new int[]{(screenWidth - elementWidth) / 2 + x, (screenHeight - elementHeight) / 2 + y};
         };
+    }
+
+    /** Pixels to a place {@code offset} design px in: {@code first} is a share of the screen, the rest stays as far as designed (0 = it is the first). */
+    private static int apart(float offset, float first, float share, float unit) {
+        return offset < first + .01f ? 0 : (int) (first * share + (offset - first) * .5f * unit);       // cut off like the shares are
     }
 
     /**
@@ -76,6 +164,7 @@ public final class HudElementLayout {
         else if (!left && top) { anchor = Anchor.TOP_RIGHT; offsetXFraction = clampFrac(screenWidth - newPixelX - elementWidth, screenWidth); offsetYFraction = clampFrac(newPixelY, screenHeight); }
         else if (left) { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = clampFrac(newPixelX, screenWidth); offsetYFraction = clampFrac(screenHeight - newPixelY - elementHeight, screenHeight); }
         else { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = clampFrac(screenWidth - newPixelX - elementWidth, screenWidth); offsetYFraction = clampFrac(screenHeight - newPixelY - elementHeight, screenHeight); }
+        byHand();
     }
 
     /**
@@ -122,7 +211,29 @@ public final class HudElementLayout {
 
     private float clampFrac(int pixels, int total) {
         if (total <= 0) return 0f;
-        return Math.max(0f, Math.min(1f, (float) pixels / total));
+        return Math.max(0f, Math.min(1f, exactFrac(pixels, total)));
+    }
+
+    /** The share of {@code total} that gives exactly {@code pixels} again ((float) 1/3 style rounding could lose one pixel). */
+    private static float exactFrac(int pixels, int total) {
+        if (total <= 0) return 0f;
+        float f = (float) pixels / total;
+        for (int i = 0; i < 4 && (int) (f * total) != pixels; i++) f = pixels > 0 ? Math.nextUp(f) : Math.nextDown(f);
+        return f;
+    }
+
+    /**
+     * Puts the element's top-left at exactly this pixel. One that hangs on the middle of the screen keeps doing so (a step
+     * up or down leaves it centred sideways); any other takes the nearest corner, like a drag.
+     */
+    public void moveTo(int x, int y, int screenWidth, int screenHeight, int elementWidth, int elementHeight) {
+        if (anchor != Anchor.TOP_CENTER && anchor != Anchor.CENTER) {
+            dragTo(x, y, screenWidth, screenHeight, elementWidth, elementHeight, 0);
+            return;
+        }
+        offsetXFraction = exactFrac(x - (screenWidth - elementWidth) / 2, screenWidth);
+        offsetYFraction = exactFrac(anchor == Anchor.CENTER ? y - (screenHeight - elementHeight) / 2 : y, screenHeight);
+        byHand();
     }
 
     /**
@@ -135,13 +246,14 @@ public final class HudElementLayout {
         this.offsetYFraction = 0.02f;
         float defaultScale = 1.0f;
         switch (elementId) {
-            // RedesignInGame.dc.html (1280 x 720 design = the GUI at scale 2): 14px margins, chips stacked 44px apart
+            // RedesignInGame.dc.html (1280 x 720 design = the GUI at scale 2): 14px margins, chips stacked 44px apart (they
+            // stay that far apart on smaller screens, see resolvePixelPosition)
             case "fps-counter" -> { offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
             case "ping" -> { offsetXFraction = 14f / 1280; offsetYFraction = 58f / 720; }
             case "coordinates" -> { offsetXFraction = 14f / 1280; offsetYFraction = 102f / 720; }
             case "compass" -> { anchor = Anchor.TOP_RIGHT; offsetYFraction = 0.02f; }
             case "clock" -> { anchor = Anchor.TOP_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 146f / 720; }
-            case "saturation" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 384f / 720; }   // above Armor Status
+            case "saturation" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 342f / 720; }   // above the held item
             case "combo-counter" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 60f / 720; }      // just under the crosshair
             case "totem-pops" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 148f / 720; }
             case "reach-display" -> { anchor = Anchor.CENTER; offsetXFraction = 0; offsetYFraction = 104f / 720; }
@@ -154,9 +266,11 @@ public final class HudElementLayout {
             case "music-widget" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 14f / 720; }
             case "keystrokes" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
             case "cps-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 196f / 1280; offsetYFraction = 14f / 720; }
-            case "equipped-item-indicator" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 78f / 720; }
-            case "armor-status" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 132f / 720; }
+            // four pieces are 188 high, the held item 80 (until 0.1.341 they covered each other: 132 and 78; saved layouts stay as they are)
+            case "equipped-item-indicator" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 254f / 720; }
+            case "armor-status" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 58f / 720; }
             case "item-counter" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 14f / 1280; offsetYFraction = 216f / 720; }   // above the keystrokes panel
+            case "inventory-hud" -> { anchor = Anchor.BOTTOM_RIGHT; offsetXFraction = 196f / 1280; offsetYFraction = 94f / 720; }   // between hotbar and keystrokes, above CPS
             case "toggle-sprint" -> { anchor = Anchor.BOTTOM_LEFT; offsetXFraction = 14f / 1280; offsetYFraction = 14f / 720; }
             case "hud-lyrics" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 14f / 720; }
             case "keybind-conflicts" -> { anchor = Anchor.TOP_CENTER; offsetXFraction = 0; offsetYFraction = 0.17f; }
@@ -178,6 +292,21 @@ public final class HudElementLayout {
     }
 
     public static HudElementLayout fromMap(String elementId, Map<String, Object> m) {
+        HudElementLayout layout = read(elementId, m);
+        if (m != null) for (var d : new HudElementLayout[] {SHIPPED.computeIfAbsent(elementId, HudElementLayout::new), Setup.PLACES.get(elementId)}) {
+            // from a share code: one still at such a place goes exactly there, or its rule for small screens is lost
+            if (d == null || layout.anchor != d.anchor || !asInCode(d.offsetXFraction, doubleOr(m, "offsetXFraction", 0.02))
+                    || !asInCode(d.offsetYFraction, doubleOr(m, "offsetYFraction", 0.02))) continue;
+            layout.offsetXFraction = d.offsetXFraction;
+            layout.offsetYFraction = d.offsetYFraction;
+        }
+        return layout;
+    }
+
+    /** Share codes round every number to four decimals (KxSnapshot.round); a saved file never does, so there this is false. */
+    private static boolean asInCode(float share, double read) { return read == Math.round(share * 10000.0) / 10000.0; }
+
+    private static HudElementLayout read(String elementId, Map<String, Object> m) {
         HudElementLayout layout = new HudElementLayout(elementId);
         if (m == null) return layout;
         if (m.get("anchor") instanceof String a) try { layout.anchor = Anchor.valueOf(a); } catch (IllegalArgumentException ignored) {}

@@ -172,6 +172,15 @@ public final class PackMix {
 
     /** The mixed pack. {@code logo}: the player's own cover, or null. {@code preview}: leaves out what the preview does not show (sounds). */
     public static PackBuilder.Result build(Map<Part, Path> picks, Recipe r, Vanilla van, Img logo, boolean preview, PackBuilder.Progress progress) throws IOException {
+        return build(picks, r, van, logo, null, preview, progress);
+    }
+
+    /** With {@code skin}: "Totem: my skin", which takes the place of the totem picked from a pack. */
+    public static PackBuilder.Result build(Map<Part, Path> all, Recipe r, Vanilla van, Img logo, TotemFigure.Skin skin, boolean preview, PackBuilder.Progress progress) throws IOException {
+        boolean mine = skin != null && r.b("totemSkin");
+        Map<Part, Path> picks = new EnumMap<>(Part.class);
+        picks.putAll(all);
+        if (mine) picks.remove(Part.TOTEM);
         PackBuilder.Result out = new PackBuilder.Result();
         Map<Path, MixSource> open = new LinkedHashMap<>();
         Job job = new Job(progress);
@@ -193,8 +202,10 @@ public final class PackMix {
         }
         out.files.add(meta(picks, r));
         if (!picks.isEmpty()) out.files.add(new PackBuilder.PackFile("mixed-from.txt", credits(picks).getBytes(StandardCharsets.UTF_8), null));
+        if (mine) for (PackBuilder.PackFile f : TotemFigure.files("", skin, 1, 1)) job.out.put(f.path, f);
         out.files.addAll(job.out.values());
         pictures(out, job, picks, van);
+        if (mine) out.rep.put("totem", Tex.of(TotemFigure.picture(skin, 48)));
         List<Tex> texes = new ArrayList<>();
         for (String k : List.of("sword", "mace", "spear", "totem", "axe", "chestplate")) if (out.rep.get(k) != null && texes.size() < 3) texes.add(out.rep.get(k));
         out.cover = logo != null ? logo : PackArt.cover(r, texes, false);

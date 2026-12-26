@@ -1,0 +1,176 @@
+{
+ "fps": 30,
+ "in": 48,
+ "out": 36,
+ "fade": 0.35,
+ "line": {
+  "y": 0.846,
+  "w": 0.15
+ },
+ "word": false,
+ "layers": [
+  {
+   "file": "base.jpg",
+   "role": "base"
+  },
+  {
+   "file": "halo.jpg",
+   "tint": "#B784FF",
+   "strength": 0.3103,
+   "role": "prog",
+   "order": "skyorder.png"
+  },
+  {
+   "file": "prog.jpg",
+   "tint": "#8A5BFF",
+   "strength": 0.2132,
+   "role": "prog",
+   "order": "order.png",
+   "rect": [
+    0.3375,
+    0.122222,
+    0.320833,
+    0.574074
+   ]
+  },
+  {
+   "file": "white.jpg",
+   "tint": "#ECE8FF",
+   "strength": 0.4612,
+   "role": "prog",
+   "order": "order.png",
+   "rect": [
+    0.3375,
+    0.122222,
+    0.320833,
+    0.574074
+   ]
+  },
+  {
+   "file": "glow.jpg",
+   "tint": "#3B17FF",
+   "strength": 0.1022,
+   "role": "light",
+   "rest": 1.0,
+   "breathe": [
+    0.35,
+    4.1,
+    0.0
+   ],
+   "rect": [
+    0.370833,
+    0.137037,
+    0.279167,
+    0.525926
+   ]
+  },
+  {
+   "file": "far.jpg",
+   "tint": "#BAA7FF",
+   "strength": 0.7972,
+   "role": "light",
+   "rest": 1.0,
+   "move": [
+    0.0035,
+    0.006,
+    9.7,
+    0.1
+   ],
+   "breathe": [
+    0.1,
+    7.3,
+    0.3
+   ]
+  },
+  {
+   "file": "near.jpg",
+   "tint": "#C1ADFF",
+   "strength": 0.7658,
+   "role": "light",
+   "rest": 1.0,
+   "move": [
+    -0.006,
+    0.0085,
+    7.9,
+    0.55
+   ],
+   "breathe": [
+    0.1,
+    6.1,
+    0.8
+   ]
+  },
+  {
+   "file": "crystal.jpg",
+   "tint": "#E9ADFF",
+   "strength": 0.8393,
+   "role": "light",
+   "rest": 1.0,
+   "move": [
+    0.0015,
+    0.011,
+    5.3,
+    0.0
+   ],
+   "breathe": [
+    0.13,
+    4.1,
+    0.0
+   ],
+   "rect": [
+    0.435417,
+    0.174074,
+    0.30625,
+    0.459259
+   ]
+  }
+ ],
+ "dots": [
+  {
+   "n": 34,
+   "rect": [
+    0.3,
+    0.15,
+    0.4,
+    0.6
+   ],
+   "size": [
+    0.0016,
+    0.004
+   ],
+   "rise": [
+    0.012,
+    0.035
+   ],
+   "drift": 0.008,
+   "tint": "#B79BFF",
+   "alpha": 0.55,
+   "twinkle": 3.1
+  },
+  {
+   "n": 46,
+   "rect": [
+    0,
+    0.05,
+    1,
+    0.95
+   ],
+   "size": [
+    0.0012,
+    0.0034
+   ],
+   "rise": [
+    0.006,
+    0.018
+   ],
+   "drift": 0.01,
+   "tint": "#C9C2FF",
+   "alpha": 0.4,
+   "twinkle": 4.3
+  }
+ ],
+ "drift": [
+  0,
+  0
+ ]
+}

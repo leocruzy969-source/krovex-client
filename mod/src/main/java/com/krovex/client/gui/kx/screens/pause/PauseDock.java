@@ -160,7 +160,7 @@ public final class PauseDock implements PauseLook {
 
         boolean sp = mc.getServer() != null;
         v.paused = sp && !mc.getServer().isRemote();
-        v.eyebrow = v.paused ? "Paused \u00b7 Singleplayer" : sp ? "Not paused \u00b7 LAN" : "Not paused \u00b7 Multiplayer";
+        v.eyebrow = v.paused ? "Paused \u00b7 Singleplayer" : sp ? "Not paused \u00b7 " + (com.krovex.client.features.HostWorld.hosting() ? "Hosting" : "LAN") : "Not paused \u00b7 Multiplayer";
         v.title = PauseNew.worldName(mc);
         String line = sp ? worldLine(mc) : PauseNew.serverLine(mc).replace(" \u00b7 ", ", ");
         v.line = line.isEmpty() ? "" : line + ".";
@@ -193,7 +193,8 @@ public final class PauseDock implements PauseLook {
         v.items.add(new Item("mods", "Modules", I_MODULES, 1.8f, true, () -> PauseNew.openMenu(screen, "Modules")));
         vanilla(v, "adv", "Advancements", I_STAR, b.adv());
         vanilla(v, "stats", "Statistics", I_STATS, b.stats());
-        vanilla(v, "lan", "Host World", I_HOST, b.lan());
+        if (sp) v.items.add(new Item("lan", com.krovex.client.features.HostWorld.label(), I_HOST, 1.8f, true, () -> PauseNew.hostWorld(screen)));
+        else vanilla(v, "lan", "Open to LAN", I_HOST, b.lan());
         if (EssentialCompat.loaded())
             v.items.add(new Item("essential", "Essential", PauseNew.I_ESSENTIAL, 1.8f, true, () -> KxHost.later(() -> EssentialCompat.open(screen))));
         for (ClickableWidget w : b.rest()) v.rest.add(new Extra(PauseNew.moreLabel(w), KxHost.active(w), () -> KxHost.press(w)));

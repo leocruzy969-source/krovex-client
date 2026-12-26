@@ -8,8 +8,10 @@ import com.krovex.client.features.FriendHighlight;
 import com.krovex.client.features.Friends;
 import com.krovex.client.features.Outfits;
 import com.krovex.client.features.Party;
+import com.krovex.client.features.PartySky;
 import com.krovex.client.features.Pets;
-import com.krovex.client.features.StreamerMode;
+import com.krovex.client.features.Privacy;
+import com.krovex.client.features.FriendWorld;
 import com.krovex.client.features.Trails;
 import com.krovex.client.gui.deck.LobbyPics.Px;
 import com.krovex.client.gui.kx.KxAccount;
@@ -35,18 +37,21 @@ final class LobbyFriends {
 
     /**
      * A friend. {@code line} = what they are doing; {@code last / lastAt / lastMine} = the newest message (lastAt 0 = none);
-     * {@code join} = the server you can join them on ("" = none), {@code invited} = they sent you that server.
+     * {@code join} = the server you can join them on ("" = none), {@code invited} = they sent you that server. Only for somebody who has not
+     * added you back: {@code left} = how many messages you may still send them, {@code closed} = they take none.
      */
     record Pal(String uuid, String name, SkinTextures skin, boolean mutual, boolean online, String line, long ago, boolean offlineAccount, int unread,
-               String last, long lastAt, boolean lastMine, String join, boolean invited, With party) {}
+               String last, long lastAt, boolean lastMine, String join, boolean invited, With party, int left, boolean closed) {
+        boolean writable() { return mutual || left > 0 && !closed; }
+    }
 
-    /** Somebody who added you. */
-    record Asker(String uuid, String name, SkinTextures skin, boolean offlineAccount) {}
+    /** Somebody who added you, and what they wrote with it (at most two messages). */
+    record Asker(String uuid, String name, SkinTextures skin, boolean offlineAccount, List<Friends.Message> messages) {}
 
     record Member(String uuid, String name, SkinTextures skin, String line, boolean online, boolean leader, boolean you) {}
 
-    /** {@code join} = the server the leader is on ("" = none). A party you did not start only knows its leader. */
-    record Group(boolean leading, String leaderName, List<Member> members, String join) {}
+    /** {@code members} = everybody, the leader first. {@code join} = the server the leader is on, {@code sky} = the name of the sky they share ("" = none). */
+    record Group(boolean leading, String leaderName, List<Member> members, String join, String sky) {}
 
     /** What a friend wears; names, "" = nothing. {@code cape} = texture of the cape or null. */
     record Outfit(String capeName, String wings, String hat, String pet, String trail, Identifier cape) {
@@ -60,7 +65,11 @@ final class LobbyFriends {
         boolean on, loaded;
         Link link = Link.OK;
         String linkLabel = "", linkDetail = "", note = "", status = "";
-        boolean showServer = true, notify = true, chatLines = true, highlight = true;
+        boolean showServer = true, notify = true, chatLines = true, highlight = true, partySky, walkIn;
+        /** What the server keeps for you; {@code privacyKnown} false = it has not told yet, so it cannot be changed. */
+        boolean privacyKnown, hidden, messageRequests = true;
+        /** You play with an offline account: only friends can be written to. */
+        boolean offlineMe;
         /** The server you are on and may invite friends to ("" = none). */
         String here = "";
         final List<Pal> friends = new ArrayList<>();
@@ -73,7 +82,7 @@ final class LobbyFriends {
         }
     }
 
-    enum Switch { FRIENDS, SERVER, NOTIFY, CHAT, HIGHLIGHT }
+    enum Switch { FRIENDS, SERVER, NOTIFY, CHAT, HIGHLIGHT, HIDDEN, REQUESTS, PARTY_SKY, WALK_IN }
 
     interface Act {
         Data data();
@@ -81,6 +90,11 @@ final class LobbyFriends {
         void add(String nameOrUuid);
         void ignore(String uuid);
         void remove(String uuid);
+        void block(String uuid, String name);
+        void unblock(String uuid);
+        /** Everybody you blocked, null = not known yet. Asked every frame while the list shows. */
+        List<Privacy.Blocked> blocked();
+        SkinTextures skin(String uuid);
         void party(Pal p);
         void acceptParty(String uuid);
         void declineParty(String uuid);
@@ -140,13 +154,19 @@ final class LobbyFriends {
             d.notify = Friends.notifyOnline();
             d.chatLines = FriendChat.chatLines();
             d.highlight = FriendHighlight.flag();
+            d.partySky = PartySky.on();
+            d.walkIn = com.krovex.client.lobby.live.LobbyLive.walkIn();
+            d.privacyKnown = Privacy.known();
+            d.hidden = Privacy.get(Privacy.Choice.APPEAR_OFFLINE);
+            d.messageRequests = Privacy.get(Privacy.Choice.MESSAGE_REQUESTS);
+            d.offlineMe = CapeSync.offlineAccount();
             d.here = Friends.inviteAddress();
-            for (Friends.Friend f : Friends.friends()) d.friends.add(pal(f));
+            for (Friends.Friend f : Friends.friends()) if (!Privacy.isBlocked(f.uuid())) d.friends.add(pal(f));
             d.friends.sort(Comparator.comparingInt((Pal p) -> !p.mutual() ? 2 : p.online() ? 0 : 1)
                     .thenComparingLong(p -> p.mutual() && !p.online() ? p.ago() < 0 ? Long.MAX_VALUE : p.ago() / 60_000 : 0).thenComparing(Pal::name, String.CASE_INSENSITIVE_ORDER));
             for (Friends.Request r : Friends.requests())
-                if (LobbyNotes.waits(r.uuid())) d.requests.add(new Asker(r.uuid(), r.name(), LobbyNotes.skin(r.uuid()), r.offline()));
-            if (Party.inParty()) d.group = group(d);
+                if (LobbyNotes.waits(r.uuid())) d.requests.add(new Asker(r.uuid(), r.name(), LobbyNotes.skin(r.uuid()), r.offline(), r.messages()));
+            d.group = group(d);
             return d;
         }
 
@@ -155,42 +175,57 @@ final class LobbyFriends {
             Friends.Message m = null;
             try { if (!l.isEmpty()) m = l.get(l.size() - 1); } catch (IndexOutOfBoundsException ignored) { }   // the list lives on another thread
             Friends.Message inv = f.mutual() ? Friends.activeInvite(f.uuid()) : null;
-            boolean invited = inv != null && FriendChat.joinable(inv.text());
-            String join = invited ? inv.text() : f.mutual() && f.online() && joinable(f.server()) ? f.server() : "";
-            With with = !f.mutual() ? With.NO : Party.with(f.uuid()) ? With.IN : Party.invitedBy(f.uuid()) ? With.ASKED
+            String world = FriendWorld.join(f);
+            boolean server = world.isEmpty() && inv != null && FriendChat.joinable(inv.text()), invited = server || FriendWorld.invited(f.uuid()) && !world.isEmpty();
+            String join = server ? inv.text() : FriendChat.joinOf(f);
+            With with = together(f.uuid()) ? With.IN : !f.mutual() ? With.NO : Party.invitedBy(f.uuid()) ? With.ASKED
                     : !f.online() || !Party.leader().isEmpty() ? With.NO : Party.invited(f.uuid()) ? With.WAITING : With.CAN;
             return new Pal(f.uuid(), f.name(), LobbyNotes.skin(f.uuid()), f.mutual(), f.online(), line(f), f.agoMs(), f.offline(), Friends.unread(f.uuid()),
-                    m == null ? "" : m.invite() ? m.mine() ? "You sent an invite" : "Invited you to a server" : m.text(), m == null ? 0 : m.at(), m != null && m.mine() && !m.invite(), join, invited, with);
+                    m == null ? "" : m.invite() ? m.mine() ? "You sent an invite" : "Invited you to a server" : m.text(), m == null ? 0 : m.at(), m != null && m.mine() && !m.invite(), join, invited, with,
+                    f.mutual() ? 0 : Math.max(0, f.left() - LobbyOutbox.underway(f.uuid())), f.closed());
+        }
+
+        private static boolean together(String uuid) {
+            UUID id = LobbyNotes.uuid(uuid);
+            return Party.with(uuid) || id != null && Party.isMember(id);
         }
 
         private static String line(Friends.Friend f) {
             if (!f.mutual()) return "Waiting for them to add you back";
             if (!f.online()) return f.agoMs() >= 0 ? "Last online " + LobbySocial.ago(f.agoMs()) : "Offline";
+            String lobby = LobbyTogether.line(f.uuid(), f.server());
+            if (!lobby.isEmpty()) return lobby;
             return switch (f.server()) {
                 case "" -> "Online";
                 case "Singleplayer" -> "Playing singleplayer";
                 case "Realms" -> "Playing on Realms";
-                default -> "Playing on " + StreamerMode.friend(f.server());
+                default -> FriendWorld.line(f.server());
             };
         }
 
-        private static boolean joinable(String server) { return !server.equals("Singleplayer") && !server.equals("Realms") && FriendChat.joinable(server); }
-
-        private Group group(Data d) {
+        /** Your party, null = none. */
+        private static Group group(Data d) {
             List<Member> l = new ArrayList<>();
-            boolean leading = Party.leading();
-            if (leading) l.add(new Member("", KxAccount.name(), KxAccount.skin(), "You", true, true, true));
-            Map<String, String> others = leading ? Party.members() : Map.of(Party.leader(), Party.leaderName());
-            for (var e : others.entrySet()) {
-                Pal p = d.pal(e.getKey());
-                l.add(new Member(e.getKey(), e.getValue(), LobbyNotes.skin(e.getKey()), p == null ? "" : p.line(), p != null && p.online(), !leading, false));
+            for (Party.Member m : Party.everyone()) {
+                Pal p = m.you() ? null : d.pal(m.uuid());
+                String line = m.you() ? "You" : p == null ? "Not on your friends list" : p.line();
+                l.add(new Member(m.you() ? "" : m.uuid(), m.you() ? KxAccount.name() : m.name(), m.you() ? KxAccount.skin() : LobbyNotes.skin(m.uuid()), line, m.you() || p != null && p.online(), m.leader(), m.you()));
             }
-            if (!leading) l.add(new Member("", KxAccount.name(), KxAccount.skin(), "You", true, false, true));
+            if (l.isEmpty()) return null;
+            boolean leading = Party.leading();
             String at = leading ? "" : Party.leaderAddress();
-            return new Group(leading, leading ? "" : Party.leaderName(), l, FriendChat.joinable(at) ? at : "");
+            return new Group(leading, leading ? "" : Party.leaderName(), l, FriendChat.joinable(at) ? at : "", leading ? "" : PartySky.name());
         }
 
         @Override public void set(Switch s, boolean on) {
+            at = 0;
+            switch (s) {
+                case HIDDEN -> { Privacy.set(Privacy.Choice.APPEAR_OFFLINE, on); return; }
+                case REQUESTS -> { Privacy.set(Privacy.Choice.MESSAGE_REQUESTS, on); return; }
+                case PARTY_SKY -> { PartySky.set(on); return; }
+                case WALK_IN -> { LobbyTogether.walkIn(on); return; }
+                default -> { }
+            }
             var store = KrovexClientMod.moduleStateStore();
             if (store == null) return;
             store.stateFor("capes").setFlag(switch (s) {
@@ -198,24 +233,32 @@ final class LobbyFriends {
                 case SERVER -> "friendsServer";
                 case NOTIFY -> "friendsNotify";
                 case CHAT -> "friendsChat";
-                case HIGHLIGHT -> "friendsHighlight";
+                default -> "friendsHighlight";
             }, on);
             store.save();
             if (s == Switch.FRIENDS && on) Friends.refresh();
-            at = 0;
         }
 
-        /** A name you typed, or the id of somebody who asked. */
+        /** A name you typed, or the id of somebody who asked or plays in your party. */
         @Override public void add(String v) {
-            Asker asked = null;
-            for (Asker a : data.requests) if (a.uuid().equals(v)) asked = a;
-            if (asked != null) LobbyNotes.accept(v, asked.name());
+            String known = null, met = null;
+            if (data.group != null) for (Member m : data.group.members()) if (m.uuid().equals(v)) met = m.name();
+            for (Asker a : data.requests) if (a.uuid().equals(v)) known = a.name();
+            if (known != null) LobbyNotes.accept(v, known);
+            else if (met != null) LobbyNotes.request(v, met);
             else Friends.add(v);
             at = 0;
         }
 
         @Override public void ignore(String uuid) { LobbyNotes.ignore(uuid); at = 0; }
         @Override public void remove(String uuid) { Friends.remove(uuid); at = 0; }
+        @Override public void block(String uuid, String name) { Privacy.block(uuid, name); LobbyNotes.changed(); at = 0; }
+        @Override public void unblock(String uuid) { Privacy.unblock(uuid); LobbyNotes.changed(); at = 0; }
+        @Override public List<Privacy.Blocked> blocked() {
+            List<Privacy.Blocked> l = Privacy.blocked();
+            return Privacy.blockedKnown() ? l : null;
+        }
+        @Override public SkinTextures skin(String uuid) { return LobbyNotes.skin(uuid); }
         @Override public void party(Pal p) { Party.invite(p.uuid(), p.name()); at = 0; }
         @Override public void acceptParty(String uuid) { Party.accept(uuid); LobbyNotes.changed(); at = 0; }
         @Override public void declineParty(String uuid) { Party.decline(uuid); LobbyNotes.changed(); at = 0; }
@@ -239,7 +282,7 @@ final class LobbyFriends {
         }
 
         @Override public List<Friends.Message> messages(String uuid) { return LobbyOutbox.with(uuid, Friends.conversation(uuid)); }
-        @Override public void send(String uuid, String text) { LobbyOutbox.send(uuid, text); }
+        @Override public void send(String uuid, String text) { LobbyOutbox.send(uuid, text); at = 0; }
         @Override public String error(String uuid) { return FriendChat.errorFor(uuid); }
         @Override public void opened() { at = 0; if (Friends.on()) Friends.refresh(); }
         @Override public void closed() { Friends.setChatOpen((String) null); talking = null; pixels.clear(); }

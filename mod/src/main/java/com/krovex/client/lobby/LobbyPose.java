@@ -126,10 +126,15 @@ final class LobbyPose {
      * upper body. {@code meet} = the one who joins a high five, null = nobody. False when it is over.
      */
     boolean emote(int index, float s, float much, float sit, float headPitch, float headYaw, EmoteDuo.Meet meet) {
+        return emote(index, s, s, much, sit, headPitch, headYaw, meet);
+    }
+
+    /** The same with a clock of its own for the steps: a dance is where the wall clock says, {@code s} only fades it in. */
+    boolean emote(int index, float s, float step, float much, float sit, float headPitch, float headYaw, EmoteDuo.Meet meet) {
         if (rig == null) return false;
         float w = EmotePoses.weight(index, s) * much;
         if (w <= 0) return s < .1f;
-        EmotePoses.pose(rig, index, s, headPitch, headYaw, meet);
+        EmotePoses.pose(rig, index, step, headPitch, headYaw, meet);
         boolean seated = sit > .5f;
         for (int i = 0; i < 6; i++) {
             if (seated && (i == BODY || i >= RIGHT_LEG)) continue;

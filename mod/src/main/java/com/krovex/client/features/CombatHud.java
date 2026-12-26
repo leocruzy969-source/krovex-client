@@ -51,6 +51,7 @@ public final class CombatHud {
      * other player who pops within 8 blocks).
      */
     public static void totemPop(net.minecraft.entity.Entity entity) {
+        TotemEffects.pop(entity);                                     // also while the counter is off
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || !(entity instanceof PlayerEntity p) || !Features.on(POPS)
                 || Stage.active() || mc.currentScreen instanceof com.krovex.client.gui.kx.screens.KxSizePreviewScreen) return;

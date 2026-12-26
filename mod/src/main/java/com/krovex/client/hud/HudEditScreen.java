@@ -6,13 +6,15 @@ import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Text;
 import com.krovex.client.gui.MenuStyle;
 
 /**
  * The live HUD editor: no backdrop, the game keeps running behind it, and every element is drawn by the real HUD code
  * (sample values where the game has nothing to show). Only the HUD modules that are switched on appear. Drag an element
- * to move it; drag one of the corner handles of the selected element (or scroll, or - / +) to resize it.
+ * to move it; drag one of the corner handles of the selected element (or scroll, or - / +) to resize it. The arrow keys
+ * move the selected one pixel by pixel, Ctrl+Z / Ctrl+Y go through what was done (HudHistory).
  */
 public final class HudEditScreen extends Screen {
     private final HudProfileStore profileStore;
@@ -35,6 +37,15 @@ public final class HudEditScreen extends Screen {
     private boolean guideCentreX, guideCentreY;
     private static final int SNAP = 4;            // GUI px
     private static final int GUIDE = 0xFFF0ABFC;
+    /** Where the element was when the drag or resize started (for undo). */
+    private HudElementLayout.Place before;
+    /** "Reset" beside the name of the selected element, as drawn last; null when it is not there. */
+    private Rectangle resetBox;
+    /** The whole tag with the name, as drawn last: a click just beside "Reset" does nothing. */
+    private Rectangle tagBox;
+    /** What the last undo / redo did, shown for a moment. */
+    private String note;
+    private long noteAt, saveAt;
 
     public HudEditScreen(HudProfileStore profileStore) { this(profileStore, null); }
 
@@ -54,8 +65,8 @@ public final class HudEditScreen extends Screen {
         addDrawableChild(ButtonWidget.builder(sharpDone ? Text.empty() : MenuStyle.lettering(Text.literal(DONE), false), button -> close())
                 .dimensions(width / 2 - 50, height - 28, 100, 20).build());
         addDrawableChild(MenuStyle.button("Layouts", width / 2 - 122, height - 28, 64, 20, MenuStyle.CARD, () -> {
+            finish();
             save();                                          // the window can switch this config to another layout
-            dragging = resizing = null;
             com.krovex.client.gui.deck.DeckHudLayoutsScreen.open();
         }));
         addDrawableChild(MenuStyle.button("-", width / 2 + 60, height - 28, 22, 20, MenuStyle.CARD, () -> resize(selected, -STEP)));
@@ -68,9 +79,65 @@ public final class HudEditScreen extends Screen {
         var layout = profile.layoutFor(id);
         float next = Math.clamp(Math.round((layout.scale() + delta) * 20f) / 20f, MIN_SCALE, MAX_SCALE);
         if (next == layout.scale()) return;
+        var was = layout.place();
         layout.setScale(next);
+        remember(id, was, "size");
+        save();
+    }
+
+    private void remember(String id, HudElementLayout.Place was, String burst) {
+        HudHistory.of(profile).record(profile, id, was, burst, System.nanoTime());
+        dirty = true;
+    }
+
+    /** Arrow keys: exactly this many pixels, from where the element is seen, never off the screen. */
+    private void nudge(String id, int dx, int dy) {
+        Rectangle b = bounds.get(id);
+        if (b == null) return;
+        int x = Math.clamp(b.x + dx, 0, Math.max(0, width - b.width)), y = Math.clamp(b.y + dy, 0, Math.max(0, height - b.height));
+        if (x == b.x && y == b.y) return;
+        var layout = profile.layoutFor(id);
+        var was = layout.place();
+        layout.moveTo(x, y, width, height, b.width, b.height);
+        b.setLocation(x, y);                                 // a second key press before the next frame goes on from here
+        remember(id, was, "move");
+        saveAt = System.nanoTime() + 250_000_000L;           // a held key writes the file once, not at every step
+    }
+
+    /** Only this element: its shipped place and size. */
+    private void reset(String id) {
+        var layout = profile.layoutFor(id);
+        var was = layout.place();
+        layout.resetPlace();
+        remember(id, was, null);
+        save();
+    }
+
+    private void travel(boolean back) {
+        var history = HudHistory.of(profile);
+        String id = back ? history.undo(profile) : history.redo(profile);
+        note = id == null ? back ? "Nothing to undo" : "Nothing to redo"
+                : (back ? "Undone: " : "Done again: ") + (id.isEmpty() ? "Reset layout" : HudEditSession.name(id));
+        noteAt = System.nanoTime();
+        if (id == null) return;
+        if (!id.isEmpty()) selected = id;
         dirty = true;
         save();
+    }
+
+    @Override public boolean keyPressed(KeyInput input) {
+        boolean busy = dragging != null || resizing != null;
+        int go = HudEditSession.shortcut(input.key(), input.modifiers());
+        if (go != 0) {
+            if (!busy) travel(go == 1);
+            return true;
+        }
+        if (selected != null && (input.isLeft() || input.isRight() || input.isUp() || input.isDown())) {
+            int step = input.hasShift() ? 10 : 1;
+            if (!busy) nudge(selected, input.isLeft() ? -step : input.isRight() ? step : 0, input.isUp() ? -step : input.isDown() ? step : 0);
+            return true;
+        }
+        return super.keyPressed(input);
     }
 
     private String widgetAt(double x, double y) {
@@ -104,6 +171,7 @@ public final class HudEditScreen extends Screen {
     @Override public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {}
 
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        if (saveAt != 0 && System.nanoTime() > saveAt) { saveAt = 0; save(); }
         bounds.clear();
         if (client != null) KrovexHudOverlay.renderEditor(context, client, profile, bounds);
         for (var item : bounds.entrySet()) {
@@ -129,6 +197,7 @@ public final class HudEditScreen extends Screen {
                 context.drawText(textRenderer, pct, tx, ty, 0xFFFFFFFF, false);
             }
         }
+        nameTag(context, mouseX, mouseY);
         if (dragging != null) {                             // alignment guides
             if (guideX >= 0) context.fill(guideX, 0, guideX + 1, height, GUIDE);
             if (guideY >= 0) context.fill(0, guideY, width, guideY + 1, GUIDE);
@@ -139,12 +208,22 @@ public final class HudEditScreen extends Screen {
                 context.drawText(textRenderer, t, tx, ty, GUIDE, false);
             }
         }
+        if (note != null && dragging == null) {
+            if (System.nanoTime() - noteAt > 1_600_000_000L) note = null;
+            else {
+                int tw = MenuStyle.sharpWidth(note, false);
+                context.fill(width / 2 - tw / 2 - 4, 3, width / 2 + tw / 2 + 4, 17, 0xC0000000);
+                MenuStyle.sharpText(context, note, width / 2, 6, 0xFFFFFFFF, false, false, true);
+            }
+        }
         // Theme-font text goes through MenuStyle.sharpText: the same drawing as before at GUI scale 1 / 2, sharp at 3 / 4
         if (bounds.isEmpty()) MenuStyle.sharpText(context, "No HUD modules are switched on. Turn some on in Modules.",
                 width / 2, height / 2 - 4, 0xFFFFFFFF, false, true, true);
         MenuStyle.sharpText(context,
                 "Drag to move  \u00b7  drag a corner, scroll or - / + to resize  \u00b7  pink lines show when it is centered or lined up",
                 width / 2, height - 42, 0xFFFFFFFF, false, true, true);
+        MenuStyle.sharpText(context, "Arrow keys move it by 1, with Shift by 10  \u00b7  Ctrl+Z to undo, Ctrl+Y to redo",
+                width / 2, height - 53, 0xFFFFFFFF, false, true, true);
         String label = selected == null ? "Click a widget to select it"
                 : "Size " + Math.round(profile.layoutFor(selected).scale() * 100) + "%";
         MenuStyle.sharpText(context, label, width / 2 + 114, height - 22, 0xFFFFFFFF, false, true, false);
@@ -152,11 +231,48 @@ public final class HudEditScreen extends Screen {
         if (sharpDone) MenuStyle.sharpText(context, DONE, width / 2, height - 28 + 6, 0xFFFFFFFF, false, true, true);
     }
 
+    /** The name of the selected element with its "Reset", above it or where there is room; not while it is dragged. */
+    private void nameTag(DrawContext context, int mouseX, int mouseY) {
+        resetBox = tagBox = null;
+        Rectangle b = selected == null || dragging != null || resizing != null ? null : bounds.get(selected);
+        if (b == null) return;
+        String name = HudEditSession.name(selected);
+        int nw = MenuStyle.sharpWidth(name, false), rw = MenuStyle.sharpWidth("Reset", false) + 8, w = nw + rw + 11, h = 15;
+        int gap = HANDLE + 3, mid = Math.clamp(b.x + b.width / 2 - w / 2, 2, Math.max(2, width - w - 2));
+        int side = Math.clamp(b.y + b.height / 2 - h / 2, 2, Math.max(2, height - h - 2));
+        int[][] spots = {{mid, b.y - h - gap}, {mid, b.y + b.height + gap}, {b.x + b.width + gap, side}, {b.x - w - gap, side}};
+        Rectangle at = null;
+        for (int[] p : spots) {                              // the first one on the screen that covers no other element
+            Rectangle r = new Rectangle(p[0], p[1], w, h);
+            if (p[0] < 2 || p[1] < 2 || p[0] + w > width - 2 || p[1] + h > height - 2) continue;
+            if (at == null) at = r;
+            if (bounds.values().stream().noneMatch(r::intersects)) { at = r; break; }
+        }
+        int x = at == null ? mid : at.x, y = at == null ? Math.max(2, b.y + gap) : at.y;   // as big as the screen: on the element itself
+        context.fill(x, y, x + w, y + h, 0xC0000000);
+        if (at != null) tagBox = new Rectangle(x, y, w, h);
+        MenuStyle.sharpText(context, name, x + 5, y + 4, 0xFFFFFFFF, false, false, false);
+        boolean can = !profile.layoutFor(selected).atDefault();
+        Rectangle r = new Rectangle(x + w - rw - 2, y + 2, rw, h - 4);
+        boolean over = can && r.contains(mouseX, mouseY);
+        context.fill(r.x, r.y, r.x + r.width, r.y + r.height, over ? 0xFFAB78FF : can ? 0x40FFFFFF : 0x18FFFFFF);
+        MenuStyle.sharpText(context, "Reset", r.x + 4, y + 4, over ? 0xFF17101E : can ? 0xFFFFFFFF : 0x80FFFFFF, false, false, false);
+        if (can) resetBox = r;
+    }
+
     @Override public boolean mouseClicked(Click click, boolean doubleClick) {
         if (super.mouseClicked(click, doubleClick)) return true;
         if (click.button() != 0) return false;
+        if (selected != null && resetBox != null && resetBox.contains(click.x(), click.y())) {
+            reset(selected);
+            resetBox = null;
+            return true;
+        }
+        if (tagBox != null && tagBox.contains(click.x(), click.y()) && !onHandle(click.x(), click.y())
+                && widgetAt(click.x(), click.y()) == null) return true;
         if (onHandle(click.x(), click.y())) {
             Rectangle b = bounds.get(selected);
+            before = profile.layoutFor(selected).place();
             resizing = selected;
             resizeScale = profile.layoutFor(selected).scale();
             resizeCx = b.getCenterX();
@@ -170,6 +286,7 @@ public final class HudEditScreen extends Screen {
             dragging = item.getKey();
             selected = dragging;
             dragBounds = box;
+            before = profile.layoutFor(dragging).place();
             offsetX = (int) click.x() - box.x;
             offsetY = (int) click.y() - box.y;
             return true;
@@ -222,17 +339,21 @@ public final class HudEditScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(Click click) {
-        if (resizing != null) {
-            resizing = null;
-            save();
-            return true;
-        }
-        if (dragging == null) return super.mouseReleased(click);
-        dragging = null;
+        if (resizing == null && dragging == null) return super.mouseReleased(click);
+        finish();
+        return true;
+    }
+
+    /** Ends a drag or resize: one step to undo, however far it went. */
+    private void finish() {
+        String id = resizing != null ? resizing : dragging;
+        if (id == null) return;
+        if (before != null && !before.equals(profile.layoutFor(id).place())) remember(id, before, null);
+        before = null;
+        resizing = dragging = null;
         guideX = guideY = -1;
         guideCentreX = guideCentreY = false;
         save();
-        return true;
     }
 
     private void save() {
@@ -242,6 +363,7 @@ public final class HudEditScreen extends Screen {
     }
 
     @Override public void removed() {
+        finish();                                        // closed in the middle of a drag
         save();
         HudEditSession.end();
         super.removed();

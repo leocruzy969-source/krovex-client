@@ -24,6 +24,7 @@ import java.util.function.UnaryOperator;
  */
 final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
     static final String KEY = "friends.launcher";
+    private static final String DELETED = "friends.deleted";
     private static final int REFRESH_MS = 60_000, MAX_ROWS = 6, MAX_REQUESTS = 4;
 
     // shared by every Home rebuild, so coming back to Home shows the last list at once and does not ask again early
@@ -136,12 +137,30 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
             SwingUtilities.invokeLater(() -> {
                 busy = false;
                 if (!prefs.flag(KEY, false)) { last = null; LauncherFriends.forget(); }
+                else if (shown.state() == LauncherFriends.State.DELETED) deleted(who);
                 else last = shown;
                 rebuild();
             });
         }, "krovex-friends");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    /** The data was deleted in the game: this card goes off once. When the player has switched it on since then, it is used again. */
+    private void deleted(MicrosoftAccount who) {
+        String when = who.accountId() + ":" + LauncherFriends.deletedAt(who);
+        last = null;
+        if (when.equals(prefs.text(DELETED, ""))) {
+            LauncherFriends.useAgain(who);
+            SwingUtilities.invokeLater(() -> refresh(true));
+            return;
+        }
+        Properties changes = new Properties();
+        changes.setProperty(KEY, "false");
+        changes.setProperty(DELETED, when);
+        try { prefs.save(changes); } catch (java.io.IOException ignored) { }
+        LauncherFriends.forget();
+        timer.stop();
     }
 
     private void turnOn() {
@@ -205,6 +224,7 @@ final class FriendsCard extends com.krovex.launcher.ui.deck.DeckCard {
                     case LIMIT -> "Your friends list is full (200).";
                     case SELF -> "That is you.";
                     case BAD -> "Could not add " + name + ".";
+                    case NO_REQUESTS -> name + " doesn't take friend requests right now.";
                     default -> "Could not reach the Krovex server. Try again in a moment.";
                 };
                 if (got.what() == LauncherFriends.Added.OK && "name".equals(key)) addField.setText("");

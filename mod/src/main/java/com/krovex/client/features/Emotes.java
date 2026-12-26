@@ -35,6 +35,7 @@ import java.util.UUID;
  * Emote camera ("capes" flag "emotecam", default on): while your own emote plays the view switches to third person
  * from behind, and the perspective you had comes back when the emote ends, unless you changed it yourself meanwhile.
  * That is the same client-side F5 switch the player can press; nothing about where you look is changed.
+ * The last four are dances: they go on until you move, are hit, or stop (ten minutes at most), and all dancers are in step ({@link PartyDance}).
  */
 public final class Emotes {
     private Emotes() {}
@@ -42,7 +43,8 @@ public final class Emotes {
     /** Display names, same order as {@link Outfits#EMOTE_KEYS}. */
     public static final String[] NAMES = {"Wave", "Clap", "Dab", "Salute", "Cheer", "Facepalm", "Point", "Shrug",
             "T-pose", "Bow", "Think", "Flex", "Laugh", "Jumping jacks", "Twerk",
-            "Spin", "Sit", "Headbang", "Victory", "High five", "Handshake", "Fist bump"};
+            "Spin", "Sit", "Headbang", "Victory", "High five", "Handshake", "Fist bump",
+            "Groove", "Shuffle", "Robot", "Disco"};
     public static KeyBinding KEY;
 
     /** Entity id -> running emote, refreshed every client tick (read by the model hook on the same thread). */
@@ -50,6 +52,12 @@ public final class Emotes {
     private static long ownStart;
     private static int ownIndex = -1;
     private static double lastX, lastZ;
+    /** A dance nobody ends (away from the keyboard) stops after this many seconds: it costs everybody near questions to the server. */
+    private static final float DANCE_MAX = 600;
+    /** When a dance last began near you. */
+    private static long danceAt;
+    /** Dancers who are walking: entity id -> ticks in a row, below 0 = not shown until they stood still that long. */
+    private static final Map<Integer, Integer> WALK = new HashMap<>();
     /** Emote camera: the perspective to go back to, while {@code camSet} (we switched to third person back). */
     private static Perspective camBefore;
     private static boolean camSet;
@@ -86,10 +94,10 @@ public final class Emotes {
 
     /**
      * Emote camera off again: back to the perspective from before the emote, but only when the view is still the
-     * one we set (F5 pressed meanwhile = the player's choice stays). Waits while Freelook holds the camera.
+     * one we set (F5 pressed meanwhile = the player's choice stays). Waits while Freelook or a module preview holds the camera.
      */
     private static void restoreCamera(MinecraftClient mc) {
-        if (!camSet || Freelook.active()) return;
+        if (!camSet || Freelook.active() || Stage.holdsView()) return;
         camSet = false;
         Perspective before = camBefore;
         camBefore = null;
@@ -107,14 +115,48 @@ public final class Emotes {
         if (ownIndex < 0) return;
         ownIndex = -1;
         MinecraftClient mc = MinecraftClient.getInstance();
-        Run run = mc.player == null ? null : ACTIVE.remove(mc.player.getId());
-        if (run != null) leave(run);
+        Run run = mc.player == null ? null : ACTIVE.get(mc.player.getId());
+        if (run != null && run.dance()) run.on = false;                  // a dance fades out
+        else if (run != null) {
+            ACTIVE.remove(mc.player.getId());
+            leave(run);
+        }
         CapeSync.sendEmote(null);
         restoreCamera(mc);
     }
 
     /** True while your own emote is playing. */
     public static boolean playing() { return ownIndex >= 0; }
+
+    /** True while you dance. */
+    static boolean dancing() { return ownIndex >= 0 && EmotePoses.dance(ownIndex); }
+
+    /** The dance this player is doing right now, -1 = none. */
+    static int danceOf(PlayerEntity p) {
+        Run r = ACTIVE.get(p.getId());
+        return r != null && r.on && r.dance() ? r.index : -1;
+    }
+
+    /** A dance near you began less than a minute ago: worth asking more often what goes on. */
+    static boolean danceNews(long now) { return now - danceAt < 60_000_000_000L && anyDance(); }
+
+    static boolean anyDance() {
+        for (Run r : ACTIVE.values()) if (r.on && r.dance()) return true;
+        return false;
+    }
+
+    private static boolean moveKeys(MinecraftClient mc) {
+        var o = mc.options;
+        return mc.currentScreen == null && (o.forwardKey.isPressed() || o.backKey.isPressed() || o.leftKey.isPressed()
+                || o.rightKey.isPressed() || o.jumpKey.isPressed() || o.sneakKey.isPressed());
+    }
+
+    private static boolean busy(PlayerEntity p) {
+        return p.hurtTime > 0 || p.handSwinging || p.isUsingItem() || p.isGliding() || p.hasVehicle();
+    }
+
+    /** Nothing that would end your own emote at once. */
+    static boolean still(MinecraftClient mc) { return !moveKeys(mc) && !busy(mc.player) && !mc.player.isSpectator() && !mc.player.isSwimming() && !mc.player.isSleeping(); }
 
     public static void tick(MinecraftClient mc) {
         if (KEY != null) {
@@ -125,6 +167,8 @@ public final class Emotes {
         }
         if (mc.world == null || mc.player == null) {
             ACTIVE.clear();
+            WALK.clear();
+            if (dancing()) CapeSync.sendEmote(null);                     // the server would keep a dance a while
             ownIndex = -1;
             restoreCamera(mc);                                           // left the world during an emote
             return;
@@ -137,17 +181,16 @@ public final class Emotes {
             double dx = p.getX() - lastX, dz = p.getZ() - lastZ;
             lastX = p.getX();
             lastZ = p.getZ();
-            var o = mc.options;
-            boolean keys = mc.currentScreen == null && (o.forwardKey.isPressed() || o.backKey.isPressed() || o.leftKey.isPressed()
-                    || o.rightKey.isPressed() || o.jumpKey.isPressed() || o.sneakKey.isPressed());
+            boolean keys = moveKeys(mc), dance = dancing();
             boolean moved = t > .5f && dx * dx + dz * dz > .06 * .06;     // the first half second forgives leftover sliding
             Run own = ACTIVE.get(p.getId());                             // a duo emote may wait for the other one
-            if (own != null && own.index == ownIndex && own.duo() ? own.over : t >= seconds(ownIndex)) {
+            if (!dance && (own != null && own.index == ownIndex && own.duo() ? own.over : t >= seconds(ownIndex))) {
                 ownIndex = -1;                                           // finished by itself: nothing to tell the server
-            } else if (keys || moved || p.hurtTime > 0 || p.handSwinging || p.isUsingItem() || p.isGliding() || p.hasVehicle()) {
+            } else if (keys || moved || busy(p) || dance && t > DANCE_MAX) {
                 stop();
-            }
+            } else if (dance && !(mc.isInSingleplayer() && mc.world.getPlayers().size() < 2)) CapeSync.keepDance(Outfits.EMOTE_KEYS[ownIndex]);
         }
+        if (!dancing()) CapeSync.endLobbyDance();
         if (ownIndex < 0) restoreCamera(mc);                             // ended, cancelled or stopped from the page
         // who is doing an emote right now (players in view distance only; a map read each)
         SEEN.clear();
@@ -159,12 +202,22 @@ public final class Emotes {
             }
             CapeSync.Emote e = CapeSync.emoteOf(p.getUuid());
             if (e == null || e.index() < 0 || e.index() >= count()) continue;
+            if (EmotePoses.dance(e.index()) && walks(p)) {                // they stopped, the server's word for it comes later
+                CapeSync.dropDance(p.getUuid());
+                continue;
+            }
             // others: shown from the moment this game learned of it, so the whole emote is seen
             keep(p.getId(), e.index(), e.seenNanos());
         }
+        if (!WALK.isEmpty()) WALK.keySet().removeIf(id -> !(mc.world.getEntityById(id) instanceof PlayerEntity));
         ACTIVE.entrySet().removeIf(e -> {
+            Run r = e.getValue();
             if (SEEN.contains(e.getKey())) return false;
-            leave(e.getValue());
+            if (r.dance()) {                                             // stopped: it fades out first
+                r.on = false;
+                return r.over;
+            }
+            leave(r);
             return true;
         });
         for (Run r : ACTIVE.values()) r.advance(now);
@@ -173,13 +226,40 @@ public final class Emotes {
 
     private static final Set<Integer> SEEN = new HashSet<>();
 
+    /** Somebody else's dance is over when they walk, fight or are hit, like your own, or when they are too far to be asked about. */
+    private static boolean walks(PlayerEntity p) {
+        double dx = p.getX() - p.lastX, dz = p.getZ() - p.lastZ;
+        int was = WALK.getOrDefault(p.getId(), 0), is = walk(was, busy(p), dx * dx + dz * dz > .06 * .06);
+        if (is != was) { if (is == 0) WALK.remove(p.getId()); else WALK.put(p.getId(), is); }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return is < 0 || p.squaredDistanceTo(mc.player) > 50 * 50;
+    }
+
+    /** One tick further: two ticks of walking in a row end the dance (one may be a small push), half a second of standing still clears it. */
+    static int walk(int was, boolean busy, boolean moving) {
+        if (busy || moving && (was < 0 || was >= 1)) return -10;
+        return moving ? was + 1 : was < 0 ? was + 1 : 0;
+    }
+
     /** This player does this emote now; one that is already running goes on. */
     private static void keep(int id, int index, long start) {
         SEEN.add(id);
         Run old = ACTIVE.get(id);
+        if (old != null && old.index == index && old.dance()) {
+            old.on = true;                                               // the same dance, told again or taken up again
+            return;
+        }
         if (old != null && old.index == index && old.start == start) return;
-        if (old != null) leave(old);
-        ACTIVE.put(id, new Run(index, start));
+        Run run = new Run(index, start);
+        if (run.dance()) danceAt = System.nanoTime();
+        if (old != null) {
+            leave(old);
+            if (old.dance()) {
+                old.before = null;
+                run.before = old;
+            }
+        }
+        ACTIVE.put(id, run);
     }
 
     private static void leave(Run r) {
@@ -224,7 +304,7 @@ public final class Emotes {
     /** Who could still join your own duo emote right now: the players in front of you, a new list; empty when you do not wait. */
     static List<UUID> awaited(MinecraftClient mc) {
         List<UUID> l = new ArrayList<>();
-        if (ownIndex < EmotePoses.FIRST_DUO || mc.player == null || mc.world == null) return l;
+        if (!EmotePoses.duo(ownIndex) || mc.player == null || mc.world == null) return l;
         Run own = ACTIVE.get(mc.player.getId());
         if (own == null || own.over || !own.waiting || own.with != null || own.contactAt != 0) return l;
         for (PlayerEntity p : mc.world.getPlayers()) {
@@ -273,7 +353,10 @@ public final class Emotes {
     private static Run previewRun;
 
     /** Plays {@code index} on the Cosmetics preview model only (nothing is sent, the camera stays). */
-    public static void preview(int index) { previewRun = index < 0 || index >= count() ? null : new Run(index, System.nanoTime()); }
+    public static void preview(int index) {
+        previewRun = index < 0 || index >= count() ? null : new Run(index, System.nanoTime());
+        if (previewRun != null && previewRun.dance()) previewRun.limit = seconds(index);
+    }
 
     /** True while an emote picked on the Cosmetics page is still playing on the preview model. */
     public static boolean previewing() {
@@ -298,11 +381,16 @@ public final class Emotes {
         if (run == null) return;
         long now = System.nanoTime();
         run.advance(now);
-        if (run.over || state.isGliding || state.isSwimming || state.hasVehicle || state.sleepingDirection != null) return;
+        if (state.isGliding || state.isSwimming || state.hasVehicle || state.sleepingDirection != null) return;
+        if (run.before != null) show(model, state, run.before, null);
+        if (!run.over) show(model, state, run, isPreview ? null : meet(run, ps, now));
+    }
+
+    private static void show(BipedEntityModel<?> model, BipedEntityRenderState state, Run run, EmoteDuo.Meet meet) {
         float w = run.weight();
         if (w <= 0) return;
         float rad = (float) Math.PI / 180f;
-        EmotePoses.pose(RIG, run.index, run.tau, state.pitch * rad, state.relativeHeadYaw * rad, isPreview ? null : meet(run, ps, now));
+        EmotePoses.pose(RIG, run.index, run.tau, state.pitch * rad, state.relativeHeadYaw * rad, meet);
         put(model.body, EmotePoses.BODY, w);
         put(model.head, EmotePoses.HEAD, w);
         put(model.rightArm, EmotePoses.RIGHT_ARM, w);

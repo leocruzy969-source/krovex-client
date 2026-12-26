@@ -135,11 +135,13 @@ final class HudWidgets {
         var net = client.getNetworkHandler();
         var entry = id == null || net == null ? null : net.getPlayerListEntry(id);
         var skin = entry != null ? entry.getSkinTextures()
-                : defaultSkin(id, name);
+                : cachedSkin(id, name);
         if (entry != null) return new Member(skin, name, "Here", 0xFF4ADE80, leader);
         com.krovex.client.features.Friends.Friend f = com.krovex.client.features.Friends.friend(plain);
-        if (f != null && f.online()) {
-            String server = com.krovex.client.features.StreamerMode.friend(f.server());
+        // members are often no friends of yours: then only the party is known, not whether or where they play
+        if (f == null || !f.mutual()) return new Member(skin, name, "In the party", 0xFF9AA3B5, leader);
+        if (f.online()) {
+            String server = com.krovex.client.features.FriendWorld.place(f.server());
             return new Member(skin, name, server == null || server.isBlank() ? "Online" : server, 0xFFFACC15, leader);
         }
         return new Member(skin, name, "Offline", 0xFF6B7280, leader);
@@ -150,14 +152,10 @@ final class HudWidgets {
         java.util.List<Member> rows = new java.util.ArrayList<>();
         String me = client.player != null ? client.player.getGameProfile().name() : client.getSession().getUsername();
         var mySkin = client.player != null ? client.player.getSkin() : defaultSkin(null, "Friend");
-        if (com.krovex.client.features.Party.inParty()) {
-            if (com.krovex.client.features.Party.leading()) {
-                rows.add(new Member(mySkin, me, "You", 0xFF4ADE80, true));
-                for (var e : com.krovex.client.features.Party.members().entrySet()) rows.add(member(client, e.getKey(), e.getValue(), false));
-            } else {
-                rows.add(member(client, com.krovex.client.features.Party.leader(), com.krovex.client.features.Party.leaderName(), true));
-                rows.add(new Member(mySkin, me, "You", 0xFF4ADE80, false));
-            }
+        var party = com.krovex.client.features.Party.everyone();
+        if (!party.isEmpty()) {
+            for (var p : party)
+                rows.add(p.you() ? new Member(mySkin, me, "You", 0xFF4ADE80, p.leader()) : member(client, p.uuid(), p.name(), p.leader()));
         } else if (editor) {
             rows.add(new Member(mySkin, me, "You", 0xFF4ADE80, true));
             rows.add(new Member(defaultSkin(null, "Friend"), "Friend", "Here", 0xFF4ADE80, false));
@@ -190,6 +188,21 @@ final class HudWidgets {
                 Glass.text(r.where(), 10 + 20 + 9 + 10, y + 12.5f, 11, 600, Glass.dim);
             }
         });
+    }
+
+    private static final Map<java.util.UUID, Supplier<net.minecraft.entity.player.SkinTextures>> SKINS = new HashMap<>();
+
+    /** The face of somebody who is not on this server: the game loads it once, a default one stands there until then. */
+    private static net.minecraft.entity.player.SkinTextures cachedSkin(java.util.UUID id, String name) {
+        if (id == null || id.version() != 4) return defaultSkin(id, name);
+        try {
+            return SKINS.computeIfAbsent(id, k -> {
+                var s = MinecraftClient.getInstance().getPlayerSkinCache().getSupplier(net.minecraft.component.type.ProfileComponent.ofDynamic(k));
+                return () -> s.get().getTextures();
+            }).get();
+        } catch (RuntimeException e) {
+            return defaultSkin(id, name);
+        }
     }
 
     private static net.minecraft.entity.player.SkinTextures defaultSkin(java.util.UUID id, String name) {

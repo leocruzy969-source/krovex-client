@@ -52,6 +52,9 @@ public final class HudPreview {
         return .5f * layoutScale * stageW / Math.max(1, guiW);
     }
 
+    /** Page design units per GUI pixel on that stage. */
+    public static float stageUnit(float stageW) { return 2 * stageScale(stageW, 1); }
+
     private static boolean run(String id) {
         var client = MinecraftClient.getInstance();
         var c = Kx.c;
@@ -77,6 +80,7 @@ public final class HudPreview {
             case "equipped-item-indicator" -> HudWidgets.heldItem(c, client, layout, true, KrovexHudOverlay.setting(id, 1) != 0);
             case "armor-status" -> HudWidgets.armor(c, client, layout, true);
             case "item-counter" -> HudWidgets.items(c, client, layout, true);
+            case "inventory-hud" -> InventoryHud.draw(c, client, layout, true);
             case "toggle-sprint" -> HudWidgets.sprint(c, layout, true);
             case "clock" -> HudWidgets.clock(c, layout);
             case "party-hud" -> HudWidgets.party(c, client, layout, true);

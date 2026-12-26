@@ -10,6 +10,7 @@ import com.krovex.client.gui.kx.screens.KxSkinsScreen;
 import com.krovex.client.gui.kx.screens.KxSocialScreen;
 import com.krovex.client.gui.kx.screens.KxTitleScreen;
 import com.krovex.client.gui.kx.screens.StylePicker;
+import com.krovex.client.lobby.LobbyStage;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
@@ -44,7 +45,8 @@ public final class TitleStyle {
         return 0;
     }
 
-    private static boolean is(String value) { return VALUES[choice()].equals(value); }
+    /** While friends share a Lobby the title is the Lobby, whatever is picked; it goes back after. */
+    private static boolean is(String value) { return com.krovex.client.lobby.live.LobbyLive.shows() ? KxPrefs.TITLE_LOBBY.equals(value) : VALUES[choice()].equals(value); }
 
     public static boolean lobby() { return is(KxPrefs.TITLE_LOBBY); }
     public static boolean scene() { return is(KxPrefs.TITLE_SCENE); }
@@ -53,6 +55,8 @@ public final class TitleStyle {
     public static boolean landscape() { return scene() || dock(); }
     public static boolean gateway() { return is(KxPrefs.TITLE_GATEWAY); }
     public static boolean vanilla() { return is(KxPrefs.TITLE_VANILLA); }
+    /** Vanilla is picked: every menu is the game's own, also while the title itself shows a shared Lobby. */
+    public static boolean vanillaMenus() { return KxPrefs.TITLE_VANILLA.equals(VALUES[choice()]); }
 
     /**
      * Saves the choice and, if a title screen is open, shows the new one at once (Settings, Menus page). Custom menu is
@@ -71,6 +75,8 @@ public final class TitleStyle {
         int pickedI = Math.clamp(i, 0, VALUES.length - 1);
         String want = VALUES[pickedI];
         boolean vanilla = KxPrefs.TITLE_VANILLA.equals(want), turnOn = mayTurnOn && !vanilla && !p.customMenu;
+        // another look than the Lobby: you go home, or your guests do
+        if (!KxPrefs.TITLE_LOBBY.equals(want) && com.krovex.client.lobby.live.LobbyLive.state() != com.krovex.client.lobby.live.LobbyLive.State.OFF) com.krovex.client.lobby.live.LobbyLive.leave();
         if (want.equals(p.titleStyle) && !turnOn) return;
         p.titleStyle = want;
         if (turnOn) p.customMenu = true;
@@ -82,13 +88,24 @@ public final class TitleStyle {
         else if (now != null && now.getClass() == TitleScreen.class && !vanilla && p.customMenu) mc.send(() -> mc.setScreen(new TitleScreen()));
     }
 
+    /**
+     * True when the picture behind the title (lobby, landscape, stone hall) is there or will not come, so the launch intro can
+     * hand over to it. Screens without one, like the first-time setup, never make it wait.
+     */
+    public static boolean pictureReady() {
+        if (!(MinecraftClient.getInstance().currentScreen instanceof KxTitleScreen) || !KxPrefs.get().customMenu && !com.krovex.client.lobby.live.LobbyLive.shows()) return true;
+        if (lobby()) return LobbyStage.get().ready();
+        if (landscape()) return SceneRenderer.ready();
+        return !gateway() || GatewayRenderer.ready();
+    }
+
     /** The title screen to show after start-up screens: vanilla's, or the Krovex one (classic or scene). */
     public static Screen titleScreen() { return vanilla() ? new TitleScreen() : new KxTitleScreen(); }
 
     // ------------------------------------------------------------------ the switch
 
     /** What the switch shows: with Custom menu off the game's own title is on screen, so "Vanilla". */
-    private static int shown() { return KxPrefs.get().customMenu ? choice() : index(KxPrefs.TITLE_VANILLA); }
+    private static int shown() { return com.krovex.client.lobby.live.LobbyLive.shows() ? index(KxPrefs.TITLE_LOBBY) : KxPrefs.get().customMenu ? choice() : index(KxPrefs.TITLE_VANILLA); }
 
     private static final StylePicker PICKER = new StylePicker("title-style", "Title", LABELS, DESCRIPTIONS, TitleStyle::shown, TitleStyle::pick).fixedWidth();
 

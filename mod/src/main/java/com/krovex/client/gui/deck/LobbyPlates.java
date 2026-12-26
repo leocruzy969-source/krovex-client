@@ -4,6 +4,7 @@ import com.krovex.client.features.Emotes;
 import com.krovex.client.features.FriendChat;
 import com.krovex.client.features.Friends;
 import com.krovex.client.features.Party;
+import com.krovex.client.features.Privacy;
 import com.krovex.client.gui.deck.DeckHits.Cursor;
 import com.krovex.client.gui.deck.DeckType.Style;
 import com.krovex.client.gui.deck.LobbyKit.Entry;
@@ -45,7 +46,9 @@ final class LobbyPlates {
     /** {@code left right} = the part of the window where the scene is free (right of the rail, left of an open drawer). */
     static void draw(LobbyShell shell, Frame f, LobbyState s, float left, float right) {
         // the figure under the mouse is clickable too: a small rect that travels with the mouse, below everything else
-        if (s.over != null) {
+        // in a game a press on somebody belongs to the scene: one runs after them or throws, no menu opens
+        boolean game = LobbyMatchHud.running();
+        if (s.over != null && !game) {
             Person who = s.over;
             DeckHits.add(FIGURE, DeckGfx.mouseX() - 24, DeckGfx.mouseY() - 24, 48, 48, Cursor.HAND, () -> shell.whenLifted(() -> pick(shell, who)));
         }
@@ -56,14 +59,14 @@ final class LobbyPlates {
             Plate p = place(f, s, s.tags.get(i), left, right, done);
             if (p != null) done.add(p);
         }
-        for (int i = done.size() - 1; i >= 0; i--) plate(shell, done.get(i));
+        for (int i = done.size() - 1; i >= 0; i--) plate(shell, done.get(i), game);
         for (LobbyStage.Word w : s.words) {
             float cx = designX(w.x()), tw = DeckType.width(Style.L_ROW, w.text());
             DeckGfx.pushAlpha(w.alpha() * inside(cx, left, right));
             shadowed(Style.L_ROW, w.text(), snapX(within(cx, tw, left, right) - tw / 2), snapY(designY(w.y())), w.argb());
             DeckGfx.popAlpha();
         }
-        if (s.scene && s.tags.size() == 1 && !shell.social() && !shell.chooser()) alone(shell, f, s);
+        if (s.scene && s.tags.size() == 1 && !LobbyTogether.showing() && !shell.social() && !shell.chooser()) alone(shell, f, s);
     }
 
     private static Plate place(Frame f, LobbyState s, Tag t, float left, float right, List<Plate> done) {
@@ -95,7 +98,7 @@ final class LobbyPlates {
     /** The middle of something {@code w} wide, moved so that it lies in the free part. */
     private static float within(float cx, float w, float left, float right) { return Math.max(left + w / 2, Math.min(cx, right - w / 2)); }
 
-    private static final String CROWN = "M4.500 19.500h15l1.800-12-5.300 4-4-7-4 7-5.300-4z";
+    static final String CROWN = "M4.500 19.500h15l1.800-12-5.300 4-4-7-4 7-5.300-4z";
     /** How far the shadow of free text reaches, and its colour. */
     private static final float BLUR = 8;
     private static final int SHADOW = 0xF205060C;
@@ -104,7 +107,7 @@ final class LobbyPlates {
     /** The crown or K in front of a name, with the gap behind it. */
     private static float markW(Person p, Style st) { float h = markH(st); return p.leader() ? h * 1.45f + 6 : h * DeckMenuScreen.LOGO_W / DeckMenuScreen.LOGO_H + 6; }
 
-    private static void plate(LobbyShell shell, Plate p) {
+    private static void plate(LobbyShell shell, Plate p, boolean game) {
         Person who = p.who;
         float top = snapY(p.y - p.h), x = snapX(p.cx - p.nameW / 2), nameY = top + (p.st == Style.L_PLATE ? 10 : 8), lineY = top + p.h - STATUS_H * p.status - 4;
         DeckGfx.pushAlpha(p.a);
@@ -131,7 +134,7 @@ final class LobbyPlates {
             DeckGfx.popAlpha();
         }
         DeckGfx.popAlpha();
-        DeckHits.add(ID + who.uuid(), p.x() - 6, p.y - p.h - 2, p.w + 12, p.h + 5, Cursor.HAND, () -> shell.whenLifted(() -> pick(shell, who)));
+        if (!game) DeckHits.add(ID + who.uuid(), p.x() - 6, p.y - p.h - 2, p.w + 12, p.h + 5, Cursor.HAND, () -> shell.whenLifted(() -> pick(shell, who)));
     }
 
     // ------------------------------------------------------------------ free text over the scene
@@ -231,17 +234,24 @@ final class LobbyPlates {
         Friends.Friend f = Friends.friend(id);
         LobbyPeople people = LobbyStage.get().people();
         List<Entry> l = new ArrayList<>();
+        int dance = people.danceOf(p.uuid());
+        if (dance >= 0) l.add(new Entry("Dance along", LobbyKit.I_SMILE, false, () -> people.emote(dance)));
         l.add(new Entry("Wave", LobbyKit.I_WAVE, false, () -> people.greet(p.uuid(), false)));
         if (people.near(p.uuid(), 4)) l.add(new Entry("High five", LobbyKit.I_SMILE, false, () -> people.greet(p.uuid(), true)));
         if (f != null) l.add(new Entry("Message", LobbyKit.I_CHAT, false, () -> shell.message(p.uuid())));
-        if (f != null && f.mutual() && FriendChat.joinable(f.server()) && !f.server().equals("Singleplayer") && !f.server().equals("Realms"))
-            l.add(new Entry("Join", LobbyKit.I_PLAY, false, () -> FriendChat.askJoin(f.server(), f.name(), false)));
+        String join = f == null ? "" : FriendChat.joinOf(f);
+        if (!join.isEmpty()) l.add(new Entry("Join", LobbyKit.I_PLAY, false, () -> FriendChat.askJoin(join, f.name(), com.krovex.client.features.FriendWorld.invited(f.uuid()))));
         if (Party.leading() && Party.with(id)) l.add(new Entry("Remove from the party", LobbyKit.I_CLOSE, false, () -> LobbySocial.askRemove(p.name(), () -> Party.kick(id))));
-        else if (Party.with(id)) l.add(new Entry("Leave party", LobbyKit.I_CLOSE, false, Party::leave));
+        else if (Party.with(id) || Party.isMember(p.uuid())) l.add(new Entry("Leave party", LobbyKit.I_CLOSE, false, Party::leave));
         else if (Party.invitedBy(id)) l.add(new Entry("Join their party", LobbyKit.I_PEOPLE, false, () -> Party.accept(id)));
         else if (f != null && Party.leader().isEmpty())
             l.add(new Entry(Party.invited(id) ? "Invite again" : "Invite to party", LobbyKit.I_PEOPLE, false, () -> Party.invite(id, p.name())));
+        LobbyTogether.entries(l, id, p.name(), f != null && f.mutual(), f != null && f.online());
         if (f != null) l.add(new Entry("Profile", LobbyKit.I_PERSON, false, () -> shell.profile(p.uuid())));
+        else {                                                     // somebody of the party who is not on your list
+            l.add(new Entry("Add friend", LobbyKit.I_PERSON_ADD, false, () -> LobbyNotes.request(id, p.name())));
+            l.add(new Entry("Block", LobbyKit.I_BLOCK, true, () -> LobbySocial.askBlock(p.name(), null, () -> { Privacy.block(id, p.name()); LobbyNotes.changed(); })));
+        }
         return l;
     }
 
@@ -250,7 +260,7 @@ final class LobbyPlates {
         float w = YOU_W, pad = 14, in = w - 2 * pad, gap = 6, cw = (in - 2 * gap) / 3, rowH = 32;
         int rows = (Emotes.count() + 2) / 3;
         float h = 62 + 60 + 34 + rows * rowH - gap + pad;
-        float x = Math.clamp(px, f.l() + 8, f.r() - 8 - w), y = Math.clamp(py, f.t() + LobbyKit.TOP, f.bar().y() - 10 - h);
+        float x = Math.clamp(px, f.l() + 8, f.r() - 8 - w), y = Math.max(f.t() + LobbyKit.TOP, Math.min(py, f.bar().y() - 10 - h));
         LobbyKit.sheet(x, y, w, h, 20);
         DeckHits.add("lb:you", x, y, w, h, Cursor.ARROW, null);
         LobbyKit.roundFace(s.skin, s.name, x + pad + 18, y + 32, 36, s.online ? LobbyKit.GREEN : LobbyKit.MUTED, 0);

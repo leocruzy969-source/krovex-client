@@ -5,6 +5,7 @@ import com.krovex.client.features.CapeSync;
 import com.krovex.client.features.Capes;
 import com.krovex.client.features.Emotes;
 import com.krovex.client.features.Outfits;
+import com.krovex.client.features.PartyDance;
 import com.krovex.client.features.Pets;
 import com.krovex.client.features.SavedOutfits;
 import com.krovex.client.features.SkyCloth;
@@ -55,7 +56,7 @@ final class CosmeticsPage implements Page {
         int petRows = rowsFor(Pets.NAMES, chipsW, true), trailRows = rowsFor(Trails.NAMES, chipsW, true);
         int emoteRows = rowsFor(Emotes.NAMES, w - 44, false);
         float petsH = 62 + (petRows + trailRows) * 48 + 8 + 28;
-        float emotesH = 62 + 44 + emoteRows * 34 + 10 + 44 + 14;
+        float emotesH = 62 + 20 + 44 + emoteRows * 34 + 10 + 44 + 14;
         String note = CapeSync.accountNote();
         // cape cards wrap onto rows of equal length (19 cards: 7 + 7 + 5 on a wide page) instead of shrinking
         int n = Capes.NAMES.length;
@@ -83,7 +84,7 @@ final class CosmeticsPage implements Page {
         float skyH = 62 + skyRows * (SKY_H + SKY_GAP) - SKY_GAP + 22;
         if (skyCape) pickBlock = skyH + 14;
         float skyBlock = skyWings ? skyH + 16 : 0;
-        float total = 290 + 16 + savedH + 16 + cardsH + pickBlock + 18 + wingsH + skyBlock + 16 + petsH + 16 + emotesH + 16 + 60 + (note.isEmpty() ? 0 : 44);
+        float total = 290 + 16 + savedH + 16 + cardsH + pickBlock + 18 + wingsH + skyBlock + 16 + petsH + 16 + emotesH + 16 + 78 + (note.isEmpty() ? 0 : 44);
         float scroll = Kx.beginScroll("cos-scroll", x - 4, y - 4, w + 8, h + 8, total);
         y -= scroll;
         Kx.enter(t, .5f, 12, .97f, x + w / 2, y + 60);
@@ -115,7 +116,7 @@ final class CosmeticsPage implements Page {
         Kx.text("Wear a Krovex cape", x + 22, y + 66, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean on = Kx.toggle("cos-capes", x + w - 22 - 56, y + 54, s.enabled());
         if (on != s.enabled()) { s.setEnabled(on); store.save(); }
-        Kx.text("Share my cosmetics and see what other Krovex players wear", x + 22, y + 106, Kx.sz(13), 600, 0xFFFFFFFF);
+        Kx.text("Share mine and see other players' cosmetics and animations", x + 22, y + 106, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean share = Kx.toggle("cos-share", x + w - 22 - 56, y + 94, s.flag("online", true));
         if (share != s.flag("online", true)) { s.setFlag("online", share); store.save(); }
         Kx.text("Wavy cape", x + 22, y + 146, Kx.sz(13), 600, 0xFFFFFFFF);
@@ -214,7 +215,11 @@ final class CosmeticsPage implements Page {
         String key = Emotes.KEY == null ? "Y" : Emotes.KEY.getBoundKeyLocalizedText().getString();
         Kx.text(Kx.fit("Hold " + key + " in game, move the mouse to an emote and let go. Moving or being hit stops it. "
                 + "Change the key in Controls.", w - 44, Kx.sz(13), 600), x + 22, ey + 62, Kx.sz(13), 600, 0xFFFFFFFF);
-        float ex = x + 22, eyy = ey + 62 + 36;
+        String along = PartyDance.KEY == null || PartyDance.KEY.isUnbound() ? "Set the Dance along key in Controls."
+                : "Players near you press " + PartyDance.KEY.getBoundKeyLocalizedText().getString() + " to join in.";
+        Kx.text(Kx.fit("Groove, Shuffle, Robot and Disco are party dances. " + along,
+                w - 44, Kx.sz(11), 500), x + 22, ey + 83, Kx.sz(11), 500, Kx.SUB2);
+        float ex = x + 22, eyy = ey + 82 + 36;
         for (int i = 0; i < Emotes.count(); i++) {
             float cwid = Kx.chipW(Emotes.NAMES[i], 11);
             if (ex > x + 22 && ex + cwid > x + w - 22) { ex = x + 22; eyy += 34; }
@@ -222,7 +227,7 @@ final class CosmeticsPage implements Page {
             if (Kx.area("cos-emote-" + i, ex, eyy, cwid, 28)) Emotes.preview(i);     // plays on the preview model only
             ex += cwid + 8;
         }
-        float cy2 = ey + 62 + 44 + emoteRows * 34 + 10;
+        float cy2 = ey + 82 + 44 + emoteRows * 34 + 10;
         Kx.text("Show my emote in third person (F5)", x + 22, cy2 + 12, Kx.sz(13), 600, 0xFFFFFFFF);
         boolean cam = Kx.toggle("cos-emotecam", x + w - 22 - 56, cy2, s.flag("emotecam", true));
         if (cam != s.flag("emotecam", true)) { s.setFlag("emotecam", cam); store.save(); }
@@ -242,7 +247,7 @@ final class CosmeticsPage implements Page {
             ny += 44;
         }
         Kx.para("While sharing is on, the Minecraft IDs of players near you are looked up on the Krovex cape server, so you see what they "
-                + "wear, also when you wear nothing yourself. Other Krovex players see your cape, wings, hat, pet, trail and emotes (for that "
+                + "wear, also when you wear nothing yourself. Other Krovex players see your cape, wings, hat, pet, trail, emotes and Player Animations (for that "
                 + "you sign in once per game start through Mojang; the server keeps your Minecraft ID and what you picked). Players "
                 + "without Krovex see your normal cape.",
                 x + 4, ny, w - 8, Kx.sz(12), 500, Kx.SUB, 1.5f);

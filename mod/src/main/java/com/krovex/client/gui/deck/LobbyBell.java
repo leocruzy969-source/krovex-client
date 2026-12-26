@@ -2,6 +2,7 @@ package com.krovex.client.gui.deck;
 
 import com.krovex.client.features.FriendChat;
 import com.krovex.client.features.Party;
+import com.krovex.client.features.Privacy;
 import com.krovex.client.gui.deck.DeckHits.Cursor;
 import com.krovex.client.gui.deck.DeckType.Style;
 import com.krovex.client.gui.deck.LobbyKit.Frame;
@@ -31,7 +32,9 @@ final class LobbyBell {
 
     /** {@code right, top} = the panel's upper right corner. */
     void draw(Frame f, List<Note> notes, boolean friendsOn, float right, float top) {
-        float content = notes.size() * LobbyAsks.ROW, list = notes.isEmpty() ? NOTHING : Math.min(content, f.b() - 24 - top - HEAD - FOOT), h = HEAD + list + FOOT;
+        float content = 0;
+        for (Note n : notes) content += height(n);
+        float list = notes.isEmpty() ? NOTHING : Math.min(content, f.b() - 24 - top - HEAD - FOOT), h = HEAD + list + FOOT;
         float x = Math.max(f.l() + 8, right - W), y = top;
         LobbyKit.sheet(x, y, W, h, 18);
         DeckHits.add("lb:bell:bg", x, y, W, h, Cursor.ARROW, null);
@@ -39,10 +42,14 @@ final class LobbyBell {
         if (!notes.isEmpty()) {
             LobbyKit.divider(x + 1, y + HEAD - 1, W - 2);
             float ry = scroll.begin(x, y + HEAD, W, list);
-            for (int i = 0; i < notes.size(); i++, ry += LobbyAsks.ROW) {
-                if (!scroll.sees(ry, LobbyAsks.ROW)) continue;
-                if (i > 0) LobbyKit.divider(x + 64, ry, W - 64 - 16);
-                row(notes.get(i), x, ry);
+            for (int i = 0; i < notes.size(); i++) {
+                Note n = notes.get(i);
+                float h1 = height(n);
+                if (scroll.sees(ry, h1)) {
+                    if (i > 0) LobbyKit.divider(x + 64, ry, W - 64 - 16);
+                    row(n, x, ry);
+                }
+                ry += h1;
             }
             scroll.end(content);
         } else {
@@ -51,6 +58,8 @@ final class LobbyBell {
         LobbyKit.divider(x + 1, y + h - FOOT, W - 2);
         LobbyKit.button("lb:bell:all", "Open Social", null, x + 8, y + h - FOOT + 8, W - 16, 34, Look.GHOST, () -> host.social(null));
     }
+
+    private static float height(Note n) { return LobbyAsks.ROW + LobbyAsks.wordsH(n.words(), W - 64 - 16); }
 
     private void row(Note n, float x, float y) {
         String id = "lb:n:" + n.kind() + n.uuid();
@@ -62,19 +71,27 @@ final class LobbyBell {
             }, LobbyKit.I_CLOSE, "Ignore", () -> {
                 LobbyNotes.ignore(n.uuid());
                 LobbyKit.toast("Request hidden. " + n.name() + " is not told.", n.skin(), n.name());
-            });
+            }, () -> LobbySocial.askBlock(n.name(), n.skin(), () -> {
+                Privacy.block(n.uuid(), n.name());
+                LobbyNotes.changed();
+            }));
             case PARTY -> LobbyAsks.row(id, n.kind(), n.skin(), n.name(), n.line(), x, y, W, 16, "Join", () -> {
                 Party.accept(n.uuid());
                 LobbyNotes.changed();
             }, LobbyKit.I_CLOSE, "No, thanks", () -> {
                 Party.decline(n.uuid());
                 LobbyNotes.changed();
-            });
+            }, null);
             case SERVER -> LobbyAsks.row(id, n.kind(), n.skin(), n.name(), n.line(), x, y, W, 16, "Join", () -> {
                 host.close();
                 FriendChat.askJoin(n.address(), n.name(), true);
-            }, LobbyKit.I_CHAT, "Open chat", () -> open(n));
+            }, LobbyKit.I_CHAT, "Open chat", () -> open(n), null);
+            case LOBBY -> LobbyAsks.row(id, n.kind(), n.skin(), n.name(), n.line(), x, y, W, 16, "Visit", () -> {
+                host.close();
+                LobbyTogether.run(() -> LobbyTogether.visit(n.uuid(), n.name()));
+            }, LobbyKit.I_CHAT, "Open chat", () -> open(n), null);
         }
+        LobbyAsks.words(id, n.words(), x + 64, y + LobbyAsks.ROW, W - 64 - 16);
     }
 
     /** Unread messages: the newest one, how old it is and how many there are; a click opens the conversation. */

@@ -6,6 +6,7 @@ import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.lobby.LobbyPeople.Person;
 import com.krovex.client.lobby.LobbyPeople.Pointer;
+import com.krovex.client.lobby.live.LobbyLive;
 import com.krovex.client.lobby.place.SpawnStore;
 import com.krovex.client.lobby.things.LobbyActions;
 import com.krovex.client.lobby.things.LobbyThings;
@@ -48,10 +49,12 @@ public final class LobbyStage {
     private final LobbyThings things = new LobbyThings(people, fx);
     private final PropMesh props = new PropMesh();
     { people.clap = (x, y, z) -> fx.burst(LobbyFx.Kind.SPARKS, x, y, z, 0xFFB050, .45f); }
+    private final LobbyShared shared = new LobbyShared(people, things);
     private LobbyGround ground;
     private LobbyRenderer renderer;
     private CompletableFuture<LobbyRenderer.Loaded> loading;
     private String loadingKey, shownKey;                    // what was asked for last, and for the scene on screen
+    private String shownVisit = "";                         // whose place that is: "" = your own
     private Object packs;                                   // the resource packs of the scene on screen
     private boolean failed, hooked, open, waited, changing;     // changing = the old scene goes dark, another one comes
     private long previous;
@@ -91,7 +94,15 @@ public final class LobbyStage {
             hooked = true;
             net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(this::release));
         }
-        load(scene());
+        load(shared.place(scene()));
+    }
+
+    /** Every client tick, before {@link LobbyLive#tick}: a shared Lobby goes on when another screen covers the title. */
+    public static void tick() {
+        if (LobbyLive.state() == LobbyLive.State.OFF) { IT.shared.tick(); return; }
+        LobbyLive.scene(IT.shared);
+        if (LobbyLive.hosting()) LobbyLive.showing(IT.shared.mine(IT.scene(), own()));
+        IT.shared.tick();
     }
 
     private void load(String key) {
@@ -139,10 +150,13 @@ public final class LobbyStage {
             Pointer look = pointer(mouseX, mouseY, mouse);
             input(look, mouseX, mouseY, dt);
             fx.step(dt, reduced);
+            shared.frame(dt);
             people.present(flight.view() == View.WARDROBE ? flight.scene().you.yaw() + flight.around() : Float.NaN);
             var figures = people.frame(flight.scene(), seconds, dt, cam, look);
             float[] you = people.where();
             if (you != null) flight.follow(you[0], people.floor(), you[2]);
+            people.tell();
+            shared.match().frame();
             people.around(flight);
             mark(dt, reduced);
             props.clear();
@@ -168,8 +182,10 @@ public final class LobbyStage {
      * whoever clicks through the places quickly gets the last one, and the ones in between are never started.
      */
     private void arrive(boolean reduced) {
-        String want = scene();
-        if (open && changing == want.equals(shownKey)) {
+        String want = shared.place(scene()), visit = shared.visit();
+        boolean right = want.equals(shownKey) && visit.equals(shownVisit);
+        shared.want(right ? want : null);
+        if (open && changing == right) {
             changing = !changing;
             if (changing) flight.leave(); else flight.stay();
         }
@@ -196,12 +212,18 @@ public final class LobbyStage {
         if (packs != null && packs != next.packs()) LobbySkins.packsChanged();
         packs = next.packs();
         shownKey = loadingKey;
+        if (!same) shared.shown(shownKey, !visit.isEmpty());
+        shared.track(next.scene(), ground);
+        shownVisit = visit;
         if (same && next.scene() == old) return;
         LobbySounds.enter(next.scene());
         // the very first time the pages may already be there over the plain backdrop: they stay
         flight.enter(next.scene(), !open, !open && waited, reduced);
         people.enter(next.scene(), !reduced);
+        float[] you = shared.guest() ? people.where() : null;
+        if (you != null) flight.start(you[0], you[1], you[2]);
         things.enter(next.scene());
+        shared.entered();
         fx.clear();
         open = true;
         waited = changing = false;
@@ -214,14 +236,23 @@ public final class LobbyStage {
     }
 
     /** The sky to show: the active one; with skies off (Vanilla) a clear day, the painted sky closest to Minecraft's own. */
-    private static SkyPreset sky() {
+    private static SkyPreset own() {
         var store = KrovexClientMod.skyPresetStore();
         SkyPreset p = store != null && store.enabled() ? store.active() : null;
         return p == null || p.isVanilla() ? CLEAR : p;
     }
 
+    /** The host's while you see their place, else your own. */
+    private SkyPreset sky() {
+        SkyPreset theirs = shared.sky();
+        return theirs == null ? own() : theirs;
+    }
+
     /** It cannot be drawn on this PC (then the title uses the plain backdrop and hides the scene chooser). */
     public boolean broken() { return failed; }
+
+    /** True when there is a place to look at, or there will be none on this PC. */
+    public boolean ready() { return open || failed; }
 
     /** The camera moves there by itself. Behind a page nobody walks on: it would open what you were walking to over that page. */
     public void view(View v) {
@@ -330,6 +361,20 @@ public final class LobbyStage {
         if (w[2] > .3f && alpha > .01f) words.add(new Word(text, w[0], w[1], argb, alpha));
     }
 
+    /** Race: your next ring in the picture: side (0 = in it, -1 / 1 = turn left / right), its top in WINDOW pixels x, y, how far you are from it; null = none. */
+    public float[] nextRing() {
+        var m = shared.match();
+        if (cam == null || !m.plays(com.krovex.client.lobby.games.Match.Kind.RACE)) return null;
+        var rings = m.track();
+        int n = m.gate();
+        if (n < 0 || n >= Math.min(rings.size(), m.gates())) return null;
+        float[] g = rings.get(n), w = cam.project(g[0], g[1] + 2.4f, g[2], width, height), you = people.above(people.me());
+        float far = you == null ? w[2] : (float) Math.hypot(you[0] - g[0], you[2] - g[2]);
+        if (w[2] > .3f) return new float[] {w[0] < width * .04f ? -1 : w[0] > width * .96f ? 1 : 0, w[0], w[1], far};
+        var d = cam.ray(width / 2f, height / 2f, width, height);
+        return new float[] {d.x * (g[2] - cam.ez()) - d.z * (g[0] - cam.ex()) < 0 ? -1 : 1, 0, 0, far};
+    }
+
     /** The saved scene key (KxPrefs.lobbyScene), and picking another one: dark, the camera flies in, you walk to your place. */
     public String scene() { return KxPrefs.get().lobbyScene; }
 
@@ -369,12 +414,15 @@ public final class LobbyStage {
         Pointer p = pointer(x, y, true);
         float[] block = ground.hit(p.ex(), p.ey(), p.ez(), p.dx(), p.dy(), p.dz(), 60);
         Person who = people.hit(p, block == null ? 60 : block[3] + .3f);
+        if (who != null && things.aims(who)) return null;   // with a snowball in your hand you throw it at them
         return who == null || things.covers(p, people.met()) ? null : who;
     }
 
     /** Frees the big textures (a world was joined). */
     public void release() {
         people.release();
+        shared.release();
+        shownVisit = "";
         if (renderer != null) renderer.close();
         renderer = null;
         forget();

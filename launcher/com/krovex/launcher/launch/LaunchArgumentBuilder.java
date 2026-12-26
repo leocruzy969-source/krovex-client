@@ -45,6 +45,7 @@ public final class LaunchArgumentBuilder {
             gameArgs.add(String.valueOf(installation.windowHeight()));
         }
         if (installation.fullscreen() && !gameArgs.contains("--fullscreen")) gameArgs.add("--fullscreen");
+        com.krovex.launcher.ui.QuickPlay.addTo(gameArgs, metadata, installation);       // "Play" on a server: join it at once
         return new LaunchCommand(jvmArgs, metadata.mainClass(), gameArgs, classpath);
     }
 

@@ -147,10 +147,13 @@ final class MusicPage implements Page {
             if (nv != prefs.videoLyrics()) { prefs.setVideoLyrics(nv); save(prefs); }
             ry += rh + 12;
         }
-        String lrc = prefs.lyricsFilePath() == null || prefs.lyricsFilePath().isBlank() ? "No file imported" : java.nio.file.Path.of(prefs.lyricsFilePath()).getFileName().toString();
-        if (Ui.buttonRow("music-lrc", "Lyrics file (.lrc)", lrc, prefs.lyricsFilePath() == null || prefs.lyricsFilePath().isBlank() ? "Import lyrics" : "Remove", rx, ry, rw, rh)) {
-            if (prefs.lyricsFilePath() == null || prefs.lyricsFilePath().isBlank()) importLrc(prefs);
-            else { prefs.setLyricsFilePath(null); save(prefs); Kx.toast("Lyrics file removed"); }
+        // the file belongs to the song playing now; every song can have its own
+        var file = playing ? KrovexClientMod.ownLyricsSong() : null;
+        String lrc = file != null ? KrovexClientMod.ownLyricsWork(file) ? "This song uses " + file.name() : file.name() + " could not be read. Remove it and import it again"
+                : playing ? "No file for " + track.title() : "Play the song first, then import its lyrics";
+        if (Ui.buttonRow("music-lrc", "Lyrics file (.lrc)", lrc, file == null ? "Import lyrics" : "Remove", rx, ry, rw, rh)) {
+            if (file == null) importLrc(playing ? track : null);
+            else { KrovexClientMod.removeOwnLyrics(file); Kx.toast("Lyrics file removed from this song"); }
         }
         ry += rh + 12;
         float bg = ModulesPage.sliderRow("music-bg", "Pill and card background", Math.round(prefs.hudBackground() * 100) + "%", rx, ry, rw, 0, 100, 5, prefs.hudBackground() * 100);
@@ -263,15 +266,11 @@ final class MusicPage implements Page {
 
     static void save(MusicPreferences prefs) { prefs.save(KrovexConfigPaths.musicPreferencesFile()); }
 
-    private static void importLrc(MusicPreferences prefs) {
+    private static void importLrc(SpotifyTrack song) {
+        boolean web = MusicApp.webPlaying();
         Thread th = new Thread(() -> {
             String path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog("Import lyrics", null, null, "Lyrics (*.lrc)", false);
-            if (path == null) return;
-            net.minecraft.client.MinecraftClient.getInstance().execute(() -> {
-                prefs.setLyricsFilePath(path);
-                save(prefs);
-                Kx.toast("Lyrics imported");
-            });
+            if (path != null) KrovexClientMod.importLyrics(java.nio.file.Path.of(path), song, web, Kx::toast);
         }, "krovex-import-lrc");
         th.setDaemon(true);
         th.start();

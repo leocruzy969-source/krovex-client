@@ -244,7 +244,7 @@ public final class KxSnapshot {
 
     /** Module values that are personal choices about sharing: they stay on this PC and never travel in a config. */
     private static final Map<String, List<String>> PRIVATE = Map.of(
-            "capes", List.of("online", "friends", "friendsServer", "friendsNotify"),
+            "capes", List.of("online", "friends", "friendsServer", "friendsNotify", "friendsAskNotify", "friendsRequestNotify", "partySky", "deletedSeen", "lobbyWalkIn"),
             "discord-rpc", List.of("server"));
 
     @SuppressWarnings("unchecked")
@@ -351,6 +351,7 @@ public final class KxSnapshot {
         m.put("customMenu", p.customMenu);
         m.put("customChat", p.customChat);
         m.put("playIntro", p.playIntro);
+        m.put("introStyle", p.introStyle);
         m.put("clickSounds", p.clickSounds);
         m.put("reduceAnimations", p.reduceAnimations);
         m.put("reduceBlur", p.reduceBlur);
@@ -394,6 +395,7 @@ public final class KxSnapshot {
             p.customMenu = bool(in, "customMenu", p.customMenu);
             p.customChat = bool(in, "customChat", p.customChat);
             p.playIntro = bool(in, "playIntro", p.playIntro);
+            if (in.get("introStyle") instanceof String s && com.krovex.client.gui.kx.screens.intro.IntroStyle.valid(s)) p.introStyle = s;
             p.clickSounds = bool(in, "clickSounds", p.clickSounds);
             p.reduceAnimations = bool(in, "reduceAnimations", p.reduceAnimations);
             p.reduceBlur = bool(in, "reduceBlur", p.reduceBlur);
@@ -527,7 +529,7 @@ public final class KxSnapshot {
      * lyrics off -> on, scene lagoon + jungle -> hills + cherry; the title style goes with the pause one, the scene style with
      * the land). Whenever the default of a setting changes, add its key here.
      */
-    private static final java.util.Set<String> ALWAYS = java.util.Set.of("menuStyle", "pauseStyle", "titleStyle",
+    private static final java.util.Set<String> ALWAYS = java.util.Set.of("menuStyle", "pauseStyle", "titleStyle", "introStyle",
             "sceneStyle", "sceneLand", "sceneTrees", "enabled", "hudLyricsEnabled", "skyStyle");
 
     /** Drops what is still at the shipped default, except modules, which always travel (and see {@link #ALWAYS}); {@link #expand} puts it back. */
@@ -631,7 +633,9 @@ public final class KxSnapshot {
             full.putIfAbsent("sceneTrees", "jungle");
             m.put("prefs", full);
         }
+        boolean noIntro = m.get("prefs") instanceof Map<?, ?> prefs && !prefs.containsKey("introStyle");
         fillDefaults(m, "prefs", prefsMap(new KxPrefs()));
+        if (noIntro) ((Map<String, Object>) m.get("prefs")).remove("introStyle");      // from before there was a choice: keep the reader's own
         fillDefaults(m, "music", musicMap(new MusicPreferences()));
         return m;
     }

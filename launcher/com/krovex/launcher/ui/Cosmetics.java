@@ -23,7 +23,7 @@ final class Cosmetics {
     static final String[] CAPE_NAMES = {"Krovex Purple", "Theme colour", "Midnight", "Aurora", "Ember", "Monochrome",
             "Sunset", "Ocean", "Forest", "Galaxy", "Stripes", "Gold", "Custom colour",
             "Nightfall", "Sakura", "Obsidian", "Arctic", "Neon", "Royal",
-            "Starfall", "Flow", "Pulse", "Plasma", "Lava Lamp", "Voltage"};
+            "Starfall", "Flow", "Pulse", "Plasma", "Lava Lamp", "Voltage", "Fire Cape", "Cat Cape"};
     /** Same order as the lists in {@link OutfitArt}; index 0 = none. */
     static final String[] WING_NAMES = {"None", "Angel", "Dragon", "Theme colour", "Butterfly"};
     static final String[] HAT_NAMES = {"None", "Top hat", "Crown", "Bandana", "Halo"};
@@ -156,7 +156,7 @@ final class Cosmetics {
                 colour = number(v, "capecolour", DEFAULT_COLOUR) & 0xFFFFFF;
                 String sky = SkyArt.kind(number(v, "sky", DEFAULT_SKY));
                 int cape = number(v, "cape", 0), wings = number(v, "wings", 0);
-                String c = Boolean.FALSE.equals(m.get("enabled")) ? null : cape == CUSTOM ? custom(colour) : cape == SKY_CAPE ? "sky-" + sky : key(OutfitArt.CAPE_KEYS, cape);
+                String c = Boolean.FALSE.equals(m.get("enabled")) ? null : cape == CUSTOM ? custom(colour) : cape == SKY_CAPE ? "sky-" + sky : key(OutfitArt.CAPE_KEYS, cape > SKY_CAPE ? cape - 1 : cape);
                 look = new Look(c, wings == SKY_WINGS ? "sky" : key(OutfitArt.WING_KEYS, wings), key(OutfitArt.HAT_KEYS, number(v, "hat", 0)),
                         key(OutfitArt.PET_KEYS, number(v, "pet", 0)), key(TRAIL_KEYS, number(v, "trail", 0)), sky);
             }
@@ -182,9 +182,10 @@ final class Cosmetics {
 
     /** The cape's sheet as a picture; null for a name this launcher does not know. */
     static BufferedImage cape(String key) {
-        int sky = SkyArt.of(key), k = sky >= 0 ? SkyArt.FINE : 1;
-        int[] p = sky >= 0 ? SkyArt.cape(sky, k) : OutfitArt.cape(key, 1.6f);
+        int sky = SkyArt.of(key);
+        int[] p = sky >= 0 ? SkyArt.cape(sky, SkyArt.FINE) : OutfitArt.cape(key, 1.6f);
         if (p == null) return null;
+        int k = OutfitArt.fine(p);
         BufferedImage i = new BufferedImage(64 * k, 32 * k, BufferedImage.TYPE_INT_ARGB);
         i.setRGB(0, 0, 64 * k, 32 * k, p, 0, 64 * k);
         return i;

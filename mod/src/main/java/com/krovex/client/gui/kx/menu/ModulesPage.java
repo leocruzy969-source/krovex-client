@@ -407,8 +407,9 @@ public final class ModulesPage implements Page, Pages.ModuleOpener {
             case ModuleSpecs.WaypointList wl -> waypointList(x, y, w, h);
             case ModuleSpecs.CustomColour cc -> {
                 row(x, y, w, h);
-                int rgb = (int) Math.round(s.value(cc.key(), com.krovex.client.features.ModuleColour.DEF)) & 0xFFFFFF;
-                Kx.text("Your colour", x + 14, y + 14, 14, 800, 0xFFFFFFFF);
+                if (cc.whenKey() == null) id += cc.key() + "-";      // more than one picker in this module
+                int rgb = (int) Math.round(s.value(cc.key(), cc.def())) & 0xFFFFFF;
+                Kx.text(cc.label() == null ? "Your colour" : cc.label(), x + 14, y + 14, 14, 800, 0xFFFFFFFF);
                 Kx.rectRaw(x + w - 14 - 22, y + 12, 22, 22, 7, 0xFF000000 | rgb);
                 String hexKey = d.id() + ":" + cc.key();
                 // the value changed somewhere else (reset, share code): show it in the box again

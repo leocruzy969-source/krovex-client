@@ -85,6 +85,18 @@ final class PaintedSky {
         look(SkyPreset.Kind.BROODING, "brooding", 0xFF42464E, 0xFF686D76, 0xFF74757C);
         look(SkyPreset.Kind.CLEAR_DAY, "clear_day", 0xFF2A66CC, 0xFF5C9BE8, 0xFFC6DFF5);
         look(SkyPreset.Kind.COTTON_CANDY, "cotton_candy", 0xFF8CC0F2, 0xFFC9C6F2, 0xFFFFD0E4);
+        look(SkyPreset.Kind.RINGED_GIANT, "ringed_giant", 0xFF04040F, 0xFF0D0D2A, 0xFF2A1F4E);
+        look(SkyPreset.Kind.ORBITAL_RING, "orbital_ring", 0xFF03050F, 0xFF081430, 0xFF143258);
+        look(SkyPreset.Kind.TOTAL_ECLIPSE, "total_eclipse", 0xFF04071A, 0xFF171A44, 0xFFC06A48);
+        look(SkyPreset.Kind.SHATTERED_MOON, "shattered_moon", 0xFF030716, 0xFF0A1838, 0xFF1D3760);
+        look(SkyPreset.Kind.HYPERSPACE, "hyperspace", 0xFF02030E, 0xFF070B2C, 0xFF14205C);
+        look(SkyPreset.Kind.FIREWORKS, "fireworks", 0xFF050714, 0xFF10122E, 0xFF35264A);
+        look(SkyPreset.Kind.STARRY_SWIRLS, "starry_swirls", 0xFF0B1A4A, 0xFF1B3F86, 0xFF5C86B0);
+        look(SkyPreset.Kind.KALEIDOSCOPE, "kaleidoscope", 0xFF12072E, 0xFF241052, 0xFF3A1C78);
+        look(SkyPreset.Kind.FORCE_FIELD, "force_field", 0xFF030818, 0xFF081C38, 0xFF0F3A5C);
+        look(SkyPreset.Kind.JELLYFISH_DRIFT, "jellyfish_drift", 0xFF050A26, 0xFF0B1F4C, 0xFF17406E);
+        look(SkyPreset.Kind.OPAL_CLOUDS, "opal_clouds", 0xFF10305E, 0xFF3B6E98, 0xFFE8B49C);
+        look(SkyPreset.Kind.STAR_ATLAS, "star_atlas", 0xFF061026, 0xFF0B1E42, 0xFF16315C);
     }
 
     /** The look of a painted sky, or null for the skies built from shapes. */

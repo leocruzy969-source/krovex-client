@@ -132,6 +132,14 @@ final class LobbyFlight {
         nearest = Float.MAX_VALUE;
     }
 
+    /** You are somewhere else than at your place when the scene opens: it looks at you there. */
+    void start(float x, float y, float z) {
+        youX = atX = x;
+        youY = atY = y;
+        youZ = atZ = z;
+        waits = false;
+    }
+
     /** Moves on by {@code dt} seconds and returns the camera; {@code mx, my} = the mouse, -1..1 from the middle. */
     LobbyCam step(float dt, float mx, float my, boolean reduced) {
         clock += dt;

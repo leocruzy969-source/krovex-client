@@ -32,7 +32,7 @@ public final class ServersPlayed {
         registered = true;
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
             ServerInfo s = client.getCurrentServerEntry();
-            if (s != null && !s.isLocal() && !s.isRealm() && s.address != null) joined(s.address, System.currentTimeMillis());
+            if (s != null && !s.isLocal() && !s.isRealm() && s.address != null && !com.krovex.client.features.FriendWorld.is(s.address)) joined(s.address, System.currentTimeMillis());
         }));
     }
 

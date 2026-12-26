@@ -229,11 +229,13 @@ public final class DeckPalette {
             for (String row : DeckModules.ALIASES.getOrDefault(p.page(), List.of())) {
                 String tab = DeckModules.settingsTabOf(p.page(), row);
                 String to = tab == null ? p.page() : p.page() + DeckModules.SUB_PAGE + tab;
-                l.add(new Entry("row:" + p.page() + ":" + row, PAGES, row, tab == null ? p.name() : p.name() + " > " + tab, p.icon(), -20,
+                Entry r = new Entry("row:" + p.page() + ":" + row, PAGES, row, tab == null ? p.name() : p.name() + " > " + tab, p.icon(), -20,
                         () -> menu(from, m -> {
                             if (m.deckShell()) m.go(to);
                             else m.jump(p.page(), tab == null ? null : () -> m.settingsTab = tab);
-                        })));
+                        }));
+                r.words = DeckModules.ROW_WORDS.getOrDefault(row, "");
+                l.add(r);
             }
         }
         for (int i = 0; i < Kx.themeCount() - 1; i++) {                 // the last one is Custom: your own mix, made on the Theme page
@@ -263,15 +265,20 @@ public final class DeckPalette {
             l.add(e);
         }
         if (Friends.on()) for (Friends.Friend f : Friends.friends()) {
-            boolean join = f.online() && FriendChat.joinable(f.server());
-            String where = !f.online() ? "Offline" : join ? "Playing on " + StreamerMode.address(f.server()) : "Online";
+            String at = FriendChat.joinOf(f);
+            boolean join = f.online() && !at.isEmpty();
+            String where = !f.online() ? "Offline" : !join ? "Online" : com.krovex.client.features.FriendWorld.isKey(at) ? "In their own world" : "Playing on " + StreamerMode.address(at);
+            boolean visit = !join && LobbyTogether.ways(f.uuid(), f.mutual(), f.online()).visit();
+            String lobby = f.online() ? LobbyTogether.line(f.uuid(), f.server()) : "";
+            if (!lobby.isEmpty()) where = lobby;
             Entry e = new Entry("friend:" + f.uuid(), FRIENDS, f.name(), where, PERSON, 40,
-                    join ? () -> FriendChat.askJoin(f.server(), f.name(), false) : () -> menu(from, m -> m.go("Friends")));
+                    join ? () -> FriendChat.askJoin(at, f.name(), false) : visit ? () -> LobbyTogether.menu(() -> LobbyTogether.visit(f.uuid(), f.name())) : () -> menu(from, m -> m.go("Friends")));
             e.words = "friend";
-            if (join) {
+            if (join || visit) {
                 e.card = () -> menu(from, m -> m.go("Friends"));
-                e.note = () -> "Join";
+                e.note = () -> join ? "Join" : "Visit";
             }
+            if (visit) e.words = "friend visit lobby";
             l.add(e);
         }
         actions(l, mc, from);
@@ -287,6 +294,11 @@ public final class DeckPalette {
             mc.setScreen(from);
             mc.reloadResources();
         });
+        if (Friends.on()) {
+            boolean open = LobbyTogether.state() != com.krovex.client.lobby.live.LobbyLive.State.OFF, away = com.krovex.client.lobby.live.LobbyLive.visiting();
+            action(l, "lobby", !open ? "Open my Lobby" : away ? "Leave this Lobby" : "Close my Lobby", open ? LobbyTogether.title() : "Friends can walk around in it with you", LobbyTogether.I_HOME,
+                    open ? LobbyTogether::leave : () -> LobbyTogether.menu(LobbyTogether::open));
+        }
         if (mc.world != null) {
             action(l, "waypoints", "Waypoints menu", "Set, rename and delete waypoints", PIN, () -> mc.setScreen(new KxWaypointsScreen(from)));
             if (KrovexClientMod.hudProfileStore() != null)

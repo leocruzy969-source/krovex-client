@@ -50,10 +50,34 @@ public final class KxLiveViewScreen extends Screen {
         wasView = client.options.getPerspective();
         switch (id) {
             case "player-outline", "hitboxes", "hit-colour" -> client.options.setPerspective(Perspective.THIRD_PERSON_BACK);
-            case "own-nametag" -> client.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+            case "sheathed" -> {                            // what you do not have is shown as an example
+                client.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+                com.krovex.client.features.Sheathed.examples = true;
+            }
+            case "own-nametag", "3d-skin" -> client.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
             case "glint-colour" -> {                        // an enchanted item in your hand, picture only
                 client.options.setPerspective(Perspective.FIRST_PERSON);
                 com.krovex.client.features.CombatVisuals.preview = "glint";
+            }
+            case "mace-colours" -> {                        // a Density mace in your main hand, a Breach one in the other
+                client.options.setPerspective(Perspective.FIRST_PERSON);
+                com.krovex.client.features.CombatVisuals.preview = "mace";
+            }
+            case "weapon-skins" -> {                        // your weapons with their looks, one in each hand
+                client.options.setPerspective(Perspective.FIRST_PERSON);
+                com.krovex.client.features.CombatVisuals.preview = "skins";
+            }
+            case "shield-skins" -> {                        // your own eyes only see the back of it
+                client.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+                com.krovex.client.features.CombatVisuals.preview = com.krovex.client.features.CombatVisuals.SHIELD_LOOK;
+            }
+            case "transparent-shield" -> {                  // a shield in your other hand, held and raised in turn
+                client.options.setPerspective(Perspective.FIRST_PERSON);
+                com.krovex.client.features.CombatVisuals.preview = com.krovex.client.features.CombatVisuals.SHIELD_LOOK;
+            }
+            case "skin-totem" -> {                          // a totem in each hand, picture only
+                client.options.setPerspective(Perspective.FIRST_PERSON);
+                com.krovex.client.features.CombatVisuals.preview = com.krovex.client.features.CombatVisuals.TOTEM;
             }
             case "hand-animations" -> {                     // your hand swings and draws by itself
                 client.options.setPerspective(Perspective.FIRST_PERSON);
@@ -72,6 +96,7 @@ public final class KxLiveViewScreen extends Screen {
         var store = KrovexClientMod.moduleStateStore();
         var state = store.stateFor(id);
         com.krovex.client.features.CombatVisuals.preview = null;
+        com.krovex.client.features.Sheathed.examples = false;
         if (state.enabled() != wasOn) {
             state.setEnabled(wasOn);
             store.save();
@@ -96,9 +121,18 @@ public final class KxLiveViewScreen extends Screen {
                     ? "Your saturation is 0: eat to see it." : "Look at your hunger bar (Survival).";
             case "custom-hotbar" -> "Look at your hotbar.";
             case "block-outline", "block-overlay" -> "Drag to aim at a block.";
-            case "kill-effects" -> "Press Play effect to watch it.";
+            case "kill-effects", "totem-effects", "clean-explosions" -> "Press Play effect to watch it.";
             case "projectile-trails", "hit-particles", "item-physics" -> "Press Done, then throw or hit something to see it.";
+            case "dynamic-lights" -> "Hold a torch or lantern in the dark, then drag.";
+            case "loot-beams" -> "Press Done, then drop something to see it.";
+            case "mace-colours" -> "Density and Breach, one in each hand.";
+            case "weapon-skins" -> "Your skins, in your hands.";
+            case "shield-skins" -> "Your shield, as others see it.";
+            case "transparent-shield" -> "Look through your shield. Drag to turn.";
+            case "skin-totem" -> "This is your totem in your hand.";
             case "motion-blur" -> "Drag to turn the camera.";
+            case "better-grass" -> "Drag to look at a hill.";
+            case "sheathed" -> "What you do not have is an example.";
             case "small-held-items" -> "This is your hand with the module on.";
             default -> "Drag to look around.";
         };
@@ -112,7 +146,7 @@ public final class KxLiveViewScreen extends Screen {
         try {
             DeckHits.begin();
             float[] win = DeckGfx.window();
-            boolean play = id.equals("kill-effects");
+            boolean blast = id.equals("clean-explosions"), totem = id.equals("totem-effects"), play = blast || totem || id.equals("kill-effects");
             float w = 320, h = play ? 250 : 196, x = win[0] + win[2] - w - 24, y = win[1] + 24;
             DeckPauseKit.panel(x, y, w, h);
             DeckHits.add("live:panel", x, y, w, h, DeckHits.Cursor.ARROW, null);
@@ -126,7 +160,11 @@ public final class KxLiveViewScreen extends Screen {
             row += 50;
             if (play) {
                 DeckPauseKit.primary("live:play", "Play effect", ix, row, iw, 40, true,
-                        () -> com.krovex.client.features.KillEffects.test(MinecraftClient.getInstance()));
+                        () -> {
+                            if (blast) com.krovex.client.features.CleanExplosions.test(MinecraftClient.getInstance());
+                            else if (totem) com.krovex.client.features.TotemEffects.test(MinecraftClient.getInstance());
+                            else com.krovex.client.features.KillEffects.test(MinecraftClient.getInstance());
+                        });
                 row += 50;
             }
             DeckPauseKit.primary("live:done", "Done", ix, row, iw, 40, true, this::close);

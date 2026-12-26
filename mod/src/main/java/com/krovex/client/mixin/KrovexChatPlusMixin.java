@@ -23,9 +23,6 @@ import java.util.List;
 abstract class KrovexChatPlusMixin {
     @Shadow(remap = false) @Final private List<ChatHudLine> field_2061;   // messages (newest first)
 
-    @Shadow(remap = false)
-    private void method_44813() { throw new AssertionError(); }          // refresh(): rebuilds the visible lines
-
     // method_44811 = addMessage(Text, MessageSignatureData, MessageIndicator)
     @ModifyVariable(method = "method_44811", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 0)
     private Text krovexIncoming(Text message) {
@@ -43,8 +40,7 @@ abstract class KrovexChatPlusMixin {
             if (ChatPlus.stack() && plain.equals(ChatPlus.lastPlain) && ChatPlus.lastLine != null
                     && !field_2061.isEmpty() && field_2061.get(0) == ChatPlus.lastLine) {
                 count = ChatPlus.lastCount + 1;
-                field_2061.remove(0);
-                method_44813();
+                ((com.krovex.client.features.ChatHudMemory) this).krovex$dropNewest(field_2061.remove(0));
             }
             ChatPlus.lastPlain = plain;
             ChatPlus.lastCount = count;

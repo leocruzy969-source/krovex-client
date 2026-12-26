@@ -164,10 +164,12 @@ final class PackMakerPage implements Page {
                     y = note("Packs in your resourcepacks folder. Every texture in the pack's colour is shifted to the new colour. Blocks, the shield and the crosshair stay as they are.", x, y, w) + g;
                     if (packs.isEmpty()) y = note("Your resourcepacks folder has no packs yet. Put a pack zip or folder there, then come back.", x, y, w) + g;
                     for (ResourcePackProfile p : packs) y = packRow(p, x, y, w) + 8;
+                    y = totemSkin(x, y, w) + g;
                 } else y = note("Built from Minecraft's own textures, recolored to your colour.", x, y, w);
             }
             case 2 -> {
                 y = grid("Items", x, y, w) + g;
+                y = totemSkin(x, y, w) + g;
                 y = choice("mats", "Materials", null, x, y, w) + g;
                 y = choice("handle", "Handles", null, x, y, w) + g;
                 y = choice("edge", "Item outline", null, x, y, w) + g;
@@ -282,6 +284,12 @@ final class PackMakerPage implements Page {
             ox += bw + 6;
         }
         return y + 40;
+    }
+
+    private float totemSkin(float x, float y, float w) {
+        return toggle("totemSkin", "Totem: my skin", r.b("totemSkin") && PackMaker.skin() == null
+                ? "Your own skin is not loaded (offline account, or still loading), so the totem stays as it is without this."
+                : "Your totem is a small figure of you. The skin is only in the pack file, never in a share code.", x, y, w);
     }
 
     private float toggle(String key, String label, String sub, float x, float y, float w) {

@@ -37,6 +37,8 @@ import javax.swing.*;
  * Shaders group, a toolbar (search, sort, "Into &lt;instance&gt;"), a card grid of Modrinth results (icon, name, downloads,
  * author, description, Install / Installed), an aside with the selected project (View, Install) and a pager.
  * View opens {@link ProjectDetailsView} in the same page. Only versions for the instance's Minecraft and loader are used.
+ * Modpacks is the odd one out: installing makes a NEW instance (see {@link PackInstalls}), so it has its own Minecraft and
+ * loader filters and also works without an instance ({@link #withoutInstance}, the Explore tab).
  */
 final class ExplorePanel extends JPanel implements DeckPage {
     private static final String MODRINTH = "https://api.modrinth.com/v2";
@@ -44,7 +46,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
     private static final int PAGE_SIZE = 20;
     private static final String[] SORT_KEYS = {"relevance", "downloads", "follows", "newest", "updated"};
     private static final String[] SORT_NAMES = {"Relevance", "Downloads", "Follows", "Newest", "Updated"};
-    private Installation instance;
+    private Installation instance;                  // null only on the Explore tab's Modpacks (then the type never changes)
     /** Explore opened from Home / the Explore tab (no instance page behind it): Install asks which instance first. */
     private java.util.function.Supplier<List<Installation>> choices;
     private Runnable createNew;
@@ -82,14 +84,25 @@ final class ExplorePanel extends JPanel implements DeckPage {
     private Project detailProject;
     private Project selected;
     private String appliedQuery = "";
+    // modpacks: the filters (null = any), the other types' page when there is no instance, the lists of the open pack
+    private String packMinecraft, packLoader;
+    private Consumer<String> otherTypes;
+    private final DeckButton minecraftButton, loaderButton;
+    private List<ModrinthPacks.PackVersion> packVersions;
+    private final Runnable packsChanged = this::packsChanged;
+    private static List<String> minecraftVersions;
+    private static final String[] LOADERS = {"fabric", "forge", "neoforge", "quilt"};
     private record Project(String provider, String id, String slug, String title, String description, String icon, ContentType type,
-                           String author, long downloads, String updated) {}
+                           String author, long downloads, String updated, List<String> games, List<String> loaders) {
+        boolean pack() { return type == ContentType.MODPACK; }
+    }
     private record Result(List<Project> projects, int total, String notice) {}
     private record Download(String filename, String url, String sha1) {}
     private record InstallResult(Path destination, String message) {}
 
     private enum ContentType {
-        MOD("Mods", "mod", 6), RESOURCE("Resource packs", "resourcepack", 12), SHADER("Shaders", "shader", 6552);
+        MOD("Mods", "mod", 6), RESOURCE("Resource packs", "resourcepack", 12), SHADER("Shaders", "shader", 6552),
+        MODPACK("Modpacks", "modpack", 4471);
         final String label;
         final String modrinthType;
         final int curseClass;
@@ -99,12 +112,13 @@ final class ExplorePanel extends JPanel implements DeckPage {
             this.curseClass = curseClass;
         }
         @Override public String toString() { return label; }
-        String chip() { return switch (this) { case MOD -> "Mod"; case RESOURCE -> "Resource pack"; case SHADER -> "Shader"; }; }
+        String chip() { return switch (this) { case MOD -> "Mod"; case RESOURCE -> "Resource pack"; case SHADER -> "Shader"; case MODPACK -> "Modpack"; }; }
         Path directory(Installation instance) {
             return switch (this) {
                 case MOD -> instance.modsDirectory();
                 case RESOURCE -> instance.resourcePacksDirectory();
                 case SHADER -> instance.shaderPacksDirectory();
+                case MODPACK -> instance.gameDirectory();        // never written to: a pack becomes its own instance
             };
         }
     }
@@ -119,15 +133,8 @@ final class ExplorePanel extends JPanel implements DeckPage {
         backButton = new DeckButton("Back to instance", Deck.Look.NORMAL, back).icon("arrowLeft").height(34).padX(15);
         resultsButton = new DeckButton("Back to results", Deck.Look.NORMAL, () -> { if (detailView != null) backToResults(); })
                 .icon("arrowLeft").height(34).padX(15);
-        types = new PillGroup(40, key -> {
-            ContentType next = ContentType.valueOf(key);
-            if (next == category) return;
-            category = next;
-            query.repaint();
-            search(0, query.getText().strip());
-        });
-        for (ContentType type : ContentType.values()) types.add(type.name(), type.label, null, null).padX(16);
-        types.select(ContentType.MOD.name());
+        if (instance == null) category = ContentType.MODPACK;
+        types = typePills(category.name(), this::typePicked);
         head.right().add(backButton);
         head.right().add(types);
         add(head, BorderLayout.NORTH);
@@ -140,11 +147,25 @@ final class ExplorePanel extends JPanel implements DeckPage {
         sortButton.icon("chevron");
         sortButton.addActionListener(event -> sortMenu());
         sortButton.setToolTipText("Sort results");
-        JPanel toolbar = new JPanel(new BorderLayout(8, 0));
+        minecraftButton = new DeckButton("Any Minecraft", Deck.Look.NORMAL, null).height(38).padX(15).icon("chevron");
+        minecraftButton.addActionListener(event -> minecraftMenu());
+        minecraftButton.setToolTipText("Only modpacks for this Minecraft version");
+        loaderButton = new DeckButton("Any loader", Deck.Look.NORMAL, null).height(38).padX(15).icon("chevron");
+        loaderButton.addActionListener(event -> loaderMenu());
+        loaderButton.setToolTipText("Only modpacks for this mod loader");
+        JPanel toolbar = new JPanel(new BorderLayout(8, 0)) {
+            @Override public void doLayout() {
+                // modpacks have two filters more: the "Into a new instance" note makes room for them when it is narrow
+                intoChip.setVisible(category != ContentType.MODPACK || getWidth() >= 860);
+                super.doLayout();
+            }
+        };
         toolbar.setOpaque(false);
         toolbar.add(query, BorderLayout.CENTER);
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         tools.setOpaque(false);
+        tools.add(minecraftButton);
+        tools.add(loaderButton);
         tools.add(sortButton);
         intoChip = new IntoChip();
         tools.add(intoChip);
@@ -183,10 +204,206 @@ final class ExplorePanel extends JPanel implements DeckPage {
         views.setOpaque(false);
         views.add(catalog, "catalog");
         add(views, BorderLayout.CENTER);
+        showFilters();
         search(0, "");
     }
 
+    /** The Mods / Resource packs / Shaders / Modpacks group of the page head. */
+    static PillGroup typePills(String selected, Consumer<String> picked) {
+        PillGroup group = new PillGroup(40, picked);
+        for (ContentType type : ContentType.values()) group.add(type.name(), type.label, null, null).padX(14);
+        group.getAccessibleContext().setAccessibleName("What to look for");
+        group.select(selected);
+        return group;
+    }
+
+    /** Explore without an instance: only Modpacks lives here, the other types ask for an instance on their own page. */
+    void withoutInstance(Consumer<String> other) {
+        otherTypes = other;
+        backButton.setText("Back");
+        backButton.getAccessibleContext().setAccessibleName("Back");
+    }
+
+    /** Selects a type by name (the Explore tab opens an instance's Explore on the type picked there). */
+    void showType(String name) {
+        for (ContentType type : ContentType.values()) {
+            if (!type.name().equals(name) || type == category) continue;
+            types.select(name);
+            typePicked(name);
+        }
+    }
+
+    private void typePicked(String key) {
+        ContentType next = ContentType.valueOf(key);
+        if (next == category) return;
+        if (instance == null) { if (otherTypes != null) otherTypes.accept(key); return; }
+        category = next;
+        query.repaint();
+        showFilters();
+        if (SwingUtilities.getAncestorOfClass(com.krovex.launcher.ui.DeckShell.class, this) instanceof com.krovex.launcher.ui.DeckShell shell) {
+            shell.setHint(footerHint());
+        }
+        installed.clear();
+        if (busy) again = true; else search(0, query.getText().strip());
+    }
+    private boolean again;                                  // showType came while the first search was still running
+
+    /** The Minecraft and loader filters belong to Modpacks; everything else follows the instance. */
+    private void showFilters() {
+        boolean packs = category == ContentType.MODPACK;
+        minecraftButton.setVisible(packs);
+        loaderButton.setVisible(packs);
+        intoChip.revalidate();
+        intoChip.repaint();
+        if (intoChip.getParent() != null) {
+            intoChip.getParent().revalidate();
+            if (intoChip.getParent().getParent() != null) intoChip.getParent().getParent().revalidate();
+        }
+    }
+
+    private void loaderMenu() {
+        JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
+        choice(menu, "Any loader", packLoader == null, () -> {
+            packLoader = null;
+            filtered(loaderButton, "Any loader");
+        });
+        for (String loader : LOADERS) {
+            choice(menu, PackInstalls.loaderName(loader), loader.equals(packLoader), () -> {
+                packLoader = loader;
+                filtered(loaderButton, PackInstalls.loaderName(loader));
+            });
+        }
+        menu.show(loaderButton, 0, loaderButton.getHeight() + 6);
+    }
+
+    /** Minecraft releases for the filter: asked from Modrinth once, a few known ones until then (or offline). */
+    private void minecraftMenu() {
+        if (minecraftVersions == null) {
+            minecraftButton.setEnabled(false);
+            new SwingWorker<List<String>, Void>() {
+                @Override protected List<String> doInBackground() throws Exception {
+                    return objects(HttpJson.getArray(MODRINTH + "/tag/game_version")).stream()
+                            .filter(entry -> "release".equals(string(entry, "version_type")))
+                            .map(entry -> string(entry, "version")).filter(name -> !name.isBlank()).limit(60).toList();
+                }
+                @Override protected void done() {
+                    minecraftButton.setEnabled(!busy);
+                    List<String> known = List.of("1.21.11", "1.21.10", "1.21.8", "1.21.4", "1.21.1", "1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2");
+                    try {
+                        List<String> found = get();
+                        if (!found.isEmpty()) minecraftVersions = found;
+                    } catch (Exception offline) {
+                        // the short list below still works; asked again next time
+                    }
+                    if (minecraftButton.isShowing()) showMinecraftMenu(minecraftVersions == null ? known : minecraftVersions);
+                }
+            }.execute();
+            return;
+        }
+        showMinecraftMenu(minecraftVersions);
+    }
+
+    /** The newest versions plus the old ones most packs are made for: short enough for one menu. */
+    private void showMinecraftMenu(List<String> releases) {
+        var shown = new java.util.LinkedHashSet<String>();
+        if (packMinecraft != null) shown.add(packMinecraft);
+        releases.stream().limit(9).forEach(shown::add);
+        for (String popular : new String[] {"1.21.11", "1.21.1", "1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2"}) {
+            if (releases.contains(popular)) shown.add(popular);
+        }
+        JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
+        choice(menu, "Any Minecraft", packMinecraft == null, () -> {
+            packMinecraft = null;
+            filtered(minecraftButton, "Any Minecraft");
+        });
+        for (String version : releases) {
+            if (!shown.contains(version)) continue;
+            choice(menu, version, version.equals(packMinecraft), () -> {
+                packMinecraft = version;
+                filtered(minecraftButton, "Minecraft " + version);
+            });
+        }
+        menu.show(minecraftButton, 0, minecraftButton.getHeight() + 6);
+    }
+
+    private static void choice(JPopupMenu menu, String text, boolean on, Runnable action) {
+        JMenuItem item = new JMenuItem((on ? "\u2713  " : "     ") + text);
+        item.addActionListener(e -> { if (!on) action.run(); });
+        menu.add(item);
+    }
+
+    private void filtered(DeckButton button, String text) {
+        button.setText(text);
+        button.revalidate();
+        if (busy) again = true; else search(0, query.getText().strip());
+    }
+
+    // ---- modpacks: installs run in PackInstalls, this page only shows them
+
+    @Override public void addNotify() {
+        super.addNotify();
+        PackInstalls.listen(packsChanged);
+        packsChanged();
+    }
+
+    @Override public void removeNotify() {
+        PackInstalls.unlisten(packsChanged);
+        super.removeNotify();
+    }
+
+    private void packsChanged() {
+        if (category != ContentType.MODPACK && (detailProject == null || !detailProject.pack())) return;
+        refreshCards();
+        updateDetailInstall();
+        if (detailView != null && packVersions != null) detailView.showPackVersions(packVersions, packRows());
+    }
+
+    /** The third state between Install and Installed. */
+    private static boolean installing(Project project) { return project.pack() && PackInstalls.installing(project.id()); }
+
+    private boolean present(Project project) {
+        return project.pack() ? PackInstalls.installed(project.id()) != null : installed.containsKey(project);
+    }
+
+    private void installPack(Project project, ModrinthPacks.PackVersion version) {
+        PackInstalls.install(project.id(), project.title(), project.icon(), version, packMinecraft, packLoader, says -> {
+            if (!isDisplayable()) return;
+            if (!busy && category == ContentType.MODPACK) status.setText(says);
+            updateDetailInstall();
+        });
+        updateDetailInstall();
+    }
+
+    private void openPack(Project project) {
+        PackInstalls.Made made = PackInstalls.installed(project.id());
+        if (made != null) PackInstalls.open(made.instance());
+    }
+
+    /** What the rows of the Versions page ask and do. */
+    private ProjectDetailsView.PackRows packRows() {
+        Project project = detailProject;
+        return new ProjectDetailsView.PackRows() {
+            @Override public boolean installed(ModrinthPacks.PackVersion version) { return PackInstalls.installed(project.id(), version.id()); }
+            @Override public boolean busy() { return PackInstalls.installing(project.id()); }
+            @Override public void install(ModrinthPacks.PackVersion version) { installPack(project, version); }
+        };
+    }
+
+    private void loadPackVersions(ProjectDetailsView page, Project project) {
+        packVersions = null;
+        loadDetail(page, () -> ModrinthPacks.versions(project.id()), found -> {
+            packVersions = found;
+            page.showPackVersions(found, packRows());
+            page.packTarget(PackInstalls.pick(found, packMinecraft, packLoader), packMinecraft, packLoader);
+            updateDetailInstall();
+        }, () -> {
+            page.showVersions(List.of(), "The versions could not be loaded. Check your connection and open the pack again.");
+            page.packFailed();
+        });
+    }
+
     @Override public String footerHint() {
+        if (category == ContentType.MODPACK) return "A modpack becomes its own new instance. Your other instances stay as they are.";
         return "Results come from Modrinth and only show versions for this instance's Minecraft and loader.";
     }
 
@@ -230,7 +447,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
         resultButtons.clear();
         total = 0;
         loadingCard = stateCard("Searching " + source + "\u2026", "Finding " + type.label.toLowerCase(Locale.ROOT)
-                + " for Minecraft " + instance.minecraftVersion() + ".", true);
+                + (type == ContentType.MODPACK ? " on Modrinth." : " for Minecraft " + instance.minecraftVersion() + "."), true);
         results.add(loadingCard);
         results.revalidate();
         results.repaint();
@@ -243,7 +460,8 @@ final class ExplorePanel extends JPanel implements DeckPage {
             total = found.total();
             renderResults(found.projects());
             status.setText(found.notice().isBlank()
-                    ? (found.projects().isEmpty() ? "No matches for this instance." : String.format("%,d results", total))
+                    ? (found.projects().isEmpty() ? type == ContentType.MODPACK ? "No matches." : "No matches for this instance."
+                    : String.format(type == ContentType.MODPACK ? "%,d modpacks" : "%,d results", total))
                     : found.notice());
             SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
             SwingUtilities.invokeLater(this::refreshInstalled);
@@ -280,14 +498,20 @@ final class ExplorePanel extends JPanel implements DeckPage {
     }
 
     private Result modrinth(ContentType type, String terms, int page, int limit) throws Exception {
-        var facets = new ArrayList<>(List.of(List.of("project_type:" + type.modrinthType),
-                List.of("versions:" + instance.minecraftVersion())));
+        var facets = new ArrayList<List<String>>(List.of(List.of("project_type:" + type.modrinthType)));
+        if (type == ContentType.MODPACK) {
+            if (packMinecraft != null) facets.add(List.of("versions:" + packMinecraft));
+            if (packLoader != null) facets.add(List.of("categories:" + packLoader));
+        } else {
+            facets.add(List.of("versions:" + instance.minecraftVersion()));
+        }
         if (type == ContentType.MOD) facets.add(List.of("categories:" + loader()));
         var response = HttpJson.getObject(MODRINTH + "/search?limit=" + limit + "&offset=" + page * limit
                 + "&index=" + SORT_KEYS[sort] + "&query=" + encode(terms) + "&facets=" + encode(Json.write(facets, false)));
         var items = objects(response.get("hits")).stream().map(hit -> new Project("Modrinth",
                 string(hit, "project_id"), string(hit, "slug"), string(hit, "title"), string(hit, "description"), string(hit, "icon_url"), type, string(hit, "author"),
-                longNumber(hit.get("downloads")), date(string(hit, "date_modified")))).toList();
+                longNumber(hit.get("downloads")), date(string(hit, "date_modified")), strings(hit.get("versions")),
+                strings(hit.get("categories")).stream().filter(List.of(LOADERS)::contains).toList())).toList();
         return new Result(items, number(response.get("total_hits")), "");
     }
 
@@ -300,7 +524,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
         var items = objects(response.get("data")).stream().map(hit -> new Project("CurseForge",
                 string(hit, "id"), string(hit, "slug"), string(hit, "name"), string(hit, "summary"),
                 hit.get("logo") instanceof Map<?, ?> logo ? string(logo, "thumbnailUrl") : "", type, authors(hit),
-                longNumber(hit.get("downloadCount")), date(string(hit, "dateModified")))).toList();
+                longNumber(hit.get("downloadCount")), date(string(hit, "dateModified")), List.of(), List.of())).toList();
         return new Result(items, response.get("pagination") instanceof Map<?, ?> pages
                 ? Math.min(10000, number(pages.get("totalCount"))) : 0, "");
     }
@@ -315,8 +539,9 @@ final class ExplorePanel extends JPanel implements DeckPage {
             results.add(card);
         }
         if (projects.isEmpty()) {
-            results.add(stateCard("No matches for this instance.",
-                    "Try other search words or another content type.", false));
+            boolean packs = category == ContentType.MODPACK;
+            results.add(stateCard(packs ? "No modpacks found." : "No matches for this instance.",
+                    packs ? "Try other search words, or set Minecraft and loader to Any." : "Try other search words or another content type.", false));
         }
         select(projects.isEmpty() ? null : projects.getFirst());
         results.revalidate();
@@ -375,16 +600,19 @@ final class ExplorePanel extends JPanel implements DeckPage {
         detailProject = project;
         var page = new ProjectDetailsView(project.title(),
                 project.author().isBlank() ? project.provider() : project.provider() + "  \u00b7  " + project.author(),
-                project.description(), project.icon(), instance.name(), instance.minecraftVersion(),
-                instance.loaderDisplayLabel(), this::backToResults, () -> install(project));
+                project.description(), project.icon(), project.pack() ? null : instance.name(),
+                project.pack() ? "" : instance.minecraftVersion(),
+                project.pack() ? "" : instance.loaderDisplayLabel(), this::backToResults,
+                () -> { if (present(project) && project.pack()) openPack(project); else install(project); });
         detailView = page;
         views.add(page, "detail");
         viewCards.show(views, "detail");
         showHead(true);
-        page.installation(!busy, installed.containsKey(project), " ");
+        updateDetailInstall();
         loadDetail(page, () -> description(project), page::showDescription,
                 () -> page.showDescription(new ProjectDetailsView.Description(
                         project.description() + "\n\nFull description could not be loaded.", false, List.of(), List.of(), List.of())));
+        if (project.pack()) { loadPackVersions(page, project); return; }
         loadDetail(page, () -> versions(project),
                 releases -> page.showVersions(releases,
                         releases.isEmpty() ? "No compatible versions found." : "Compatible with this instance"),
@@ -397,6 +625,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
         views.remove(detailView);
         detailView = null;
         detailProject = null;
+        packVersions = null;
         revalidate();
         repaint();
     }
@@ -425,7 +654,8 @@ final class ExplorePanel extends JPanel implements DeckPage {
             objects(metadata.get("gallery")).stream().map(entry -> string(entry, "url"))
                     .filter(ContentIcons::canLoadRemote).limit(4).forEach(images::add);
             return new ProjectDetailsView.Description(body.isBlank() ? project.description() : body, false,
-                    strings(metadata.get("categories")), strings(metadata.get("loaders")),
+                    strings(metadata.get("categories")),
+                    strings(metadata.get("loaders")).stream().filter(name -> !name.equals("mrpack")).toList(),
                     images.stream().limit(4).toList());
         }
         String endpoint = "/mods/" + encode(project.id());
@@ -510,6 +740,10 @@ final class ExplorePanel extends JPanel implements DeckPage {
     }
 
     private void install(Project project) {
+        if (project.pack()) {
+            if (!installing(project)) installPack(project, detailView != null && project.equals(detailProject) ? detailView.packTarget() : null);
+            return;
+        }
         if (choices != null && !chosen) { chooseInstance(() -> install(project)); return; }
         if (installed.containsKey(project)) return;
         run("Installing " + project.title() + "\u2026", () -> {
@@ -571,6 +805,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
     }
 
     void refreshInstalled() {
+        if (category == ContentType.MODPACK) { PackInstalls.refreshInstalled(); return; }
         if (busy || resultButtons.isEmpty()) return;
         var projects = new ArrayList<>(resultButtons.keySet());
         if (detailProject != null && !projects.contains(detailProject)) projects.add(detailProject);
@@ -786,6 +1021,8 @@ final class ExplorePanel extends JPanel implements DeckPage {
         sortButton.setEnabled(!busy);
         types.setEnabled(!busy);
         for (Component c : types.getComponents()) c.setEnabled(!busy);
+        minecraftButton.setEnabled(!busy);
+        loaderButton.setEnabled(!busy);
         refreshCards();
         if (!busy && loadingCard != null && loadingCard.getParent() == results) {
             // The search failed: show the reason in the same card style instead of an endless "Searching".
@@ -831,6 +1068,10 @@ final class ExplorePanel extends JPanel implements DeckPage {
     }
 
     private void updateDetailInstall() {
+        if (detailView != null && detailProject.pack()) {
+            detailView.packState(installing(detailProject), present(detailProject));
+            return;
+        }
         if (detailView != null) detailView.installation(!busy, installed.containsKey(detailProject), status.getText());
     }
 
@@ -852,6 +1093,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
                     busy = false;
                     updateControls();
                     updateDetailInstall();
+                    if (again) { again = false; search(0, query.getText().strip()); }
                 }
             }
         }.execute();
@@ -958,10 +1200,14 @@ final class ExplorePanel extends JPanel implements DeckPage {
         }
 
         void refresh() {
-            boolean present = installed.containsKey(project);
-            install.setVisible(!present);
-            install.setEnabled(!busy);
-            done.setVisible(present);
+            boolean present = present(project), working = installing(project);
+            install.setVisible(!present || working);
+            install.setEnabled(working ? false : project.pack() || !busy);
+            if (project.pack()) {
+                install.setText(working ? "Installing" : "Install");
+                install.look(working ? Deck.Look.NORMAL : Deck.Look.PRIMARY);
+            }
+            done.setVisible(present && !working);
             revalidate();
         }
 
@@ -989,7 +1235,10 @@ final class ExplorePanel extends JPanel implements DeckPage {
         private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         private final DeckText downloads = stat(), updated = stat(), author = stat();
         private final DeckButton view = new DeckButton("View", Deck.Look.NORMAL, () -> { if (selected != null) view(selected); }).height(40).padX(18);
-        private final DeckButton install = new DeckButton("Install", Deck.Look.PRIMARY, () -> { if (selected != null) install(selected); })
+        private final DeckButton install = new DeckButton("Install", Deck.Look.PRIMARY, () -> {
+            if (selected == null) return;
+            if (selected.pack() && present(selected)) openPack(selected); else install(selected);
+        })
                 .icon("down").height(40).stretch();
         private final JPanel stats = new JPanel(new GridLayout(3, 2, 0, 10));
         private IconTile icon;
@@ -1056,9 +1305,18 @@ final class ExplorePanel extends JPanel implements DeckPage {
             description.setText(project == null ? "Pick a result to see it here." : project.description());
             chips.removeAll();
             if (project != null) {
-                chips.add(new DeckChip(project.provider()).caps());
+                if (!project.pack()) chips.add(new DeckChip(project.provider()).caps());       // packs: room for loader and Krovex
                 chips.add(new DeckChip(project.type().chip()).caps());
-                chips.add(new DeckChip(instance.minecraftVersion()));
+                if (project.pack()) {
+                    for (String loader : project.loaders().stream().limit(1).toList()) chips.add(new DeckChip(PackInstalls.loaderName(loader)));
+                    if (PackInstalls.krovexReady(project.games(), project.loaders())) {
+                        DeckChip ready = new DeckChip("Krovex").caps().accent();
+                        ready.setToolTipText("Has a version Krovex Client works on");
+                        chips.add(ready);
+                    }
+                } else {
+                    chips.add(new DeckChip(instance.minecraftVersion()));
+                }
             }
             downloads.setText(project == null || project.downloads() <= 0 ? "-" : shortCount(project.downloads()));
             updated.setText(project == null || project.updated().isBlank() ? "-" : project.updated());
@@ -1069,6 +1327,17 @@ final class ExplorePanel extends JPanel implements DeckPage {
         }
 
         void refresh() {
+            if (selected != null && selected.pack()) {
+                boolean working = installing(selected), made = present(selected);
+                install.setText(working ? "Installing\u2026" : made ? "Open instance" : "Install");
+                install.icon(working ? "down" : made ? "arrowRight" : "down");
+                install.look(working ? Deck.Look.NORMAL : Deck.Look.PRIMARY);
+                install.setEnabled(!working);
+                install.setToolTipText(made ? "Open the instance made from this pack" : "Make a new instance from this pack");
+                view.setEnabled(true);
+                return;
+            }
+            install.setToolTipText(null);
             boolean present = selected != null && installed.containsKey(selected);
             install.setText(present ? "Installed" : "Install");
             install.icon(present ? "check" : "down");
@@ -1118,24 +1387,27 @@ final class ExplorePanel extends JPanel implements DeckPage {
     /** "Into &lt;instance&gt; 1.21.11 \u00b7 Fabric": where Install puts files. */
     private final class IntoChip extends com.krovex.launcher.ui.deck.DeckComponent {
         IntoChip() {
-            setToolTipText("Installing into " + instance.name() + "  \u00b7  Minecraft " + instance.minecraftVersion()
-                    + "  \u00b7  " + instance.loaderDisplayLabel());
+            setToolTipText(getToolTipText());                    // the text itself always comes from getToolTipText
             getAccessibleContext().setAccessibleName(getToolTipText());
             addMouseListener(new java.awt.event.MouseAdapter() {
-                @Override public void mouseClicked(java.awt.event.MouseEvent e) { if (choices != null && !busy) chooseInstance(null); }
+                @Override public void mouseClicked(java.awt.event.MouseEvent e) { if (choices != null && !busy && !packs()) chooseInstance(null); }
             });
         }
 
         /** "Choose instance" until the first choice from the Explore tab; the instance's name after that. */
         private boolean asking() { return choices != null && !chosen; }
 
+        private boolean packs() { return category == ContentType.MODPACK; }
+
         @Override public String getToolTipText() {
+            if (packs()) return "Every modpack gets its own new instance";
             if (choices != null) return asking() ? "Pick the instance when you press Install" : "Click to choose another instance";
             return "Installing into " + instance.name() + "  \u00b7  Minecraft " + instance.minecraftVersion()
                     + "  \u00b7  " + instance.loaderDisplayLabel();
         }
 
         private String name() {
+            if (packs()) return "a new instance";
             if (asking()) return "an instance of your choice";
             String n = instance.name();
             FontMetrics m = getFontMetrics(Deck.sans(500, 13));
@@ -1145,7 +1417,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
             return n + "\u2026";
         }
 
-        private String target() { return asking() ? "" : instance.minecraftVersion() + " \u00b7 " + instance.loaderDisplayLabel(); }
+        private String target() { return packs() || asking() ? "" : instance.minecraftVersion() + " \u00b7 " + instance.loaderDisplayLabel(); }
 
         private boolean compact() {
             Container bar = getParent() == null ? null : getParent().getParent();
@@ -1154,7 +1426,7 @@ final class ExplorePanel extends JPanel implements DeckPage {
 
         @Override public Dimension getPreferredSize() {
             int w = 15 + getFontMetrics(Deck.sans(400, 13)).stringWidth("Into ") + getFontMetrics(Deck.sans(500, 13)).stringWidth(name());
-            if (!compact()) w += 8 + getFontMetrics(Deck.mono(400, 10.5f, 0)).stringWidth(target());
+            if (!compact() && !target().isEmpty()) w += 8 + getFontMetrics(Deck.mono(400, 10.5f, 0)).stringWidth(target());
             return new Dimension(w + 15, 38);
         }
 

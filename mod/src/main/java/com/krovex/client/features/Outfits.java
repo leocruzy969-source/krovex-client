@@ -50,7 +50,7 @@ public final class Outfits {
     public static final String[] TRAIL_KEYS = {"none", "sparks", "hearts", "flames", "notes", "stars", "snow", "bubbles", "petals", "sparkle", "smoke"};
     public static final String[] EMOTE_KEYS = {"wave", "clap", "dab", "salute", "cheer", "facepalm", "point", "shrug",
             "tpose", "bow", "think", "flex", "laugh", "jacks", "twerk", "spin", "sit", "headbang", "victory",
-            "highfive", "handshake", "fistbump"};
+            "highfive", "handshake", "fistbump", "groove", "shuffle", "robot", "disco"};
 
     public static int myPet() { return (int) Math.clamp(Math.round(Features.value("capes", "pet", 0)), 0, PET_KEYS.length - 1); }
     public static int myTrail() { return (int) Math.clamp(Math.round(Features.value("capes", "trail", 0)), 0, TRAIL_KEYS.length - 1); }

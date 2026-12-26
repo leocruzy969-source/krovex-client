@@ -1,6 +1,7 @@
 package com.krovex.client.mixin;
 
 import com.krovex.client.features.ScreenAnims;
+import com.krovex.client.hud.TabList;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.gui.DrawContext;
@@ -13,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Screen Animations: the Tab list coming in. setVisible(false) runs in every frame without the key held. */
+/** Screen Animations: the Tab list coming in, and the Krovex look of the list (hud/TabList). setVisible(false) runs in every frame without the key held. */
 @Mixin(PlayerListHud.class)
 abstract class KrovexAnimTabMixin {
     @Unique private float krovex$tabT;
@@ -31,7 +32,8 @@ abstract class KrovexAnimTabMixin {
         boolean moved = ScreenAnims.tab(c, krovex$tabT);
         if (krovex$tabT <= 0) krovex$tabT = 1e-4f;
         try {
-            original.call(c, width, scoreboard, objective);
+            // Better Tab List, look "Krovex"; here and not in a wrapper of its own, so the motion is always around it
+            if (!TabList.draw((PlayerListHud) (Object) this, c, width, scoreboard, objective)) original.call(c, width, scoreboard, objective);
         } finally {
             if (moved) ScreenAnims.listOff(c);
         }

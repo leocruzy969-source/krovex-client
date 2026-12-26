@@ -6,6 +6,7 @@ package com.krovex.client.features;
  *
  * <p>Clock: each emote runs on its own pose time {@link Run#tau}. Whoever is first stops with the hand raised
  * ({@link #WAIT}) until the other one's emote is known, then both reach {@link EmotePoses#CONTACT} at the same moment.
+ * A dance ({@link EmotePoses#dance}) runs on the clock on the wall instead, so everybody dancing it is in step.
  */
 public final class EmoteDuo {
     private EmoteDuo() {}
@@ -23,6 +24,35 @@ public final class EmoteDuo {
     private static final float GATHER = .85f;
     /** The hands stay together at least this long (seconds). */
     private static final float TOUCH = .07f;
+
+    /** A dance fades in and out in this time (seconds). */
+    static final float FADE = .35f;
+
+    private static double ahead = Double.NaN;
+    /** How far the server's clock is ahead of this PC's (seconds), so that dancers are in step even when their clocks differ. */
+    private static volatile double serverAhead;
+    private static double syncTrip = 9;
+    private static long syncAt;
+
+    /** One look at the server's clock: {@code trip} = seconds the question took. The quickest answer counts, for ten minutes. */
+    static synchronized void sync(double serverSeconds, double sentSeconds, double trip) {
+        long now = System.nanoTime();
+        if (!(trip >= 0 && trip < 2) || trip > syncTrip && now - syncAt < 600_000_000_000L) return;
+        syncTrip = trip;
+        syncAt = now;
+        serverAhead = serverSeconds - (sentSeconds + trip / 2);
+    }
+
+    /**
+     * The time on the wall in seconds, the same on every PC. The clock of the PC only moves in small jumps, so the fine one
+     * is used and led after it; the server's clock corrects both ({@link #sync}). Render thread only.
+     */
+    public static double wall() {
+        double fine = System.nanoTime() / 1e9, off = System.currentTimeMillis() / 1e3 + serverAhead - fine;
+        if (!(Math.abs(off - ahead) < .25)) ahead = off;            // the first time, or the PC's clock was set
+        else ahead += (off - ahead) * .02;
+        return fine + ahead;
+    }
 
     static float contact(int index) { return EmotePoses.CONTACT[index - EmotePoses.FIRST_DUO]; }
     static float hold(int index) { return WAIT[index - EmotePoses.FIRST_DUO]; }
@@ -46,6 +76,13 @@ public final class EmoteDuo {
         float haste = 1;
         /** Where the other one was drawn last (feet). */
         double x, y, z;
+        /** A dance: goes on until this is false, then it fades out. {@code limit} = over by itself after this many seconds (0 = never). */
+        boolean on = true;
+        float limit;
+        /** How much of a dance shows, 0..1. */
+        private float show;
+        /** The dance that this one took over from, while it still fades out. */
+        Run before;
         private long last;
 
         Run(int index, long start) {
@@ -53,7 +90,8 @@ public final class EmoteDuo {
             this.start = last = start;
         }
 
-        boolean duo() { return index >= EmotePoses.FIRST_DUO; }
+        boolean duo() { return EmotePoses.duo(index); }
+        boolean dance() { return EmotePoses.dance(index); }
         float age(long now) { return (now - start) / 1e9f; }
 
         /** Moves the pose on to {@code now}; may be called as often as one likes. */
@@ -61,6 +99,18 @@ public final class EmoteDuo {
             float dt = (now - last) / 1e9f;
             if (dt <= 0) return;
             last = now;
+            if (before != null) {
+                before.on = false;
+                before.advance(now);
+                if (before.over) before = null;
+            }
+            if (dance()) {
+                tau = EmotePoses.clock(wall());
+                if (limit > 0 && age(now) >= limit - FADE) on = false;
+                show = Math.clamp(show + (on ? dt : -dt) / FADE, 0f, 1f);
+                over = !on && show <= 0;
+                return;
+            }
             if (!duo()) {
                 tau = age(now);
                 over = tau >= EmotePoses.SECONDS[index];
@@ -82,7 +132,7 @@ public final class EmoteDuo {
         }
 
         /** How much of the emote shows. */
-        float weight() { return EmotePoses.weight(index, tau); }
+        float weight() { return dance() ? soft(show) : EmotePoses.weight(index, tau); }
 
         /** How far this one has walked up to the other (0..1), before the way back. */
         float step(long now) { return contactAt == 0 ? 0 : soft((now - pairedAt) / 1e9f / Math.max(.3f, (contactAt - pairedAt) / 1e9f - .1f)) * soft(close); }

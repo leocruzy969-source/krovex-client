@@ -23,7 +23,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Wavy Krovex capes: a Krovex cape (texture in the krovex-client namespace) is drawn as a 16-row strip mesh that
  * ripples, placed exactly like the vanilla cape (same model, same swing angles), instead of vanilla's flat box.
- * The "Your sky" cape shows its sky through that mesh (SkyMesh). Other capes, and Krovex capes with "Wavy cape" off, stay vanilla.
+ * The "Your sky" cape shows its sky through that mesh (SkyMesh). The Fire Cape is always
+ * drawn here (vanilla draws capes solid, its holes would be dark), flat with "Wavy cape" off. Other capes, and other Krovex capes with
+ * "Wavy cape" off, stay vanilla.
  * method_4177 = CapeFeatureRenderer.render(MatrixStack, OrderedRenderCommandQueue, int, PlayerEntityRenderState, float, float);
  * field_53206 = model (PlayerCapeModel); method_64257 = hasCustomModelForLayer.
  */
@@ -43,10 +45,11 @@ abstract class KrovexWavyCapeMixin {
             if (com.krovex.client.features.Outfits.wearsWings(state)) ci.cancel();
             return;
         }
-        if (!Features.flag("capes", "wavy", true)) return;
+        boolean wavy = Features.flag("capes", "wavy", true), holes = com.krovex.client.features.Capes.seeThrough(texture);
+        if (!wavy && !holes) return;
         if (method_64257(state.equippedChestStack, EquipmentModel.LayerType.WINGS)) return;   // vanilla draws nothing either
         ci.cancel();
-        float strength = (float) Math.clamp(Features.value("capes", "wave", 1), 0, 2);
+        float strength = !wavy ? 0 : (float) Math.clamp(Features.value("capes", "wave", 1), 0, 2);
         matrices.push();
         if (method_64257(state.equippedChestStack, EquipmentModel.LayerType.HUMANOID)) matrices.translate(0.0F, -0.053125F, 0.06875F);
         BipedEntityModel<PlayerEntityRenderState> model = field_53206;
@@ -65,7 +68,7 @@ abstract class KrovexWavyCapeMixin {
         float[] off = new float[17];                              // how far each row edge is pushed out
         for (int y = 0; y <= 16; y++) off[y] = amp * (float) Math.pow(y / 16f, 1.2) * (float) Math.sin(time * 0.32f - y * 0.42f);
         if (!com.krovex.client.features.SkyCloth.drawCape(matrices, queue, texture, off, ov, tint))
-            queue.submitCustom(matrices, RenderLayers.entitySolid(texture), (entry, vc) -> draw(entry, vc, light, off, ov, tint));
+            queue.submitCustom(matrices, holes ? RenderLayers.entityCutoutNoCull(texture) : RenderLayers.entitySolid(texture), (entry, vc) -> draw(entry, vc, light, off, ov, tint));
         matrices.pop();
     }
 

@@ -17,7 +17,8 @@ final class OutfitArt {
     static final String[] CAPE_KEYS = {"purple", "theme", "midnight", "aurora", "ember", "mono",
             "sunset", "ocean", "forest", "galaxy", "stripes", "gold", "custom",
             "nightfall", "sakura", "obsidian", "arctic", "neon", "royal",
-            "starfall", "flow", "pulse", "plasma", "lavalamp", "voltage"};
+            "starfall", "flow", "pulse", "plasma", "lavalamp", "voltage",
+            "fire", "cat"};                                    // in the game these two come after "sky" (one number higher)
     static final String[] WING_KEYS = {null, "angel", "dragon", "theme", "butterfly"};
     static final String[] HAT_KEYS = {null, "tophat", "crown", "bandana", "halo"};
     static final String[] PET_KEYS = {"none", "slime", "cat", "bird", "ghost", "robot", "minik", "dragon", "bee", "fox", "penguin", "duck"};
@@ -32,8 +33,65 @@ final class OutfitArt {
         return -1;
     }
 
-    /** A 64 x 32 cape sheet (ARGB) for a cape key ("custom-rrggbb" and "sky-name" too); {@code time} in seconds; null = unknown key. */
+    private static final int FIRE_FRAMES = 32, FIRE_FPS = 16, CAT_FINE = 8;
+    private static int[] fire, cat;
+
+    /** How many times as fine as 64 x 32 a sheet from {@link #cape} is. */
+    static int fine(int[] sheet) { return sheet == null ? 1 : Math.max(1, (int) Math.round(Math.sqrt(sheet.length / 2048.0))); }
+
+    /** The picture /assets/krovex-cape-{@code name}.png as pixels; null when it is not there or has another size. */
+    private static int[] picture(String name, int w, int h) {
+        try (java.io.InputStream in = OutfitArt.class.getResourceAsStream("/assets/krovex-cape-" + name + ".png")) {
+            java.awt.image.BufferedImage p = in == null ? null : javax.imageio.ImageIO.read(in);
+            return p == null || p.getWidth() != w || p.getHeight() != h ? null : p.getRGB(0, 0, w, h, null, 0, w);
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
+    /** The Fire Cape at a moment: see-through between the flames, on both sides alike (like Capes.fire in the game). */
+    private static int[] fire(float time) {
+        if (fire == null) fire = picture("fire", FIRE_FRAMES * 10, 16);
+        if (fire == null) return null;
+        int frame = Math.floorMod(Math.round(time * FIRE_FPS), FIRE_FRAMES);
+        int[] img = new int[64 * 32];
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 10; x++) {
+            int c = fire[y * FIRE_FRAMES * 10 + frame * 10 + x], at = (1 + y) * 64;
+            if (c >>> 24 < 128) continue;
+            c |= 0xFF000000;
+            img[at + 1 + x] = c;
+            img[at + 21 - x] = 0xFF000000 | mix(c & 0xFFFFFF, 0, .25f);
+            if (x == 0) img[at] = c;
+            if (x == 9) img[at + 11] = c;
+            if (y == 0) img[1 + x] = c;
+        }
+        return img;
+    }
+
+    /** The Cat Cape, CAT_FINE times as fine as the others (like Capes.cat in the game). */
+    private static int[] cat() {
+        if (cat != null) return cat;
+        int k = CAT_FINE, w = 10 * k, h = 16 * k, all = 64 * k;
+        int[] face = picture("cat", w, h);
+        if (face == null) return null;
+        int[] img = new int[all * 32 * k];
+        for (int y = 0; y < 32 * k; y++) for (int x = 0; x < all; x++) img[y * all + x] = 0xFF000000 | cloth(x, y);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            img[(k + y) * all + k + x] = 0xFF000000 | face[y * w + x];
+            img[(k + y) * all + 12 * k + x] = 0xFF000000 | mix(cloth(x, y), 0, .22f);
+        }
+        return cat = img;
+    }
+
+    private static int cloth(int x, int y) { return Math.floorMod(x + y, 14) < 2 ? 0xEFD3CF : 0xE3BEBA; }
+
+    /**
+     * A 64 x 32 cape sheet (ARGB), or that {@link #fine} times as fine, for a cape key ("custom-rrggbb" and "sky-name" too);
+     * {@code time} in seconds; null = unknown key. Not to be written to.
+     */
     static int[] cape(String key, float time) {
+        if ("fire".equals(key)) return fire(time);
+        if ("cat".equals(key)) return cat();
         if (SkyArt.of(key) >= 0) return SkyArt.cape(SkyArt.of(key), 1);
         int style, accent = ACCENT;
         if (key != null && key.matches("custom-[0-9a-f]{6}")) { style = 12; accent = Integer.parseInt(key.substring(7), 16); }

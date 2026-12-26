@@ -1,5 +1,6 @@
 package com.krovex.client.mixin;
 
+import com.krovex.client.features.ChatMemory;
 import com.krovex.client.features.ChatView;
 import com.krovex.client.gui.kx.menu.HudScenes;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
@@ -35,7 +36,7 @@ abstract class KrovexChatViewMixin {
     @WrapOperation(method = "method_1815", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/class_303;method_75757(Lnet/minecraft/class_327;I)Ljava/util/List;"), remap = false, require = 0)
     private List<OrderedText> krovexLines(ChatHudLine line, TextRenderer renderer, int width, Operation<List<OrderedText>> original) {
-        List<OrderedText> lines = original.call(line, renderer, width);
+        List<OrderedText> lines = ChatMemory.cut(line, renderer, width, () -> original.call(line, renderer, width));
         if (!HudScenes.isPreviewChat(this)) {
             try { ChatView.laidOut(line, lines); } catch (RuntimeException ignored) { }
         }

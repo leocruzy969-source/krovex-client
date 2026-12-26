@@ -19,7 +19,7 @@ public final class ModuleSpecs {
 
     /** Modules drawn on the HUD (they get Scale + Opacity and "Move on HUD"). */
     public static final Set<String> HUD = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
-            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "inventory-hud", "clock", "saturation",
             "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "party-hud");
     static final Set<String> PERFORMANCE = Set.of("particle-controls", "background-fps");
 
@@ -52,17 +52,19 @@ public final class ModuleSpecs {
     /**
      * The module's own colour (ModuleColour.KEY, RGB): hue bar + shade bar + hex. Shown only while the module value
      * {@code whenKey} equals {@code whenIndex} (the "Custom" entry of a colour list, or "Colour: Custom").
+     * {@code whenKey} null = always shown; {@code label} null = the usual heading; {@code def} = the colour nobody changed yet.
      */
-    public record CustomColour(String key, String whenKey, int whenIndex) implements Control {
+    public record CustomColour(String key, String whenKey, int whenIndex, String label, int def) implements Control {
+        public CustomColour(String key, String whenKey, int whenIndex) { this(key, whenKey, whenIndex, null, com.krovex.client.features.ModuleColour.DEF); }
         /** True while the picker should be shown for this module state (an absent value is never the "Custom" entry). */
-        public boolean shown(ModuleState s) { return s != null && whenIndex > 0 && Math.round(s.value(whenKey, 0)) == whenIndex; }
+        public boolean shown(ModuleState s) { return whenKey == null || s != null && whenIndex > 0 && Math.round(s.value(whenKey, 0)) == whenIndex; }
     }
 
     /** Modules that just use the theme accent: they get "Colour: Theme / Custom" + the picker. */
     public static final Set<String> OWN_COLOUR = Set.of("fps-counter", "ping", "player-ping", "coordinates", "keystrokes", "cps-counter",
-            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "clock", "saturation",
+            "potion-timers", "equipped-item-indicator", "armor-status", "toggle-sprint", "item-counter", "inventory-hud", "clock", "saturation",
             "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "party-hud",
-            "player-outline", "block-outline", "own-nametag", "custom-hotbar", "kill-effects", "waypoints");
+            "player-outline", "block-outline", "own-nametag", "custom-hotbar", "kill-effects", "totem-effects", "waypoints");
 
     /** The picker for a list made with ModuleColour.withCustom: shown while the "Custom" entry (last) is picked. */
     public static CustomColour pickerFor(String key, String[] options) {
@@ -134,6 +136,7 @@ public final class ModuleSpecs {
                         () -> sizePreview(com.krovex.client.features.CombatVisuals.TOTEM, false),
                         () -> sizePreview(com.krovex.client.features.CombatVisuals.TOTEM, true)}));
             }
+            case "skin-totem" -> com.krovex.client.features.SkinTotem.controls(l);
             case "hitboxes" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
                 l.add(pickerFor("colour", com.krovex.client.features.CombatVisuals.HITBOX_COLOURS));
@@ -310,6 +313,12 @@ public final class ModuleSpecs {
                 l.add(new Flag("Cobwebs", "cobwebs", false));
                 l.add(new Flag("Hide items you have none of", "hidezero", true));
             }
+            case "inventory-hud" -> {
+                l.add(new Choice("Layout", "layout", new String[] {"3 rows", "Upright"}));
+                l.add(new Choice("Look", "look", new String[] {"Panel", "No background", "Slots only"}));
+                l.add(new Flag("Hide empty slots", "hideempty", false));
+                l.add(new Flag("Hide it while all slots are empty", "hidewhenempty", false));
+            }
             case "waypoints" -> {
                 l.add(new Buttons(new String[] {"Open waypoints menu", "Add waypoint here", "Delete nearest"}, new Runnable[] {
                         ModuleSpecs::openWaypoints,
@@ -321,6 +330,9 @@ public final class ModuleSpecs {
                 l.add(new Slider("Hide farther than", "range", 0, 5000, 0, 50, v -> v <= 0 ? "Never" : Math.round(v) + " m"));
             }
             case "better-tab" -> {
+                l.add(new Choice("Look", "look", com.krovex.client.hud.TabList.LOOKS));
+                l.add(new Slider("Size", "size", .7, 1.3, 1, .05, ModuleSpecs::pct));
+                l.add(new Opacity());
                 l.add(new Flag("Ping in ms instead of bars", "ms", true));
                 l.add(new Flag("Colour the ping", "colour", true));
             }
@@ -358,6 +370,7 @@ public final class ModuleSpecs {
                     com.krovex.client.features.KillEffects.test(mc);
                 }}));
             }
+            case "clean-explosions" -> com.krovex.client.features.CleanExplosions.controls(l);
             case "glint-colour" -> {
                 l.add(new Pick("Colour", "colour", com.krovex.client.features.HitColour.NAMES));
                 l.add(pickerFor("colour", com.krovex.client.features.HitColour.NAMES));
@@ -366,6 +379,7 @@ public final class ModuleSpecs {
             case "player-animations" -> com.krovex.client.features.PlayerAnims.controls(l);
             case "hand-animations" -> com.krovex.client.features.HandAnims.controls(l);
             case "screen-animations" -> com.krovex.client.features.ScreenAnims.controls(l);
+            case "mace-colours" -> com.krovex.client.features.MaceColours.controls(l);
             case "motion-blur" -> l.add(new Slider("Strength", "strength", .05, 1, .5, .05, ModuleSpecs::pct));
             case "time-changer" -> l.add(new Slider("Time of day", "hour", 0, 24, 12, .5, ModuleSpecs::hour));
             case "boss-titles" -> {
@@ -401,6 +415,8 @@ public final class ModuleSpecs {
                 l.add(new Flag("New messages fade in", "fade", true));
                 l.add(new Flag("Tinted glass background", "tint", true));
                 l.add(new Flag("Right-click a message to copy it", "copy", true));
+                l.add(new Pick("Remember messages", "remember", com.krovex.client.features.ChatMemory.AMOUNTS, com.krovex.client.features.ChatMemory.DEFAULT));
+                l.add(new Flag("Keep after leaving", "keep", true));
                 l.add(new Flag("Search with Ctrl + F (Krovex chat)", "search", true));
                 l.add(new Flag("Tabs above the chat (Krovex chat)", "tabs", true));
                 l.add(new Flag("Hide join and leave messages", "joinleave", false));
@@ -432,6 +448,15 @@ public final class ModuleSpecs {
             case "tnt-timer" -> com.krovex.client.features.TntTimer.controls(l);
             case "cobweb-outline" -> com.krovex.client.features.CobwebOutline.controls(l);
             case "clear-glass" -> com.krovex.client.features.ClearGlass.controls(l);
+            case "dynamic-lights" -> com.krovex.client.features.DynamicLights.controls(l);
+            case "loot-beams" -> com.krovex.client.features.LootBeams.controls(l);
+            case "sheathed" -> com.krovex.client.features.Sheathed.controls(l);
+            case "weapon-skins" -> com.krovex.client.features.WeaponSkins.controls(l);
+            case "shield-skins" -> com.krovex.client.features.ShieldSkins.controls(l);
+            case "transparent-shield" -> com.krovex.client.features.ClearShield.controls(l);
+            case "totem-effects" -> com.krovex.client.features.TotemEffects.controls(l);
+            case "3d-skin" -> SkinPreview.controls(l);
+            case "better-grass" -> com.krovex.client.features.GrassMenu.controls(l);
             case "streamer-mode" -> com.krovex.client.features.StreamerMode.controls(l);
             default -> { }
         }
@@ -448,12 +473,22 @@ public final class ModuleSpecs {
         if (!other.isEmpty()) return other;
         return switch (id) {
             case "attack-indicator" -> com.krovex.client.features.AttackIndicator.NOTE;
+            case "mace-colours" -> com.krovex.client.features.MaceColours.NOTE;
             case "tier-tagger" -> com.krovex.client.features.TierTagger.NOTE;
             case "inventory-tools" -> com.krovex.client.features.InventoryTools.NOTE;
             case "heart-hunger" -> com.krovex.client.features.HeartColours.NOTE;
             case "tnt-timer" -> com.krovex.client.features.TntTimer.NOTE;
             case "cobweb-outline" -> com.krovex.client.features.CobwebOutline.NOTE;
             case "clear-glass" -> com.krovex.client.features.ClearGlass.NOTE;
+            case "dynamic-lights" -> com.krovex.client.features.DynamicLights.NOTE;
+            case "loot-beams" -> com.krovex.client.features.LootBeams.NOTE;
+            case "sheathed" -> com.krovex.client.features.Sheathed.NOTE;
+            case "weapon-skins" -> com.krovex.client.features.WeaponSkins.NOTE;
+            case "shield-skins" -> com.krovex.client.features.ShieldSkins.NOTE;
+            case "transparent-shield" -> com.krovex.client.features.ClearShield.NOTE;
+            case "totem-effects" -> com.krovex.client.features.TotemEffects.NOTE;
+            case "3d-skin" -> SkinPreview.NOTE;
+            case "better-grass" -> com.krovex.client.features.GrassMenu.NOTE;
             case "streamer-mode" -> com.krovex.client.features.StreamerMode.NOTE;
             case "player-outline" -> "Colour follows your theme accent. Only your own model is outlined.";
             case "block-outline" -> "Colour follows your theme accent. Restyles the block you are looking at.";
@@ -470,8 +505,9 @@ public final class ModuleSpecs {
             case "custom-hotbar" -> "Items, numbers and the attack indicator stay as they are. A resource pack hotbar is hidden while this is on.";
             case "chat-heads" -> "Works in the normal chat and the Krovex chat. New messages get a face; ones already in chat stay as they are.";
             case "kill-effects" -> "Plays where a player you hit in the last 5 seconds dies. Only you see and hear it. Each effect is a short show that ends in a burst. For a calmer look lower Particles or switch the big burst off. Lightning always thunders. Test effect plays it four blocks in front of you.";
+            case "clean-explosions" -> com.krovex.client.features.CleanExplosions.NOTE;
             case "glint-colour" -> "Recolours the enchantment shine for you only. Resource pack glints keep their pattern and get the new colour.";
-            case "player-animations" -> "Only a picture on your screen: your speed, hit box and jumps stay exactly the same. Emotes always come first. See yourself with F5.";
+            case "player-animations" -> "Krovex players see each other's styles while sharing is on (Cosmetics page). F5 shows you yours. Eating, drinking, maps, boats and riding start as Vanilla.";
             case "hand-animations" -> com.krovex.client.features.HandAnims.NOTE;
             case "screen-animations" -> com.krovex.client.features.ScreenAnims.NOTE;
             case "motion-blur" -> "A light, natural blur along the way you turn, like a camera. Sharp when you stand still. Only the world is blurred. If anything looks wrong, switch it off: nothing else depends on it.";
@@ -480,6 +516,7 @@ public final class ModuleSpecs {
             case "totem-pops" -> "Yours on the left, theirs on the right. The other player is the last one you hit. Resets when you die or the fight goes quiet.";
             case "combo-counter" -> "A hit counts when your target visibly takes it. Getting hit, or waiting too long, resets the combo.";
             case "reach-display" -> "Measured from your eyes to the nearest point of the target's hitbox when you hit.";
+            case "inventory-hud" -> "The hotbar is not in it. Empty slots can be hidden; items always keep their place. Size and place: HUD Editor.";
             case "party-hud" -> "Shows while you are in a party (Friends page). Here = in your world, yellow = online elsewhere.";
             case "server-info" -> "TPS is an estimate from the time updates the server already sends. 20 is perfect. Nothing is sent to the server.";
             case "hit-particles" -> "Only changes what you see. Own colour is used when a style is set to Own colour.";
@@ -490,14 +527,16 @@ public final class ModuleSpecs {
             case "item-physics" -> "Only changes how dropped items look for you.";
             case "shield-size" -> "Only your own first-person view. Blocking still works the same. Preview in game shows it live in your hand.";
             case "totem-size" -> "Two sizes: the totem in your hand, and the one that flies up when a totem saves you. Test pop plays it at your size.";
+            case "skin-totem" -> com.krovex.client.features.SkinTotem.NOTE;
             case "hitboxes" -> "Like F3+B, always on while this module is on. Also recolours F3+B.";
             case "small-held-items" -> "Switching it on or off reloads resources once.";
             case "stretched-res" -> com.krovex.client.features.StretchedRes.note();
             case "zoom" -> "Hold the Keybind (U by default) to zoom. Scroll while zooming to zoom further.";
+            case "freelook" -> "Hold the Keybind (Left Alt by default) and move the mouse. If a separate Freelook mod uses the same key, only this one answers while it is on.";
             case "crosshair-indicator" -> "Works with or without Custom Crosshair. Replaces the Crosshair Indicator mod's corners while it is on. Drawn is your own drawing (your crosshair's until you draw one for the indicator).";
             case "custom-crosshair" -> "Shown in first person. Vanilla's attack indicator still shows under it. Step aside: when another mod draws its own crosshair picture while you aim at something, yours hides so only that one shows.";
             case "toggle-sprint" -> "If the game's own Sprint: Toggle option is on, that one is used instead.";
-            case "chat-plus" -> "Right-click copies the whole message to your clipboard.";
+            case "chat-plus" -> "Right-click copies the whole message to your clipboard. The chats of your last 5 servers and worlds are kept until you close the game.";
             case "own-nametag" -> "Only you see it. Shown in third person (F5).";
             case "hit-colour" -> "You, other players and mobs, armor included. Only you see it.";
             case "screenshot-tools" -> "F7 turns it on or off. Open chat (T) to click Copy, Open, Delete or Folder after a screenshot.";
@@ -517,7 +556,7 @@ public final class ModuleSpecs {
                 case Flag f -> s.setFlag(f.key(), fresh.flag(f.key(), f.def()));
                 case Choice ch -> s.setValue(ch.key(), fresh.value(ch.key(), 0));
                 case Pick pk -> s.setValue(pk.key(), fresh.value(pk.key(), pk.def()));
-                case CustomColour cc -> s.setValue(cc.key(), fresh.value(cc.key(), com.krovex.client.features.ModuleColour.DEF));
+                case CustomColour cc -> s.setValue(cc.key(), fresh.value(cc.key(), cc.def()));
                 case Setting st -> s.setSetting(fresh.setting(st.def()));
                 case Opacity o -> s.setBackgroundOpacity(fresh.backgroundOpacity());
                 case Scale sc -> {

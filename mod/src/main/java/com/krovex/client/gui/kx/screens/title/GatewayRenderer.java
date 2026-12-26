@@ -64,6 +64,9 @@ final class GatewayRenderer {
 
     static boolean broken() { return failed; }
 
+    /** True when {@link #draw} has its pictures, or cannot draw here at all. */
+    static boolean ready() { return failed || layers != null; }
+
     /** Starts reading the hall pictures (off the render thread); safe to call again. */
     static void prepare() {
         if (layers != null || loading != null || failed) return;

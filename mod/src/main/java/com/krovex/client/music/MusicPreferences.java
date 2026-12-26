@@ -46,7 +46,7 @@ public final class MusicPreferences {
     private float skyLetterSpacing = 2.5f;          // extra pixels between letters of a sky word (in a 28px letter), 0 .. 8
     private boolean autoLyrics = true;        // look lyrics up automatically for the playing song
     private boolean mediaKeysInitialised = false; // one-time: give the music keys their arrow-key defaults
-    private String lyricsFilePath = null;      // imported .lrc file for the current track, null = none loaded
+    private String lyricsFilePath = null;      // only from versions before OwnLyrics: one .lrc for every song, moved over at the first start
 
     /** The app whose songs are shown; see {@link MusicApp}. */
     private MusicApp musicApp = MusicApp.SPOTIFY;

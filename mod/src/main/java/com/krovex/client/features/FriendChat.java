@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class FriendChat {
     private FriendChat() {}
 
-    private static final String JOIN = "friend_join";
+    private static final String JOIN = "friend_join", WORLD = "world_join", LOBBY = "lobby_visit";
     private static final long INVITE_MS = 5 * 60_000L;
 
     private record Invite(String name, long until) {}
@@ -66,6 +66,8 @@ public final class FriendChat {
         Friends.addListener(new Friends.Listener() {
             @Override public void message(Friends.Message m, boolean live) { if (live) incoming(m); }
             @Override public void invite(Friends.Message m, boolean live) { if (live) invited(m); }
+            @Override public void world(String friend, String name, String world) { worldInvite(friend, name, world); }
+            @Override public void lobby(String friend, String name) { lobbyInvite(friend, name); }
             @Override public void sent(Friends.Message m) { delivered(m); }
             @Override public void sendFailed(String friendUuid, String reason) { failed(friendUuid, reason); }
         });
@@ -75,7 +77,7 @@ public final class FriendChat {
                                 .suggests((ctx, builder) -> {
                                     String typed = builder.getRemainingLowerCase();
                                     for (Friends.Friend f : Friends.friends())
-                                        if (f.mutual() && f.name().toLowerCase(java.util.Locale.ROOT).startsWith(typed)) builder.suggest(f.name());
+                                        if (f.writable() && f.name().toLowerCase(java.util.Locale.ROOT).startsWith(typed)) builder.suggest(f.name());
                                     return builder.buildFuture();
                                 })
                                 .then(ClientCommandManager.argument("text", StringArgumentType.greedyString())
@@ -91,7 +93,11 @@ public final class FriendChat {
                     : "Your friends list has not loaded yet. Try again in a moment."));
             return 0;
         }
-        if (!f.mutual()) { src.sendError(Text.literal(f.name() + " has not added you back yet.")); return 0; }
+        if (!f.writable()) {
+            src.sendError(Text.literal(f.name() + " has not added you back yet." + (f.closed() ? " They don't take message requests."
+                    : Privacy.known() ? " You can send " + Friends.MESSAGE_REQUESTS + " messages until they accept." : "")));
+            return 0;
+        }
         if (text.isBlank()) return 0;
         FROM_COMMAND.add(f.uuid());
         Friends.sendText(f.uuid(), text);
@@ -148,12 +154,41 @@ public final class FriendChat {
         long now = System.currentTimeMillis();
         INVITES.values().removeIf(i -> i.until() < now);
         INVITES.put(address, new Invite(name, now + INVITE_MS));
-        if (Friends.notifyOnline()) toast(m.friend(), name, KrovexToast.Mark.SERVER, name + " invited you", "Play together on " + StreamerMode.address(address), "Join " + StreamerMode.address(address) + " from chat or the Friends page");
+        toast(m.friend(), name, KrovexToast.Mark.SERVER, name + " invited you", "Play together on " + StreamerMode.address(address), "Join " + StreamerMode.address(address) + " from chat or the Friends page");
         if (chatLines()) {
             MutableText join = Text.literal("[Join]").formatted(Formatting.GREEN).styled(s -> s
                     .withClickEvent(new ClickEvent.Custom(Identifier.of("krovex", JOIN), Optional.of(NbtString.of(address))))
                     .withHoverEvent(new HoverEvent.ShowText(Text.literal("Join " + StreamerMode.address(address) + " (asks first)"))));
             chat(prefix().append(Text.literal(name + " invited you to " + StreamerMode.address(address) + " ").formatted(Formatting.WHITE)).append(join));
+        }
+    }
+
+    /** A friend opened their world and wants you in it. */
+    private static void worldInvite(String friend, String who, String world) {
+        Friends.Friend f = Friends.friend(friend);
+        String name = who != null && !who.isEmpty() ? who : f == null ? "A friend" : f.name();
+        if (!Friends.on() || !FriendWorld.invite(friend, name, world)) return;
+        String called = world == null || world.isBlank() ? "" : "\"" + cut(StreamerMode.place(world), 40) + "\". ";
+        toast(friend, name, KrovexToast.Mark.SERVER, name + " invited you to their world", called + "Click to join them", called + "Join from chat or the Friends page");
+        if (chatLines()) {
+            MutableText join = Text.literal("[Join]").formatted(Formatting.GREEN).styled(s -> s
+                    .withClickEvent(new ClickEvent.Custom(Identifier.of("krovex", WORLD), Optional.of(NbtString.of(friend))))
+                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Join " + name + "'s world (asks first)"))));
+            chat(prefix().append(Text.literal(name + " invited you to their world ").formatted(Formatting.WHITE)).append(join));
+        }
+    }
+
+    /** A friend wants you in their Lobby. */
+    private static void lobbyInvite(String friend, String who) {
+        Friends.Friend f = Friends.friend(friend);
+        String name = who != null && !who.isEmpty() ? who : f == null ? "A friend" : f.name();
+        if (!Friends.on() || !FriendLobby.invite(friend, name)) return;
+        toast(friend, name, KrovexToast.Mark.PARTY, name + " invited you to their Lobby", "Click to visit them", "Visit from chat or the Friends page");
+        if (chatLines()) {
+            MutableText visit = Text.literal("[Visit]").formatted(Formatting.GREEN).styled(s -> s
+                    .withClickEvent(new ClickEvent.Custom(Identifier.of("krovex", LOBBY), Optional.of(NbtString.of(friend))))
+                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Visit " + name + "'s Lobby (asks first)"))));
+            chat(prefix().append(Text.literal(name + " invited you to their Lobby ").formatted(Formatting.WHITE)).append(visit));
         }
     }
 
@@ -198,9 +233,21 @@ public final class FriendChat {
         return address != null && !address.isEmpty() && Friends.validAddress(address) && ServerAddress.isValid(address);
     }
 
+    /**
+     * What a Join button for this friend leads to: the world they host, else the server they are on; "" = nothing you can join.
+     * Only {@link #askJoin} knows what to do with it; show it with {@link FriendWorld#target}.
+     */
+    public static String joinOf(Friends.Friend f) {
+        String world = FriendWorld.join(f);
+        if (!world.isEmpty()) return world;
+        return f != null && f.mutual() && f.online() && !f.server().equals("Singleplayer") && !f.server().equals("Realms") && joinable(f.server()) ? f.server() : "";
+    }
+
     /** A krovex:friend_join click from chat (see ChatClicks). Returns false when the click is not ours. */
     public static boolean click(String what, String address) {
         if (Party.click(what, address)) return true;
+        if (WORLD.equals(what)) { FriendWorld.click(address); return true; }
+        if (LOBBY.equals(what)) { FriendLobby.click(address); return true; }
         if (!JOIN.equals(what)) return false;
         Invite inv = address == null ? null : INVITES.get(address);
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -218,13 +265,15 @@ public final class FriendChat {
      * Only Yes connects. who = the friend's name ("" = unknown), invited = they sent an invite (else they just play there).
      */
     public static void askJoin(String address, String who, boolean invited) {
+        if (FriendWorld.isKey(address)) { FriendWorld.askJoin(address, who, invited); return; }
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!joinable(address)) { Kx.toastFailed("That server address can't be joined."); return; }
         Screen from = mc.currentScreen instanceof ChatScreen ? null : mc.currentScreen;
         boolean inWorld = mc.world != null;
         String why = who == null || who.isEmpty() ? "" : invited ? who + " invited you to this server. " : who + " is playing on this server. ";
         boolean own = inWorld && mc.isInSingleplayer();
-        String ask = !inWorld ? "Join " : own ? "Leave this world and join " : "Leave this server and join ", leave = own ? "Your world is saved first." : "";
+        String ask = !inWorld ? "Join " : own ? "Leave this world and join " : "Leave this server and join ",
+                leave = HostWorld.hosting() ? "Your world is saved and closed for your guests." : own ? "Your world is saved first." : "";
         mc.setScreen(new ConfirmScreen(yes -> {
             if (!yes) { mc.setScreen(from); return; }
             connect(address, from);

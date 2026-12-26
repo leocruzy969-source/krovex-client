@@ -1,8 +1,10 @@
 package com.krovex.client.gui.deck;
 
 import com.krovex.client.features.FriendRequests;
+import com.krovex.client.features.FriendWorld;
 import com.krovex.client.features.Friends;
 import com.krovex.client.features.Party;
+import com.krovex.client.features.Privacy;
 import com.krovex.client.features.StreamerMode;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,10 +22,11 @@ import net.minecraft.entity.player.SkinTextures;
 public final class LobbyNotes {
     private LobbyNotes() {}
 
-    enum Kind { REQUEST, PARTY, SERVER, CHAT }
+    enum Kind { REQUEST, PARTY, SERVER, LOBBY, CHAT }
 
-    /** One of them. {@code address} = the server of a SERVER invite, else "". {@code count, at} = how many unread messages and when the newest came (CHAT, else 0). */
-    record Note(Kind kind, String uuid, String name, SkinTextures skin, String line, String address, int count, long at) {
+    /** One of them. {@code address} = the server of a SERVER invite, else "". {@code count, at} = how many unread messages and when the newest came (CHAT, else 0). {@code words} = the messages a REQUEST came with. */
+    record Note(Kind kind, String uuid, String name, SkinTextures skin, String line, String address, int count, long at, List<Friends.Message> words) {
+        Note(Kind kind, String uuid, String name, SkinTextures skin, String line, String address, int count, long at) { this(kind, uuid, name, skin, line, address, count, at, List.of()); }
         Note(Kind kind, String uuid, String name, SkinTextures skin, String line, String address) { this(kind, uuid, name, skin, line, address, 0, 0); }
     }
 
@@ -56,10 +59,14 @@ public final class LobbyNotes {
         if (!Friends.on()) { list = List.of(); return; }
         List<Note> l = new ArrayList<>(), chats = new ArrayList<>();
         for (Friends.Request r : Friends.requests())
-            if (waits(r.uuid())) l.add(new Note(Kind.REQUEST, r.uuid(), r.name(), skin(r.uuid()), requestLine(r.offline()), ""));
+            if (waits(r.uuid())) l.add(new Note(Kind.REQUEST, r.uuid(), r.name(), skin(r.uuid()), requestLine(r.offline()), "", 0, 0, r.messages()));
         for (Friends.Friend f : Friends.friends()) {
             if (Party.invitedBy(f.uuid())) l.add(new Note(Kind.PARTY, f.uuid(), f.name(), skin(f.uuid()), PARTY_LINE, ""));
         }
+        for (Friends.Friend f : Friends.friends())
+            if (FriendWorld.invited(f.uuid()) && f.mutual()) l.add(new Note(Kind.SERVER, f.uuid(), f.name(), skin(f.uuid()), WORLD_LINE, FriendWorld.join(f)));
+        for (Friends.Friend f : Friends.friends())
+            if (LobbyTogether.asks(f.uuid(), f.mutual())) l.add(new Note(Kind.LOBBY, f.uuid(), f.name(), skin(f.uuid()), LobbyTogether.INVITED, ""));
         count = l.size();
         for (Friends.Friend f : Friends.friends()) {
             int n = Friends.unread(f.uuid());
@@ -85,7 +92,7 @@ public final class LobbyNotes {
         list = l;
     }
 
-    static final String PARTY_LINE = "Invited you to their party";
+    static final String PARTY_LINE = "Invited you to their party", WORLD_LINE = "Invited you to their world";
     static String requestLine(boolean offline) { return offline ? "Wants to be friends (offline account)" : "Wants to be friends"; }
     static String serverLine(String server) { return "Come and play on " + server; }
 
@@ -93,7 +100,7 @@ public final class LobbyNotes {
 
     /** Does this request still wait for your answer? */
     static boolean waits(String uuid) {
-        if (FriendRequests.ignored(uuid)) return false;
+        if (FriendRequests.ignored(uuid) || Privacy.isBlocked(uuid)) return false;
         Accepted a = ACCEPTED.get(uuid);
         return a == null || System.nanoTime() - a.at > ACCEPT_NS;
     }
@@ -103,6 +110,12 @@ public final class LobbyNotes {
         ACCEPTED.put(uuid, new Accepted(name, System.nanoTime()));
         FriendRequests.forget(uuid);
         Friends.add(uuid);
+        changed();
+    }
+
+    /** Adds somebody who has not asked (a player of your party) and says how it went once the server answered. */
+    static void request(String uuid, String name) {
+        Friends.add(uuid, no -> { if (no.isEmpty()) LobbyKit.toast("Friend request sent to " + name); else LobbyKit.toastFailed(no); });
         changed();
     }
 

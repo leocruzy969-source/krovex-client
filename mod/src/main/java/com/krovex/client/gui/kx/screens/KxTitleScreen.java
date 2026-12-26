@@ -96,7 +96,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
     }
 
     /** The Lobby is what this screen shows now. */
-    private static boolean lobbyOn() { return TitleStyle.lobby() && KxPrefs.get().customMenu; }
+    private static boolean lobbyOn() { return TitleStyle.lobby() && (KxPrefs.get().customMenu || com.krovex.client.lobby.live.LobbyLive.shows()); }
 
     /** A question, a menu or typing on the Lobby: Ctrl+K stays closed. */
     public boolean lobbyBusy() { return lobbyOn() && shell != null && shell.busy(); }
@@ -182,7 +182,7 @@ public final class KxTitleScreen extends KxScreen implements KxSwap.Custom {
 
     @Override
     protected void ui() {
-        if ((TitleStyle.vanilla() || !KxPrefs.get().customMenu) && !leaving) {
+        if ((TitleStyle.vanilla() || !KxPrefs.get().customMenu && !lobbyOn()) && !leaving) {
             // "Vanilla" was picked, or Krovex screens turned off, while this screen was underneath (in Settings): show
             // Minecraft's own now
             leaving = true;

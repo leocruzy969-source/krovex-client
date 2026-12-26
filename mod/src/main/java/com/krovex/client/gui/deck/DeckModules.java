@@ -113,6 +113,7 @@ public final class DeckModules {
             "potion-timers",
             "armor-status",
             "item-counter",
+            "inventory-hud",
             "saturation",
             "party-hud",
             "dynamic-hud"
@@ -128,11 +129,13 @@ public final class DeckModules {
             "custom-crosshair",
             "crosshair-indicator",
             "attack-indicator",
+            "mace-colours",
             "tier-tagger",
             "hitboxes",
             "hit-colour",
             "hit-particles",
-            "kill-effects"
+            "kill-effects",
+            "totem-effects"
         ),
         INTERFACE,
         List.of("custom-hotbar", "scoreboard", "boss-titles", "better-tab", "chat-plus", "chat-heads", "clear-inventory", "inventory-tools", "shulker-preview", "enderchest-preview", "durability-tooltip", "heart-hunger", "map-viewer"),
@@ -140,25 +143,34 @@ public final class DeckModules {
         List.of(
             "low-fire",
             "clear-view",
+            "3d-skin",
             "player-animations",
             "hand-animations",
             "screen-animations",
             "small-held-items",
             "shield-size",
             "totem-size",
+            "skin-totem",
             "glint-colour",
             "item-physics",
             "item-names",
+            "loot-beams",
+            "sheathed",
+            "weapon-skins",
+            "shield-skins",
+            "transparent-shield",
             "break-particles",
             "block-outline",
             "block-overlay",
+            "better-grass",
             "player-outline",
             "own-nametag",
             "krovex-badge",
+            "clean-explosions",
             "projectile-trails"
         ),
         WORLD,
-        List.of("time-changer", "weather-changer", "dimension-fog", "puddles", "weather-audio", "tnt-timer", "cobweb-outline", "clear-glass"),
+        List.of("time-changer", "weather-changer", "dynamic-lights", "dimension-fog", "puddles", "weather-audio", "tnt-timer", "cobweb-outline", "clear-glass"),
         CAMERA,
         List.of("zoom", "stretched-res", "freelook", "motion-controls", "motion-blur"),
         UTILITY,
@@ -203,7 +215,7 @@ public final class DeckModules {
     private static Cost costOf(String id) {
         return switch (id) {
             case "puddles", "motion-blur" -> Cost.HIGH;
-            case "hit-particles", "kill-effects", "projectile-trails", "player-outline", "hitboxes", "weather-changer" -> Cost.MED;
+            case "hit-particles", "kill-effects", "totem-effects", "projectile-trails", "player-outline", "hitboxes", "weather-changer", "3d-skin" -> Cost.MED;
             default -> null;
         };
     }
@@ -362,16 +374,17 @@ public final class DeckModules {
             return p;
         }
 
-        for (String alias : ALIASES.getOrDefault(p.page(), List.of())) {
-            if (has(alias, q)) {
-                String tab = settingsTabOf(p.page(), alias);
-                String page = tab == null ? p.page() : p.page() + SUB_PAGE + tab;
-                String where = tab == null ? alias : tab + " > " + alias;
-                return new Mod(p.id(), p.name(), "Setting: " + where, p.category(), p.cost(), p.icon(), p.settings(), p.restricted(), page);
-            }
+        List<String> aliases = ALIASES.getOrDefault(p.page(), List.of());
+        String alias = aliases.stream().filter(a -> has(a, q)).findFirst()
+            .orElseGet(() -> aliases.stream().filter(a -> has(ROW_WORDS.get(a), q)).findFirst().orElse(null));
+        if (alias == null) {
+            return null;
         }
 
-        return null;
+        String tab = settingsTabOf(p.page(), alias);
+        String page = tab == null ? p.page() : p.page() + SUB_PAGE + tab;
+        String where = tab == null ? alias : tab + " > " + alias;
+        return new Mod(p.id(), p.name(), "Setting: " + where, p.category(), p.cost(), p.icon(), p.settings(), p.restricted(), page);
     }
 
     static String settingsTabOf(String page, String row) {
@@ -424,20 +437,28 @@ public final class DeckModules {
         "HUD Editor", "HUD editor", "Profiles", "Configs", "Mods", "Mod Menu", "Pack Maker", "Pack maker"
     );
     /** Settings page categories (KxMenuScreen.settingsTab values), in the order the page shows them. */
-    private static final List<String> SETTINGS_TABS = List.of("General", "Menu", "Pause", "Accessibility");
+    private static final List<String> SETTINGS_TABS = List.of("General", "Menu", "Pause", "Privacy", "Notifications", "Accessibility");
     /** Settings page rows by the category that holds them. Search lists these so every row can be found. */
     private static final Map<String, List<String>> SETTINGS_ROWS = Map.ofEntries(
         Map.entry(
             "General",
-            List.of("Menu key", "Quick popup", "Krovex screens", "Custom menu", "Custom chat", "Play launch intro", "Click sounds", "Auto-update", "Reset everything")
+            List.of("Menu key", "Quick popup", "Krovex screens", "Custom menu", "Custom chat", "Play launch intro", "Loading screen", "Click sounds", "Auto-update", "Reset everything")
         ),
         Map.entry("Menu", List.of("Menu style", "Theme", "Sidebar", "Accent", "Menu colour", "Strong glass", "Classic menu opacity")),
         Map.entry("Pause", List.of("Pause screen", "Pause menu", "Media card", "Performance card", "Player card")),
+        Map.entry("Privacy", List.of("Krovex friends", "Appear offline", "Show my server to friends", "Friends can walk in", "Share my cosmetics", "Take friend requests", "Take message requests", "Blocked players", "Delete my Krovex data")),
+        Map.entry("Notifications", List.of("Friend comes online or writes", "Friend messages in chat", "Friend requests", "Message requests")),
         Map.entry("Accessibility", List.of("Menu size", "Larger text", "High contrast", "Adaptive HUD text", "Colour-blind", "Reduce animations", "No flashing", "Reduce blur"))
     );
+    /** More words that find a row of {@link #SETTINGS_ROWS}, looked at after the names of all rows. */
+    static final Map<String, String> ROW_WORDS = Map.of("Loading screen",
+        "intro startup splash animation film blocks old " + String.join(" ", com.krovex.client.gui.kx.screens.intro.IntroStyle.LABELS).toLowerCase(Locale.ROOT),
+        "Appear offline", "privacy invisible hide online status", "Blocked players", "privacy block unblock ban", "Delete my Krovex data", "privacy erase remove account forget",
+        "Friend comes online or writes", "notifications toast card", "Friends can walk in", "lobby together visit invite open privacy");
     /** Extra search words per page id, beyond the page's title, id and subtitle. */
     static final Map<String, List<String>> ALIASES = Map.ofEntries(
         Map.entry("Cosmetics", List.of("Krovex Capes", "Capes")),
+        Map.entry("Friends", List.of("Party", "Party sky", "Lobby together", "Block a player")),
         Map.entry(NEWS, List.of("Changelog", "Updates")),
         Map.entry("Mods", List.of("Installed mods", "Mods folder", "Mod settings")),
         Map.entry("Profiles", List.of("HUD profiles", "Share code", "Import", "Backup file")),
@@ -668,8 +689,8 @@ public final class DeckModules {
                 case ModuleSpecs.WaypointList wl -> { }
                 // the picker is always in the card (the card list is built once); picking a colour also switches the
                 // module's colour to "Custom", so there is no extra step
-                case ModuleSpecs.CustomColour cc -> out.add(new Picker("Custom colour",
-                        () -> (int) Math.round(state(id).value(cc.key(), com.krovex.client.features.ModuleColour.DEF)) & 0xFFFFFF,
+                case ModuleSpecs.CustomColour cc -> out.add(new Picker(cc.label() == null ? "Custom colour" : cc.label(),
+                        () -> (int) Math.round(state(id).value(cc.key(), cc.def())) & 0xFFFFFF,
                         rgb -> {
                             state(id).setValue(cc.key(), rgb & 0xFFFFFF);
                             if (cc.whenIndex() > 0) state(id).setValue(cc.whenKey(), cc.whenIndex());

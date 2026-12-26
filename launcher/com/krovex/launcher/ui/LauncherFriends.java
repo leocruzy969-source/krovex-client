@@ -49,7 +49,9 @@ final class LauncherFriends {
         /** The Microsoft session could not be refreshed, or Mojang refused it. */
         SESSION,
         /** The Krovex server (or the network) could not be reached. */
-        UNREACHABLE
+        UNREACHABLE,
+        /** The player deleted their Krovex data: nothing signs in until they switch this on again. */
+        DELETED
     }
 
     /** {@code agoMs} = how long ago a mutual, offline friend was last online (-1 = not known / not offline). */
@@ -79,6 +81,8 @@ final class LauncherFriends {
         SELF,
         /** The server did not take the name. */
         BAD,
+        /** They switched friend requests off. */
+        NO_REQUESTS,
         /** Not signed in, or the server could not be reached. */
         FAILED
     }
@@ -161,6 +165,11 @@ final class LauncherFriends {
                     if ("that is you".equals(error)) return new AddResult(Added.SELF, null);
                     return new AddResult(Added.BAD, null);
                 }
+                if (r.statusCode() == 403) {
+                    Object error = null;
+                    try { error = Json.parseObject(r.body()).get("error"); } catch (RuntimeException ignored) { }
+                    if ("no requests".equals(error)) return new AddResult(Added.NO_REQUESTS, null);
+                }
                 return new AddResult(Added.FAILED, null);
             }
         } catch (InterruptedException e) {
@@ -213,6 +222,7 @@ final class LauncherFriends {
 
     private static State signIn(MicrosoftAccount account, java.util.function.UnaryOperator<MicrosoftAccount> freshToken) throws Exception {
         String name = account.minecraftUsername();
+        if (deletedAt(account) > 0) return State.DELETED;
         if (account.isOffline()) return signInOffline(name);
         MicrosoftAccount fresh;
         try {
@@ -282,6 +292,39 @@ final class LauncherFriends {
         if (!(t instanceof String s) || s.isEmpty()) return State.UNREACHABLE;
         token = s;
         return State.OK;
+    }
+
+    // "Delete my Krovex data" in the game counts for the whole PC: [user.home]/.krovex/krovex-deleted.txt, lines "uuid seconds".
+    // Written by the game's DeletedData; change both sides together.
+
+    private static Path deletedFile() { return Path.of(System.getProperty("user.home"), ".krovex", "krovex-deleted.txt"); }
+
+    private static String idOf(MicrosoftAccount account) {
+        if (account == null) return "";
+        if (account.isOffline()) return account.minecraftUsername() == null ? "" : offlineUuid(account.minecraftUsername()).toString().replace("-", "");
+        return account.minecraftUuid() == null ? "" : account.minecraftUuid().replace("-", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** When this account's data was deleted (seconds), 0 = it was not. */
+    static long deletedAt(MicrosoftAccount account) {
+        String id = idOf(account);
+        if (id.isEmpty()) return 0;
+        try {
+            if (Files.isRegularFile(deletedFile()))
+                for (String l : Files.readAllLines(deletedFile(), StandardCharsets.UTF_8))
+                    if (l.startsWith(id + " ")) return Long.parseLong(l.substring(id.length() + 1).trim());
+        } catch (Exception ignored) { }
+        return 0;
+    }
+
+    /** The player switched Friends on again after that. */
+    static void useAgain(MicrosoftAccount account) {
+        String id = idOf(account);
+        try {
+            if (id.isEmpty() || !Files.isRegularFile(deletedFile())) return;
+            List<String> keep = new ArrayList<>(Files.readAllLines(deletedFile(), StandardCharsets.UTF_8));
+            if (keep.removeIf(l -> l.isBlank() || l.startsWith(id + " "))) Files.write(deletedFile(), keep, StandardCharsets.UTF_8);
+        } catch (Exception ignored) { }
     }
 
     private static byte[] pem(String pem) {

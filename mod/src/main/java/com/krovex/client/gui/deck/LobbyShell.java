@@ -46,8 +46,8 @@ public final class LobbyShell {
             TAB_ICONS = {LobbyKit.I_PLAY, LobbyKit.I_CAPE, LobbyKit.I_PEOPLE, LobbyKit.I_PERSON};
     private static final float ITEM = 60;
 
-    /** The small panels of the shell itself; one at a time. YOU = the menu of your own figure. */
-    enum Pop { NONE, BELL, QUIT, SOUND, YOU, TITLE }
+    /** The small panels of the shell itself; one at a time. YOU = the menu of your own figure, PEOPLE = who is in the Lobby you share, GAMES = the games to start there. */
+    enum Pop { NONE, BELL, QUIT, SOUND, YOU, TITLE, PEOPLE, GAMES }
 
     private static LobbyShell open;
     private final KxTitleScreen title;
@@ -404,7 +404,11 @@ public final class LobbyShell {
         }
         if (!seen) { }
         else if (chooser && s.places != null) LobbyChooser.draw(this, new Rect(f.page().x(), f.page().y(), LobbyChooser.W, f.page().h()), s.places);
-        else if (p == null || p.bar()) LobbyPlay.draw(this, f, play);
+        else if (p == null || p.bar()) {
+            if (p == null && LobbyTogether.showing()) LobbyTogether.bar(this, f);
+            if (p == null) LobbyMatchHud.draw(this, f);
+            LobbyPlay.draw(this, f, play);
+        }
         footer(f, s, Math.min(f.r() - LobbyKit.MARGIN, slid - 14));
         DeckGfx.popAlpha();
         rail(f, s);
@@ -412,21 +416,28 @@ public final class LobbyShell {
         LobbyCards.song(f, Math.min(f.cx(), island.x() - 12 - LobbyCards.SONG_W / 2), s.song);          // in the middle, or further left when the island needs the room
         if (open > .002f) social.draw(new Rect(slid, d.y(), d.w(), d.h()));
         panels(f, s);
+        LobbyTogether.arrivals();
+        LobbyMatchHud.news(p != null || chooser);
+        String bad = LobbyTogether.news();
+        if (!bad.isEmpty() && (p != null || chooser)) LobbyKit.toastFailed(bad);       // else the line stands above the Play bar
         LobbyKit.overlays(f);
         if (p != null && p.dragging()) DeckHits.add("lb:hold", f.l(), f.t(), f.w(), f.h(), Cursor.HAND, null);
         DeckGfx.popAlpha();
     }
 
     private void panels(Frame f, LobbyState s) {
+        if ((pop == Pop.PEOPLE || pop == Pop.GAMES) && !com.krovex.client.lobby.live.LobbyLive.on()) close();     // it ended just now
         if (pop == Pop.NONE) return;
         DeckHits.add("lb:out", f.l(), f.t(), f.w(), f.h(), Cursor.ARROW, this::close);
         float a = popIn();
         DeckGfx.pushAlpha(a);
-        DeckGfx.pushOffset(0, (pop == Pop.SOUND ? 8 : -8) * (1 - a));
+        DeckGfx.pushOffset(0, (pop == Pop.SOUND || pop == Pop.PEOPLE || pop == Pop.GAMES ? 8 : -8) * (1 - a));
         switch (pop) {
             case BELL -> bell.draw(f, s.notes, s.friendsOn, popX, popY);
             case QUIT -> quit.draw(f, s, popY);
             case SOUND -> LobbyCards.sound(s, popX, popY);
+            case PEOPLE -> LobbyTogether.list(this, f, popX, popY);
+            case GAMES -> LobbyMatchHud.pick(this, f, popX, popY);
             case YOU -> LobbyPlates.you(this, f, s, popX, popY);
             case TITLE -> LobbyTitles.draw(island.x(), island.y() + island.h() + 8, island.w(), this::close);
             default -> { }

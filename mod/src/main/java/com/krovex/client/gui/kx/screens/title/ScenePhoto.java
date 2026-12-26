@@ -74,6 +74,19 @@ public final class ScenePhoto {
         return CYCLE[now];
     }
 
+    private static String anyFor;
+    private static boolean any;
+
+    /** True when there are screenshots at all, in this build or in a resource pack (looked up again when the packs change). */
+    static boolean any() {
+        if (!SceneRenderer.packs().equals(anyFor)) {
+            anyFor = SceneRenderer.packs();
+            any = !MinecraftClient.getInstance().getResourceManager()
+                    .findResources("scene", id -> id.getNamespace().equals("krovex-client") && id.getPath().endsWith(".jpg")).isEmpty();
+        }
+        return any;
+    }
+
     /** True when there is no picture for {@code spec} (Cycle: of no time of day); false while one is still loading. */
     public static boolean missing(SceneSpec spec) { return missing(keyFor(spec)); }
 

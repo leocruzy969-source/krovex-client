@@ -183,7 +183,8 @@ public final class SpawnCatcher {
             v.enter(world);                                        // that was the login room, and the spawn is somewhere else in the same world
         }
         ServerInfo info = mc.getCurrentServerEntry();
-        if (info == null || info.address == null || info.address.isBlank() || info.isLocal() || info.isRealm() || mc.isInSingleplayer()) {
+        if (info == null || info.address == null || info.address.isBlank() || info.isLocal() || info.isRealm() || mc.isInSingleplayer()
+                || com.krovex.client.features.FriendWorld.is(info.address)) {
             visit = null;
             return;
         }

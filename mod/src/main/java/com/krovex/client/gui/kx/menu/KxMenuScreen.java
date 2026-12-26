@@ -92,7 +92,7 @@ public class KxMenuScreen extends KxScreen {
     protected long leavingAt, pageAt = System.nanoTime(), closingAt;
     protected boolean leaving, closing;
     protected String query = "";
-    /** Settings sub-tab, set by search jumps ("General", "Accessibility", "Share"). */
+    /** Settings sub-tab, set by search jumps ("General", "Privacy", "Accessibility"). */
     public String settingsTab = "General";
 
     public KxMenuScreen(Screen parent) { this(parent, "Home"); }
@@ -419,10 +419,13 @@ public class KxMenuScreen extends KxScreen {
         for (String[] t : new String[][] {{"Playtime and stats", "Profile"}, {"Skin", "Profile"}, {"Account", "Profile"}, {"Installed mods", "Mods"}})
             pool.add(new Result(t[0], shownName(t[1]), () -> go(t[1])));
         String[][] settings = {{"Quick popup", "Settings"}, {"Custom Pause Appearance", "Settings"}, {"Menu key", "Settings"},
-                {"Click sounds", "Settings"}, {"Play launch intro", "Settings"}, {"Custom menu", "Settings"}, {"Custom chat", "Settings"},
+                {"Click sounds", "Settings"}, {"Play launch intro", "Settings"}, {"Loading screen", "Settings"}, {"Custom menu", "Settings"}, {"Custom chat", "Settings"},
                 {"Reduce animations", "Settings"}, {"Reduce blur", "Settings"}, {"Share code", "Profiles"},
                 {"Menu size", "Settings", "Accessibility"}, {"Larger text", "Settings", "Accessibility"},
                 {"High contrast", "Settings", "Accessibility"}, {"Adaptive HUD text", "Settings", "Accessibility"}, {"Colour-blind friendly", "Settings", "Accessibility"},
+                {"Appear offline", "Settings", "Privacy"}, {"Take friend requests", "Settings", "Privacy"}, {"Take message requests", "Settings", "Privacy"},
+                {"Blocked players", "Settings", "Privacy"}, {"Show my server to friends", "Settings", "Privacy"}, {"Delete my Krovex data", "Settings", "Privacy"},
+                {"Notifications", "Settings", "Notifications"}, {"Privacy", "Settings", "Privacy"}, {"Party sky", "Friends"}, {"Lobby together", "Friends"}, {"Friends can walk in", "Settings", "Privacy"},
                 {"Reset everything", "Settings"}, {"Menu style", "Settings"}, {"New menu colour", "Settings"}, {"Strong glass", "Settings"}, {"Sidebar", "Settings"}, {"Font", "Theme"}, {"RGB wave", "Theme"}, {"Bubbly", "Theme"},
                 {"Accent hue", "Theme"}, {"HUD lyrics", "Music"}, {"Sky lyrics", "Music"}, {"Spotify", "Music"}, {"Music app", "Music"}, {"Apple Music", "Music"}, {"YouTube Music", "Music"}};
         for (String[] t : settings) {
@@ -491,6 +494,7 @@ public class KxMenuScreen extends KxScreen {
         for (Page p : pages.values()) {
             if (p instanceof ScreenshotsPage s) s.free();
             if (p instanceof PackMakerPage pm) pm.free();
+            if (p instanceof HudEditorPage hud) hud.closed();
         }
     }
 

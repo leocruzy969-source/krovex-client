@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The Instances tab (design/launcher-deck/shots/instances.png): search, loader filter pills with counts, sort, grid /
  * list view, Import modpack, New instance, and one equal card per instance (Play / Open / star / menu). The primary
- * instance is pinned first with a ring. Right-click or the ••• button gives Open, Play, Settings, Export, Explore,
+ * instance is pinned first with a ring. Right-click or the ••• button gives Open, Play, Settings, Export, Duplicate, Explore,
  * primary, folder and Delete. Sort and view are remembered (launcher-settings: instances.sort / instances.view).
  */
 final class LauncherInstances extends JPanel implements DeckPage {
@@ -32,7 +32,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
         void create();
         void importPack();
         void togglePrimary(Installation instance);
-        /** An instance page tool: "settings", "export", "delete", "explore" (see InstancePage.runAction). */
+        /** An instance page tool: "settings", "export", "duplicate", "delete", "explore" (see InstancePage.runAction). */
         void action(Installation instance, String action);
     }
 
@@ -120,7 +120,7 @@ final class LauncherInstances extends JPanel implements DeckPage {
     }
 
     @Override public String footerHint() {
-        return "Primary instance is pinned first and starts from Home. Right-click a card for Settings, Export and Delete.";
+        return "Primary instance is pinned first and starts from Home. Right-click a card for Settings, Export, Duplicate and Delete.";
     }
 
     String query() { return search.getText(); }
@@ -260,6 +260,9 @@ final class LauncherInstances extends JPanel implements DeckPage {
         menu.addSeparator();
         item(menu, "Settings (name, colour, memory)", () -> actions.action(i, "settings"));
         item(menu, "Export modpack", () -> actions.action(i, "export"));
+        JMenuItem duplicate = item(menu, "Duplicate", () -> actions.action(i, "duplicate"));
+        duplicate.setEnabled(!com.krovex.launcher.ui.screens.InstancePage.launchActive(i.id())
+                && !com.krovex.launcher.ui.screens.InstancePage.copying(i.id()));
         item(menu, "Explore mods", () -> actions.action(i, "explore"));
         item(menu, primary ? "Remove as primary" : "Set as primary", () -> actions.togglePrimary(i));
         item(menu, "Open folder", () -> {
@@ -537,18 +540,20 @@ final class LauncherInstances extends JPanel implements DeckPage {
     }
 
     /** The Explore tab when there is no instance yet: one card asking for an instance first. */
-    static JComponent emptyExplore(Runnable create) {
+    static JComponent emptyExplore(Runnable create, JComponent types) {
         final class Page extends JPanel implements DeckPage {
             Page() { super(new BorderLayout()); setOpaque(false); }
             @Override public String footerHint() { return "Explore adds mods, packs and shaders to an instance."; }
         }
         Page page = new Page();
-        page.add(new PageHead("Modrinth", "Explore", "mods for your instances."), BorderLayout.NORTH);
+        PageHead head = new PageHead("Modrinth", "Explore", "mods for your instances.");
+        head.right().add(types);                                   // Modpacks works without an instance
+        page.add(head, BorderLayout.NORTH);
         JPanel holder = new JPanel(new GridBagLayout());
         holder.setOpaque(false);
         DeckCard card = new DeckCard(new BorderLayout(0, 14)).pad(26, 28, 26, 28);
         card.add(new LauncherHome.TitleLine("Make an instance", "  first.", 20, Deck.muted()), BorderLayout.NORTH);
-        card.add(DeckText.wrap("Explore installs mods, resource packs and shaders into an instance. Make one, then come back here.",
+        card.add(DeckText.wrap("Mods, resource packs and shaders go into an instance. Make one, or pick Modpacks above.",
                 Deck.sans(400, 13), Deck.text2(), 3), BorderLayout.CENTER);
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         row.setOpaque(false);
@@ -561,13 +566,15 @@ final class LauncherInstances extends JPanel implements DeckPage {
     }
 
     /** The Explore tab: asks which instance the mods go into (or to make a new one) before opening Modrinth. */
-    static JComponent explorePicker(List<Installation> all, String primaryId, java.util.function.Consumer<Installation> pick, Runnable create) {
+    static JComponent explorePicker(List<Installation> all, String primaryId, java.util.function.Consumer<Installation> pick, Runnable create, JComponent types) {
         final class Page extends JPanel implements DeckPage {
             Page() { super(new BorderLayout()); setOpaque(false); }
             @Override public String footerHint() { return "Pick where Explore installs to."; }
         }
         Page page = new Page();
-        page.add(new PageHead("Modrinth", "Explore", "pick the instance it installs into."), BorderLayout.NORTH);
+        PageHead head = new PageHead("Modrinth", "Explore", "pick the instance it installs into.");
+        head.right().add(types);                                   // Mods / Resource packs / Shaders / Modpacks
+        page.add(head, BorderLayout.NORTH);
         JPanel holder = new JPanel(new GridBagLayout());
         holder.setOpaque(false);
         DeckCard card = new DeckCard(new BorderLayout(0, 14)).pad(26, 28, 26, 28);

@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * HUD modules that sit where the Tab player list opens fade out while Tab is held and come back when it is let go.
  * Every widget reports where it was drawn last frame ({@link #seen}); the Tab list's area is estimated like vanilla
- * lays it out (up to 20 rows per column, head + name + ping per entry, header and footer lines).
+ * lays it out (up to 20 rows per column, head + name + ping per entry, header and footer lines); the Krovex look knows it.
  */
 public final class TabFade {
     private TabFade() {}
@@ -30,6 +30,7 @@ public final class TabFade {
         dt = lastNanos == 0 ? 0f : Math.min(.1f, (now - lastNanos) / 1e9f);
         lastNanos = now;
         frameNanos = now;
+        TabList.on();                                     // in every frame: VanillaHUD has to know before the key is down
         tab = shown(mc) ? estimate(mc, sw) : null;
     }
 
@@ -55,6 +56,8 @@ public final class TabFade {
     }
 
     private static Rectangle estimate(MinecraftClient mc, int sw) {
+        Rectangle ours = TabList.area(mc, sw);
+        if (ours != null) return ours;
         var entries = mc.player.networkHandler.getListedPlayerListEntries();
         int n = Math.min(80, Math.max(1, entries.size()));
         int maxW = 0, i = 0;

@@ -258,6 +258,7 @@ final class LauncherSettings extends JPanel implements DeckPage {
         Card tabs = card("grid", "Instance tabs", "Choose which extra tabs an instance page shows.");
         tabs.rows(toggleRow("Files tab", "Browse the instance directory.", "tabs.files", true),
                 toggleRow("Worlds tab", "Open the instance\u2019s saves folder.", "tabs.worlds", true),
+                toggleRow("Servers tab", "Play straight on one of the instance\u2019s servers.", "tabs.servers", true),
                 toggleRow("Screenshots tab", "Open the instance\u2019s screenshots folder.", "tabs.screenshots", false));
         card("user", "Skins", "Keep your skins, wear one and pick your cape. It is all on the Skins page.")
                 .control(new DeckButton("Open Skins", Deck.Look.NORMAL, openSkins).height(34).padX(15));

@@ -1,183 +1,117 @@
 package com.krovex.launcher.modpack;
 
-import com.krovex.launcher.download.DownloadManager;
 import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.model.InstallationStore;
-import com.krovex.launcher.modpack.ModpackFormat;
-import com.krovex.launcher.modpack.ModpackPreview;
 import com.krovex.theme.json.Json;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+/** Modrinth's format, {@code .mrpack}: modrinth.index.json names the files to download, overrides/ holds the rest. */
 public final class MrpackImporter {
-    private final DownloadManager downloadManager = new DownloadManager();
+    private static final String[][] LOADERS = {{"fabric-loader", "FABRIC"}, {"quilt-loader", "QUILT"}, {"forge", "FORGE"}, {"neoforge", "NEOFORGE"}};
 
     public ModpackPreview preview(Path archive) throws IOException {
-        Map<String, Object> index = this.readIndex(archive);
-        String name = (String)index.getOrDefault("name", archive.getFileName().toString());
-        Map<?, ?> dependencies = index.get("dependencies") instanceof Map<?, ?> entries ? entries : Map.of();
-        String mcVersion = (String)dependencies.get("minecraft");
-        String loaderName = null;
-        if (dependencies.containsKey("fabric-loader")) {
-            loaderName = "FABRIC";
-        } else if (dependencies.containsKey("quilt-loader")) {
-            loaderName = "QUILT";
-        } else if (dependencies.containsKey("forge")) {
-            loaderName = "FORGE";
-        } else if (dependencies.containsKey("neoforge")) {
-            loaderName = "NEOFORGE";
-        }
-        var files = indexedFiles(index);
-        var disabled = new java.util.LinkedHashSet<String>();
-        long downloadable = 0;
-        for (Map<?, ?> file : files) {
-            if (unsupportedOnClient(file)) continue;
-            downloadable++;
-            if (file.get("path") instanceof String path && isDisabled(path)) disabled.add(path);
-        }
-        ArrayList<String> contents = new ArrayList<>();
-        contents.add(downloadable + " file(s) to download (mods/resource packs/shaders as declared by the pack)");
         try (ZipFile zip = new ZipFile(archive.toFile())) {
-            long overridesCount = 0;
+            Map<String, Object> index = index(zip);
+            Map<?, ?> needs = needs(index);
+            String loader = null;
+            for (String[] known : LOADERS) if (loader == null && needs.containsKey(known[0])) loader = known[1];
+            Set<String> disabled = new LinkedHashSet<>();
+            long downloads = 0, overrides = 0;
+            for (Map<?, ?> file : files(index)) {
+                downloads++;
+                if (file.get("path") instanceof String path && isDisabled(path)) disabled.add(path);
+            }
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String path = entry.getName();
                 if (entry.isDirectory() || !(path.startsWith("overrides/") || path.startsWith("client-overrides/"))) continue;
-                overridesCount++;
+                overrides++;
                 String relative = path.substring(path.indexOf('/') + 1);
                 if (isDisabled(relative)) disabled.add(relative);
             }
-            if (overridesCount > 0) {
-                contents.add(overridesCount + " bundled override file(s) (configs, extra resources)");
+            List<String> contents = new ArrayList<>(), warnings = new ArrayList<>();
+            contents.add(downloads + " file(s) to download (mods/resource packs/shaders as declared by the pack)");
+            if (overrides > 0) contents.add(overrides + " bundled override file(s) (configs, extra resources)");
+            if (!disabled.isEmpty()) {
+                contents.add(disabled.size() + " disabled file(s)");
+                disabled.stream().limit(8).forEach(path -> contents.add("Disabled \u00b7 " + path));
+                if (disabled.size() > 8) contents.add("And " + (disabled.size() - 8) + " more disabled files");
             }
+            if (loader == null) warnings.add("Could not determine the mod loader from this pack's dependencies.");
+            return new ModpackPreview(ModpackFormat.MODRINTH_MRPACK, text(index, "name", archive.getFileName().toString()),
+                    text(needs, "minecraft", null), loader, contents, warnings);
         }
-        if (!disabled.isEmpty()) {
-            contents.add(disabled.size() + " disabled file(s)");
-            disabled.stream().limit(8).forEach(path -> contents.add("Disabled · " + path));
-            if (disabled.size() > 8) contents.add("And " + (disabled.size() - 8) + " more disabled files");
-        }
-        ArrayList<String> warnings = new ArrayList<String>();
-        if (loaderName == null) {
-            warnings.add("Could not determine the mod loader from this pack's dependencies.");
-        }
-        return new ModpackPreview(ModpackFormat.MODRINTH_MRPACK, name, mcVersion, loaderName, contents, warnings);
     }
 
     public Installation importAsNewInstance(Path archive, InstallationStore installationStore, BiConsumer<Integer, Integer> onProgress) throws IOException {
-        Map<String, Object> index = this.readIndex(archive);
-        String name = (String)index.getOrDefault("name", "Imported Modpack");
-        Map<?, ?> dependencies = index.get("dependencies") instanceof Map<?, ?> entries ? entries : Map.of();
-        String mcVersion = (String)dependencies.get("minecraft");
-        Installation.Loader loader = Installation.Loader.VANILLA;
-        String loaderVersion = null;
-        if (dependencies.containsKey("fabric-loader")) {
-            loader = Installation.Loader.FABRIC;
-            loaderVersion = (String)dependencies.get("fabric-loader");
-        } else if (dependencies.containsKey("quilt-loader")) {
-            loader = Installation.Loader.QUILT;
-            loaderVersion = (String)dependencies.get("quilt-loader");
-        } else if (dependencies.containsKey("forge")) {
-            loader = Installation.Loader.FORGE;
-            loaderVersion = (String)dependencies.get("forge");
-        } else if (dependencies.containsKey("neoforge")) {
-            loader = Installation.Loader.NEOFORGE;
-            loaderVersion = (String)dependencies.get("neoforge");
-        }
-        Installation installation = installationStore.create(name, mcVersion == null ? "unknown" : mcVersion, loader);
-        if (loaderVersion != null) {
-            installation.setLoaderVersion(loaderVersion);
-        }
-        try (ZipFile zip = new ZipFile(archive.toFile());){
-            this.extractOverrides(zip, "overrides/", installation.gameDirectory());
-            this.extractOverrides(zip, "client-overrides/", installation.gameDirectory());
-        }
-        var files = indexedFiles(index).stream().filter(file -> !unsupportedOnClient(file)).toList();
-        Path root = installation.gameDirectory().toAbsolutePath().normalize();
-        int completed = 0;
-        for (Map<?, ?> file : files) {
-            if (file.get("path") instanceof String path && file.get("downloads") instanceof List<?> urls
-                    && file.get("hashes") instanceof Map<?, ?> hashes && hashes.get("sha1") instanceof String sha1) {
-                Path destination = safeDestination(root, path);
-                if (destination != null) {
-                    for (Object candidate : urls) {
-                        if (!(candidate instanceof String url)) continue;
-                        try {
-                            downloadManager.download(url, destination, sha1, null);
-                            break;
-                        } catch (IOException ignored) {
-                            // Try the next mirror.
-                        }
-                    }
-                }
+        return ModpackImportService.allAtOnce(new PackImport(archive, installationStore, format(archive)), onProgress);
+    }
+
+    PackImport.Format format(Path archive) {
+        return (zip, into) -> {
+            Map<String, Object> index = index(zip);
+            Map<?, ?> needs = needs(index);
+            into.name = text(index, "name", archive.getFileName().toString().replaceFirst("(?i)\\.mrpack$", ""));
+            into.minecraft = text(needs, "minecraft", "unknown");
+            for (String[] known : LOADERS) {
+                if (!needs.containsKey(known[0])) continue;
+                into.loader = Installation.Loader.valueOf(known[1]);
+                into.loaderVersion = text(needs, known[0], null);
+                break;
             }
-            completed++;
-            if (onProgress != null) onProgress.accept(completed, files.size());
-        }
-        installationStore.save();
-        return installation;
-    }
-
-    private static List<Map<?, ?>> indexedFiles(Map<String, Object> index) {
-        if (!(index.get("files") instanceof List<?> files)) return List.of();
-        List<Map<?, ?>> entries = new ArrayList<>();
-        for (Object file : files) if (file instanceof Map<?, ?> entry) entries.add(entry);
-        return entries;
-    }
-
-    private static boolean unsupportedOnClient(Map<?, ?> file) {
-        return file.get("env") instanceof Map<?, ?> environment && "unsupported".equals(environment.get("client"));
-    }
-
-    private static boolean isDisabled(String path) {
-        return path.toLowerCase(java.util.Locale.ROOT).endsWith(".disabled");
-    }
-
-    private void extractOverrides(ZipFile zip, String prefix, Path destination) throws IOException {
-        Path root = destination.toAbsolutePath().normalize();
-        var entries = zip.entries();
-        while (entries.hasMoreElements()) {
-            ZipEntry entry = entries.nextElement();
-            if (entry.isDirectory() || !entry.getName().startsWith(prefix)) continue;
-            Path target = safeDestination(root, entry.getName().substring(prefix.length()));
-            if (target == null) continue;
-            Files.createDirectories(target.getParent());
-            try (InputStream input = zip.getInputStream(entry)) {
-                Files.copy(input, target, StandardCopyOption.REPLACE_EXISTING);
+            into.unpack(zip, "overrides/", "");
+            into.unpack(zip, "client-overrides/", "");
+            for (Map<?, ?> file : files(index)) {
+                List<String> urls = file.get("downloads") instanceof List<?> list
+                        ? list.stream().filter(String.class::isInstance).map(String.class::cast).toList() : List.of();
+                Map<?, ?> hashes = file.get("hashes") instanceof Map<?, ?> map ? map : Map.of();
+                into.add(text(file, "path", ""), urls, hashes.get("sha1"), hashes.get("sha512"),
+                        file.get("fileSize") instanceof Number size ? size.longValue() : 0);
             }
-        }
+        };
     }
 
-    private static Path safeDestination(Path root, String relative) {
-        if (relative.isBlank() || relative.indexOf(':') >= 0) return null;
-        try {
-            Path path = Path.of(relative);
-            if (path.isAbsolute()) return null;
-            for (Path segment : path) if (segment.toString().equals("..")) return null;
-            Path result = root.resolve(path).normalize();
-            return result.startsWith(root) && !result.equals(root) ? result : null;
-        } catch (java.nio.file.InvalidPathException ignored) {
-            return null;
-        }
+    private static String text(Map<?, ?> map, String key, String otherwise) {
+        return map.get(key) instanceof String value && !value.isBlank() ? value : otherwise;
     }
 
-    private Map<String, Object> readIndex(Path archive) throws IOException {
-        try (ZipFile zip = new ZipFile(archive.toFile())) {
-            ZipEntry entry = zip.getEntry("modrinth.index.json");
-            if (entry == null) throw new IOException("Not a valid .mrpack (missing modrinth.index.json)");
-            try (InputStream input = zip.getInputStream(entry)) {
-                return Json.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
-            }
+    private static Map<?, ?> needs(Map<String, Object> index) {
+        return index.get("dependencies") instanceof Map<?, ?> map ? map : Map.of();
+    }
+
+    /** The files a client gets. */
+    private static List<Map<?, ?>> files(Map<String, Object> index) {
+        List<Map<?, ?>> out = new ArrayList<>();
+        if (!(index.get("files") instanceof List<?> files)) return out;
+        for (Object item : files) {
+            if (item instanceof Map<?, ?> file
+                    && !(file.get("env") instanceof Map<?, ?> env && "unsupported".equals(env.get("client")))) out.add(file);
+        }
+        return out;
+    }
+
+    private static boolean isDisabled(String path) { return PackFiles.low(path).endsWith(".disabled"); }
+
+    private static Map<String, Object> index(ZipFile zip) throws IOException {
+        ZipEntry entry = zip.getEntry("modrinth.index.json");
+        if (entry == null) throw new IOException("Not a valid .mrpack (missing modrinth.index.json)");
+        if (entry.getSize() > 64L << 20) throw new IOException("Not a valid .mrpack (its file list is too big)");
+        try (InputStream input = zip.getInputStream(entry)) {
+            return Json.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (RuntimeException broken) {
+            throw new IOException("This modpack is broken (its file list could not be read).", broken);
         }
     }
 }

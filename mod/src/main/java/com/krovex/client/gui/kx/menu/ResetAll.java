@@ -4,6 +4,7 @@ import com.krovex.client.KrovexClientMod;
 import com.krovex.client.features.KeybindConflicts;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxPrefs;
+import com.krovex.client.gui.kx.screens.intro.IntroStyle;
 import com.krovex.client.modules.ModuleRegistry;
 import com.krovex.client.modules.ModuleState;
 import net.minecraft.client.MinecraftClient;
@@ -37,6 +38,7 @@ final class ResetAll {
         p.hudAdaptiveText = false;
         p.pauseStyle = KxPrefs.STYLE_NEW;
         p.titleStyle = KxPrefs.TITLE_CLASSIC;    // the landscape somebody built for the Scene title stays
+        p.introStyle = IntroStyle.DEFAULT;
         p.pauseMedia = true;
         p.pausePerf = true;
         p.pausePlayer = true;

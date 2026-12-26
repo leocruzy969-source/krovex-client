@@ -79,6 +79,15 @@ public final class PackMaker {
     public static Path packDir() { return MinecraftClient.getInstance().getResourcePackDir(); }
     public static Path recipeDir() { return KrovexConfigPaths.configDir().resolve("pack-maker"); }
 
+    /** The skin for "Totem: my skin": your account's own, or null while it is loading or when there is none (offline account). Render thread. */
+    public static TotemFigure.Skin skin() {
+        return com.krovex.client.gui.kx.KxAccount.defaultSkin() ? null
+                : com.krovex.client.visuals.SkinPixels.read(com.krovex.client.gui.kx.KxAccount.skin(), true);
+    }
+
+    /** The skin when the pack being made asks for it. */
+    private static TotemFigure.Skin wantedSkin() { return r.b("totemSkin") ? skin() : null; }
+
     // ------------------------------------------------------------------ live preview
 
     /** The pictures on the right of the page. */
@@ -112,7 +121,8 @@ public final class PackMaker {
         String logo = r.s("logo");
         Recipe k = r;
         if (logo.length() > 64) { k = r.copy(); k.set("logo", "#" + logo.length() + ":" + logo.hashCode()); }
-        return Recipe.jsonCompact(k.diff()) + "|" + recolor + "|" + pick + "|" + soundFiles + (mix ? "|" + mixParts : "");
+        return Recipe.jsonCompact(k.diff()) + "|" + recolor + "|" + pick + "|" + soundFiles + (mix ? "|" + mixParts : "")
+                + (r.b("totemSkin") ? "|" + System.identityHashCode(skin()) : "");
     }
 
     /** Called every frame the page is drawn: rebuilds the preview a moment after the settings stop changing. */
@@ -127,14 +137,15 @@ public final class PackMaker {
         boolean rec = recolor;
         Path src = pick;
         Img lg = logo;
+        TotemFigure.Skin me = wantedSkin();
         Map<PackMix.Part, Path> parts = mix ? new java.util.EnumMap<>(mixParts) : null;
         Thread th = new Thread(() -> {
             Preview p = null;
             String err = null;
             try {
                 Vanilla v = VanillaGame.get().join();
-                PackBuilder b = new PackBuilder(rc, v, lg, Map.of(), PackBuilder.Progress.NONE);
-                PackBuilder.Result res = parts != null ? PackMix.build(parts, rc, v, lg, true, PackBuilder.Progress.NONE) : rec ? b.buildRecolor(src) : b.buildStarter();
+                PackBuilder b = new PackBuilder(rc, v, lg, Map.of(), PackBuilder.Progress.NONE).skin(me);
+                PackBuilder.Result res = parts != null ? PackMix.build(parts, rc, v, lg, me, true, PackBuilder.Progress.NONE) : rec ? b.buildRecolor(src) : b.buildStarter();
                 p = picturesOf(res);
             } catch (IOException | RuntimeException e) {
                 Throwable c = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
@@ -316,7 +327,7 @@ public final class PackMaker {
     public static void make(boolean turnOn, boolean tryIt) {
         if (busy()) return;
         if (recolor && pick == null) { Kx.toast("Pick a pack to recolor in step 2 first"); return; }
-        if (mix && mixParts.isEmpty()) { Kx.toast("Pick a pack for at least one part first"); return; }
+        if (mix && mixParts.isEmpty() && wantedSkin() == null) { Kx.toast("Pick a pack for at least one part first"); return; }
         String file = r.fileName();
         Path target = packDir().resolve(file);
         Runnable go = () -> startMake(turnOn, tryIt, Files.exists(target));
@@ -331,6 +342,7 @@ public final class PackMaker {
         boolean rec = recolor;
         Path src = pick;
         Img lg = logo;
+        TotemFigure.Skin me = wantedSkin();
         Map<PackMix.Part, Path> parts = mix ? new java.util.EnumMap<>(mixParts) : null;
         Map<String, Path> sf = new HashMap<>(soundFiles);
         String name = rc.name(), file = rc.fileName();
@@ -339,8 +351,8 @@ public final class PackMaker {
         Thread th = new Thread(() -> {
             try {
                 Vanilla v = VanillaGame.get().join();
-                PackBuilder b = new PackBuilder(rc, v, lg, sf, j.span(0, .55));
-                PackBuilder.Result res = parts != null ? PackMix.build(parts, rc, v, lg, false, j.span(0, .55)) : rec ? b.buildRecolor(src) : b.buildStarter();
+                PackBuilder b = new PackBuilder(rc, v, lg, sf, j.span(0, .55)).skin(me);
+                PackBuilder.Result res = parts != null ? PackMix.build(parts, rc, v, lg, me, false, j.span(0, .55)) : rec ? b.buildRecolor(src) : b.buildStarter();
                 Path target = packDir().resolve(file);
                 long size = save(res.files, target, j.span(.55, 1));
                 int files = res.files.size();
@@ -397,6 +409,7 @@ public final class PackMaker {
         ask = null;
         made = null;
         Img lg = logo;
+        TotemFigure.Skin me = wantedSkin();
         Map<String, Path> sf = new HashMap<>(soundFiles);
         Job j = new Job("Making line (1 of " + recipes.size() + ")");
         job = j;
@@ -408,7 +421,7 @@ public final class PackMaker {
                 for (int i = 0; i < n; i++) {
                     Recipe q = recipes.get(i);
                     double a = (double) i / n, b = (i + 1.0) / n;
-                    var res = new PackBuilder(q, v, lg, sf, j.span(a, a + (b - a) * .55)).buildStarter();
+                    var res = new PackBuilder(q, v, lg, sf, j.span(a, a + (b - a) * .55)).skin(me).buildStarter();
                     total += save(res.files, packDir().resolve(q.fileName()), j.span(a + (b - a) * .55, b));
                     MinecraftClient.getInstance().execute(KxStats::packMade);
                     if (i + 1 < n) j.title = "Making line (" + (i + 2) + " of " + n + ")";

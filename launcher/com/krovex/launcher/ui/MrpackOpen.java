@@ -74,8 +74,13 @@ public final class MrpackOpen {
     // ------------------------------------------------------------------ one window: hand the file to a running launcher
 
     /** True when a running launcher took the file (this start should then exit). Never throws. */
-    public static boolean handOff(Path home, Path file) {
-        if (home == null || file == null) return false;
+    public static boolean handOff(Path home, Path file) { return file != null && handOff(home, file.toString()); }
+
+    /** The same for a desktop icon's "play this" (see {@link QuickPlay}); a launcher from before it answers no. */
+    public static boolean handOff(Path home, QuickPlay.Play play) { return play != null && handOff(home, play.wire()); }
+
+    private static boolean handOff(Path home, String request) {
+        if (home == null) return false;
         try {
             String[] parts = Files.readString(home.resolve(HANDOFF), StandardCharsets.UTF_8).trim().split("\\s+");
             if (parts.length != 2) return false;
@@ -84,7 +89,7 @@ public final class MrpackOpen {
                 socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 800);
                 socket.setSoTimeout(2000);
                 OutputStream out = socket.getOutputStream();
-                out.write((parts[1] + "\n" + file + "\n").getBytes(StandardCharsets.UTF_8));
+                out.write((parts[1] + "\n" + request + "\n").getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 String answer = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8)).readLine();
                 return "OK".equals(answer);
@@ -94,12 +99,47 @@ public final class MrpackOpen {
         }
     }
 
+    private static java.nio.channels.FileLock startLock;
+
+    /**
+     * Marks this launcher as starting until {@link #started}. When another one is starting right now and {@code wait} is
+     * set, waits for it (at most half a minute) and returns true: ask it again then. Never throws.
+     */
+    public static boolean starting(Path home, boolean wait) {
+        boolean waited = false;
+        try {
+            Files.createDirectories(home);
+            java.nio.channels.FileChannel file = java.nio.channels.FileChannel.open(home.resolve("launcher-start.lock"),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+            for (int i = 0; ; i++) {
+                startLock = file.tryLock();
+                if (startLock != null || !wait || i == 150) break;
+                waited = true;
+                Thread.sleep(200);
+            }
+            if (startLock == null) file.close();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+            // no lock on this disk: as before
+        }
+        return waited;
+    }
+
+    private static void startOver() {
+        try {
+            if (startLock != null) startLock.channel().close();
+        } catch (Exception ignored) { }
+        startLock = null;
+    }
+
     /**
      * Called once the main window shows: opens the import screen for the file this launcher was started with (if any)
      * and starts listening for files from later double-clicks.
      */
     public static void started(MainWindow window, Path home, Path file) {
         listen(window, home);
+        startOver();
         if (file != null) javax.swing.SwingUtilities.invokeLater(() -> window.openImportFile(file));
     }
 
@@ -125,9 +165,11 @@ public final class MrpackOpen {
                         BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
                         String got = line(in), path = line(in);
                         if (got == null || !MessageDigest.isEqual(got.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8))) continue;
-                        Path file = modpack(path);
-                        socket.getOutputStream().write((file != null ? "OK\n" : "NO\n").getBytes(StandardCharsets.UTF_8));
+                        QuickPlay.Play play = QuickPlay.fromWire(path);
+                        Path file = play != null ? null : modpack(path);
+                        socket.getOutputStream().write((file != null || play != null ? "OK\n" : "NO\n").getBytes(StandardCharsets.UTF_8));
                         if (file != null) javax.swing.SwingUtilities.invokeLater(() -> window.openImportFile(file));
+                        if (play != null) javax.swing.SwingUtilities.invokeLater(() -> window.playFromOutside(play));
                     } catch (Exception ignored) {
                         // a bad caller never stops the loop
                     }

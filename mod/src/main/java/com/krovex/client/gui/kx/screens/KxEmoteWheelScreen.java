@@ -1,7 +1,9 @@
 package com.krovex.client.gui.kx.screens;
 
+import com.krovex.client.features.EmotePoses;
 import com.krovex.client.features.Emotes;
 import com.krovex.client.gui.kx.Kx;
+import com.krovex.client.gui.kx.KxPrefs;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
@@ -14,11 +16,13 @@ import org.lwjgl.glfw.GLFW;
 /**
  * The emote wheel: hold the emote key (default Y), move the mouse toward an emote, release the key to play it.
  * A quick tap keeps the wheel open so an emote can be clicked instead. Esc (or the emote key again) closes it.
- * With more than 8 emotes there are two rings; the emote nearest to the mouse is the picked one.
+ * With more than 8 emotes there are two rings, the party dances stand in the four corners; the emote nearest to the
+ * mouse is the picked one.
  * The game stays visible and keeps running (no blur, no pause). Nothing here touches the player: picking an emote
  * only calls Emotes.play, which changes how the model is drawn.
  */
 public final class KxEmoteWheelScreen extends Screen {
+    private static final float WIDE = 964;
     private final long openedAt = System.nanoTime();
     private boolean clickMode;          // the key was only tapped: stay open and wait for a click
     private boolean clicked;
@@ -28,7 +32,10 @@ public final class KxEmoteWheelScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mx, int my, float delta) {
-        KxHost.render(this, context, mx, my, 900f, this::ui);
+        // a narrow window: everything a bit smaller, so that the outer cards stay inside (940 = both sides of them)
+        var w = client.getWindow();
+        float tall = WIDE * w.getFramebufferHeight() / Math.max(1, w.getFramebufferWidth()) * KxPrefs.get().menuScale / 100f;
+        KxHost.render(this, context, mx, my, Math.max(900f, tall), this::ui);
     }
 
     @Override public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) { }
@@ -53,11 +60,19 @@ public final class KxEmoteWheelScreen extends Screen {
         float cx = Kx.W / 2, cy = Kx.H / 2;
         // up to 8 emotes: one ring. More: the first 8 on the outer ring, the rest on an inner ring; past 15 the outer
         // ring takes 11 and the inner ring spreads out a little (narrower cards) so no two cards touch.
-        int outer = n > 19 ? 12 : n > 15 ? 11 : Math.min(n, 8), inner = n - outer;
-        boolean two = inner > 0, wide = n > 15, wider = n > 19;
+        int rings = Math.min(n, EmotePoses.FIRST_DANCE);
+        int outer = rings > 19 ? 12 : rings > 15 ? 11 : Math.min(rings, 8), inner = rings - outer;
+        boolean two = inner > 0, wide = rings > 15, wider = rings > 19;
         float hub = two ? 72 : 96;
         float[] px = new float[n], py = new float[n], pw = new float[n], ph = new float[n];
-        for (int i = 0; i < n; i++) {
+        for (int i = rings; i < n; i++) {                                 // dances: top left, top right, bottom left, bottom right
+            int k = i - rings;
+            pw[i] = 150;
+            ph[i] = 52;
+            px[i] = cx + (k % 2 == 0 ? -395 : 395);
+            py[i] = cy + (k % 4 < 2 ? -262 : 262) + k / 4 * 60;
+        }
+        for (int i = 0; i < rings; i++) {
             boolean in = i >= outer;
             int k = in ? i - outer : i, count = in ? inner : outer;
             double a = -Math.PI / 2 + k * Math.PI * 2 / count;
@@ -87,7 +102,8 @@ public final class KxEmoteWheelScreen extends Screen {
         float titleW = Kx.textW(title, ts, 800);
         if (titleW > hub * 2 - 16) ts = Math.max(10, (float) Math.floor(ts * (hub * 2 - 16) / titleW));
         Kx.textC(Kx.fit(title, hub * 2 - 16, ts, 800), cx, cy - (two ? 16 : 22), ts, 800, 0xFFFFFFFF, Kx.Font.BODY);
-        String hint = sel >= 0 ? (clickMode ? "Click to play" : "Release to play") : (clickMode ? "Click an emote" : "Move the mouse");
+        String doing = sel >= rings ? "dance" : "play";
+        String hint = sel >= 0 ? (clickMode ? "Click to " : "Release to ") + doing : (clickMode ? "Click an emote" : "Move the mouse");
         Kx.textC(hint, cx, cy + (two ? 8 : 10), two ? 11 : 12, 600, 0xB3FFFFFF, Kx.Font.BODY);
         for (int i = 0; i < n; i++) {
             float x = px[i] - pw[i] / 2, y = py[i] - ph[i] / 2, cw = pw[i], ch = ph[i];
@@ -98,10 +114,12 @@ public final class KxEmoteWheelScreen extends Screen {
                 Kx.rect(x, y, cw, ch, ch / 2, Kx.on());
                 Kx.popAlpha();
             }
-            Kx.outline(x, y, cw, ch, ch / 2, 1, sel == i ? 0x80FFFFFF : 0x33FFFFFF);
+            // a dance has a line in the theme's colour: others can join in
+            Kx.outline(x, y, cw, ch, ch / 2, i >= rings ? 1.5f : 1, sel == i ? 0x80FFFFFF : i >= rings ? 0xB0C4B5FD : 0x33FFFFFF);
             float fs = two ? 14 : 15;
             float nameW = Kx.textW(Emotes.NAMES[i], fs, 700);
             if (nameW > cw - 18) fs = Math.max(10, (float) Math.floor(fs * (cw - 18) / nameW));   // long name: smaller, not cut
+            while (fs > 9 && Kx.textW(Emotes.NAMES[i], fs, 700) > cw - 18) fs -= .5f;
             Kx.textC(Kx.fit(Emotes.NAMES[i], cw - 18, fs, 700), x + cw / 2, y + (ch - fs) / 2, fs, 700, 0xFFFFFFFF, Kx.Font.BODY);
         }
         Kx.endEnter();

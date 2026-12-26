@@ -31,13 +31,20 @@ final class SkyPage implements Page {
         SkyPreset.Kind.MOONLIT_NIGHT,
         SkyPreset.Kind.BLOOD_MOON,
         SkyPreset.Kind.COMET,
-        SkyPreset.Kind.POLAR_NIGHT
+        SkyPreset.Kind.POLAR_NIGHT,
+        SkyPreset.Kind.RINGED_GIANT,
+        SkyPreset.Kind.ORBITAL_RING,
+        SkyPreset.Kind.TOTAL_ECLIPSE,
+        SkyPreset.Kind.SHATTERED_MOON,
+        SkyPreset.Kind.FIREWORKS,
+        SkyPreset.Kind.STAR_ATLAS
     );
     private static final Set<SkyPreset.Kind> STORM_KINDS = EnumSet.of(
         SkyPreset.Kind.THUNDERCLOUDS, SkyPreset.Kind.RAINFALL, SkyPreset.Kind.TEMPEST, SkyPreset.Kind.OVERCAST, SkyPreset.Kind.SQUALL, SkyPreset.Kind.EMBER_STORM
     );
     private static final Set<SkyPreset.Kind> VIVID_KINDS = EnumSet.of(
-        SkyPreset.Kind.SYNTHWAVE, SkyPreset.Kind.INFERNO, SkyPreset.Kind.MATRIX, SkyPreset.Kind.VORTEX, SkyPreset.Kind.PRISM, SkyPreset.Kind.COTTON_CANDY
+        SkyPreset.Kind.SYNTHWAVE, SkyPreset.Kind.INFERNO, SkyPreset.Kind.MATRIX, SkyPreset.Kind.VORTEX, SkyPreset.Kind.PRISM, SkyPreset.Kind.COTTON_CANDY,
+        SkyPreset.Kind.HYPERSPACE, SkyPreset.Kind.STARRY_SWIRLS, SkyPreset.Kind.KALEIDOSCOPE, SkyPreset.Kind.FORCE_FIELD
     );
     // Name-based fallback, used only when a preset has no kind. Mirrors the kind sets above for the built-in names.
     private static final Set<String> NIGHT = Set.of(
@@ -52,10 +59,17 @@ final class SkyPage implements Page {
         "Moonlit Night",
         "Blood Moon",
         "Comet",
-        "Polar Night"
+        "Polar Night",
+        "Ringed Giant",
+        "Orbital Ring",
+        "Total Eclipse",
+        "Shattered Moon",
+        "Fireworks",
+        "Star Atlas"
     );
     private static final Set<String> STORM = Set.of("Rolling Thunderclouds", "Rainfall", "Tempest", "Overcast", "Squall", "Ember Storm");
-    private static final Set<String> VIVID = Set.of("Synthwave", "Inferno", "Digital Rain", "Vortex", "Prism", "Cotton Candy");
+    private static final Set<String> VIVID = Set.of("Synthwave", "Inferno", "Digital Rain", "Vortex", "Prism", "Cotton Candy",
+        "Hyperspace", "Starry Swirls", "Kaleidoscope", "Force Field");
     private String filter = "All";
 
     static String tag(SkyPreset preset) {
@@ -164,9 +178,15 @@ final class SkyPage implements Page {
             }
         }
         if (!starClicked && Kx.area(id, x, y, w, h)) {
-            if (s.isVanilla()) { store.setEnabled(false); store.save(); Kx.toast("Sky set to Vanilla (off)"); }
-            else { Pages.pickSky(s.id()); Kx.toast("Sky set to " + s.name()); }
+            if (s.isVanilla()) { store.setEnabled(false); store.save(); picked("Sky set to Vanilla (off)"); }
+            else { Pages.pickSky(s.id()); picked("Sky set to " + s.name()); }
         }
+    }
+
+    /** While you see the sky of your party's leader, your own choice is saved but not what you see: say so. */
+    private static void picked(String text) {
+        String note = com.krovex.client.features.PartySky.note();
+        Kx.toast(note.isEmpty() ? text : "Saved. " + note);
     }
 
     /** The old Sky tab's effects for the active sky: animate, speed, intensity, reduce motion. */
@@ -202,7 +222,7 @@ final class SkyPage implements Page {
                     String name = Path.of(path).getFileName().toString().replaceFirst("\\.[^.]+$", "");
                     SkyPreset s = store.importImage(Path.of(path), name);
                     Pages.pickSky(s.id());
-                    Kx.toast("Sky set to " + s.name());
+                    picked("Sky set to " + s.name());
                 } catch (Exception e) {
                     Kx.toastFailed("That image could not be used as a sky");
                 }

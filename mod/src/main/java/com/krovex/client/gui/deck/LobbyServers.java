@@ -584,11 +584,11 @@ final class LobbyServers implements LobbyPage {
         List<Online> on = new ArrayList<>(), rest = new ArrayList<>();
         for (Friends.Friend f : Friends.friends()) {
             if (!f.online() || !f.mutual()) continue;
-            String at = FriendChat.joinable(f.server()) ? f.server() : "";
+            String at = FriendChat.joinOf(f);
             SkinTextures skin = null;
             try { skin = MinecraftClient.getInstance().getPlayerSkinCache().get(ProfileComponent.ofDynamic(uuid(f.uuid()))).getTextures(); }
             catch (IllegalArgumentException ignored) { }                // a damaged id: the plain figure
-            String where = f.server().isEmpty() ? "In the menus" : StreamerMode.friend(f.server());
+            String where = f.server().isEmpty() ? "In the menus" : com.krovex.client.features.FriendWorld.place(f.server());
             (at.isEmpty() ? rest : on).add(new Online(f.uuid(), f.name(), where, at, skin));
         }
         on.addAll(rest);

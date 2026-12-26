@@ -11,6 +11,7 @@ import java.util.Random;
  * The scene editor: a glass panel over the right of the Scene title. Every change is saved at once (KxPrefs) and shows
  * straight away. At the top the style: "Screenshot" (real Minecraft pictures, {@link ScenePhoto}: a land and one tree kind)
  * or "Block world" ({@link SceneRenderer}: every land, any mix of trees, extras; built in the background, fades in).
+ * Without any screenshot there is nothing to choose: no style row, and everything the block world has.
  */
 public final class SceneEditor {
     private SceneEditor() {}
@@ -39,6 +40,8 @@ public final class SceneEditor {
      */
     public static boolean draw(float x, float y, float w, float h, boolean dock, boolean inWorld) {
         KxPrefs p = KxPrefs.get();
+        // no screenshots: the block world drew the picks of that style all along, so it goes on from exactly this scene
+        if (!ScenePhoto.any() && SceneSpec.photoStyle()) { SceneSpec.put(p, SceneSpec.of(p), SceneSpec.WORLD); p.save(); }
         Kx.shadow(x, y, w, h, 26, 16, 40, 0x8C000000);
         Kx.box(x, y, w, h, 26, Kx.grad(160, 0xE61A1036, 0xF00C0720), 1, 0x40FFFFFF);
         boolean close = false;
@@ -101,11 +104,13 @@ public final class SceneEditor {
     /** Everything that shapes the scene: style, land, trees, time, weather, extras. */
     private static void scene(KxPrefs p, String style, boolean photo, boolean missing, SceneSpec now, float cx, float cy, float inner) {
         // style
-        cy = label("Style", cx, cy);
-        int styleNow = SceneSpec.index(SceneSpec.STYLES, style);
-        int newStyle = segmented("scene-ed-style", SceneSpec.STYLE_LABELS, styleNow, cx, cy, inner);
-        if (newStyle != styleNow) save(p, SceneSpec.STYLES[newStyle]);
-        cy += CHIP_H + 18;
+        if (ScenePhoto.any()) {
+            cy = label("Style", cx, cy);
+            int styleNow = SceneSpec.index(SceneSpec.STYLES, style);
+            int newStyle = segmented("scene-ed-style", SceneSpec.STYLE_LABELS, styleNow, cx, cy, inner);
+            if (newStyle != styleNow) save(p, SceneSpec.STYLES[newStyle]);
+            cy += CHIP_H + 18;
+        }
 
         cy = photo ? photoPicks(p, now, cx, cy, inner) : worldPicks(p, cx, cy, inner);
 
@@ -221,7 +226,7 @@ public final class SceneEditor {
     }
 
     private static float contentHeight(float inner, boolean photo) {
-        float h = 3 * (26 + CHIP_H + 18);                           // style, time, weather
+        float h = (ScenePhoto.any() ? 3 : 2) * (26 + CHIP_H + 18);      // style, time, weather
         if (photo) return h + 26 + chipsHeight(PHOTO_LANDS, inner, null) + 18 + 26 + chipsHeight(PHOTO_TREES, inner, PHOTO_DOT) + 18 + 22;   // 22: the line
         h += 26 + chipsHeight(SceneSpec.LAND_LABELS, inner, null) + 18;
         h += 26 + chipsHeight(SceneSpec.TREE_LABELS, inner, TREE_DOT) + GAP + CHIP_H + 18;

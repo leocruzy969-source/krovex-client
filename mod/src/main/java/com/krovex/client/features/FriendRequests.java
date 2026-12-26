@@ -28,5 +28,8 @@ public final class FriendRequests {
     /** Adding somebody makes them a normal request / friend again. */
     public static void forget(String uuid) { HIDDEN.remove(norm(uuid)); }
 
+    /** Another account has its own requests. */
+    static void reset() { HIDDEN.clear(); }
+
     private static String norm(String uuid) { return uuid == null ? "" : uuid.replace("-", "").toLowerCase(Locale.ROOT); }
 }

@@ -28,11 +28,13 @@ public final class AnimVanilla {
             if (in.swingLeft) { la -= g * 1.2f + h; lRoll += (float) Math.sin(q * Math.PI) * .4f; } else { ra -= g * 1.2f + h; rRoll -= (float) Math.sin(q * Math.PI) * .4f; }
         }
         if (in.climb > 0) { ra -= .6f; la -= .6f; }
+        ra -= .628f * in.seat; la -= .628f * in.seat;
         p.turn[0].rotationZYX(0, yaw, body);
         p.turn[1].rotationZYX(0, in.lookYaw, in.lookPitch);
         p.turn[2].rotationZYX(rRoll, yaw, ra);
         p.turn[3].rotationZYX(lRoll, yaw, la);
-        p.turn[4].rotationZYX(.005f, 0, -legs);
-        p.turn[5].rotationZYX(-.005f, 0, legs);
+        float up = 1 - in.seat, sit = -1.4137f * in.seat;
+        p.turn[4].rotationZYX(.005f + .0735f * in.seat, .314f * in.seat, sit - legs * up);
+        p.turn[5].rotationZYX(-.005f - .0735f * in.seat, -.314f * in.seat, sit + legs * up);
     }
 }

@@ -4,6 +4,9 @@ import com.krovex.launcher.model.Installation;
 import com.krovex.launcher.model.InstallationStore;
 import com.krovex.launcher.modpack.ModpackImportService;
 import com.krovex.launcher.modpack.ModpackPreview;
+import com.krovex.launcher.modpack.PackDownloads;
+import com.krovex.launcher.modpack.PackFiles;
+import com.krovex.launcher.modpack.PackImport;
 import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.MockupChrome;
@@ -18,19 +21,35 @@ import java.nio.file.Path;
 import java.util.function.Consumer;
 import javax.swing.*;
 
+/**
+ * The import step of the Create instance window: what is in the file, then the progress, then (when files could not be
+ * downloaded) which ones and what to do. Cancel works at every moment and leaves nothing behind; the instance is only made at
+ * the end. Closing the window counts as Cancel.
+ */
 final class ImportModpackPanel extends JPanel {
     private final ModpackImportService service = new ModpackImportService();
     private final JTextArea status = CreateInstanceDialog.wrapText("Reading modpack\u2026", 13, false, Deck.text2());
-    private final JButton confirm;
-    private final JButton cancel;
+    private final Path archive;
+    private final InstallationStore store;
+    private final Consumer<Installation> imported;
+    private final Consumer<Boolean> busy;
+    private final JPanel details = CreateInstanceDialog.widthTrackingPanel();
+    private final DeckButton confirm, cancel, without;
     private ModpackPreview preview;
+    /** The import that runs or waits for an answer; null before it and after it. */
+    private PackImport job;
+    private boolean working;
+    private ImportParts.ProgressCard progress;
 
     ImportModpackPanel(Path archive, InstallationStore store, Runnable back, Consumer<Installation> imported,
                        Consumer<Boolean> busy) {
         super(new BorderLayout(0, 12));
+        this.archive = archive;
+        this.store = store;
+        this.imported = imported;
+        this.busy = busy;
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(0, 24, 22, 24));
-        JPanel details = CreateInstanceDialog.widthTrackingPanel();
         details.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 4));
         details.add(loadingCard());
         JScrollPane scroll = new JScrollPane(details);
@@ -40,44 +59,15 @@ final class ImportModpackPanel extends JPanel {
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         add(scroll);
-        confirm = new DeckButton("Import modpack", Deck.Look.PRIMARY, () -> {
-            confirmEnabled(false);
-            busy.accept(true);
-            status.setText("Importing\u2026");
-            new SwingWorker<Installation, Integer>() {
-                protected Installation doInBackground() throws Exception {
-                    Installation made = service.importAsNewInstance(archive, preview, store,
-                            (done, total) -> publish(done, total));
-                    // a pack shared from Krovex: drop its Krovex jar (the launcher adds its own), keep the settings
-                    KrovexPackImport.afterImport(archive, made, store);
-                    if (LoaderFix.raise(made) != null) store.save();
-                    try {                                   // what the pack brought, for the Content tab's "Modpack content"
-                        ModpackRecord.write(made, preview.suggestedInstanceName());
-                    } catch (java.io.IOException | RuntimeException ignored) {
-                        // the instance works the same; its content just shows as one list
-                    }
-                    return made;
-                }
-                protected void process(java.util.List<Integer> progress) {
-                    int end = progress.size();
-                    status.setText("Downloading files " + progress.get(end - 2) + " / " + progress.get(end - 1));
-                }
-                protected void done() {
-                    busy.accept(false);
-                    try { imported.accept(get()); }
-                    catch (Exception error) {
-                        status.setText(message("Import failed", error));
-                        confirmEnabled(true);
-                    }
-                }
-            }.execute();
-        });
-        ((DeckButton) confirm).icon("download").height(40);
+        confirm = new DeckButton("Import modpack", Deck.Look.PRIMARY, this::go).icon("download").height(40);
         confirm.setEnabled(false);
-        cancel = new DeckButton("Cancel", Deck.Look.NORMAL, back).height(40);
+        without = new DeckButton("Continue without them", Deck.Look.NORMAL, this::goWithout).height(40);
+        without.setVisible(false);
+        cancel = new DeckButton("Cancel", Deck.Look.NORMAL, () -> { if (job == null) back.run(); else stop(); }).height(40);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         buttons.setOpaque(false);
         buttons.add(cancel);
+        buttons.add(without);
         buttons.add(confirm);
         JPanel footer = new JPanel(new BorderLayout(16, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
@@ -101,10 +91,7 @@ final class ImportModpackPanel extends JPanel {
             protected void done() {
                 try {
                     preview = get();
-                    details.removeAll();
-                    render(details, archive);
-                    status.setText(" ");
-                    confirm.setEnabled(true);
+                    showPreview(" ");
                 } catch (Exception error) {
                     details.removeAll();
                     details.add(errorCard());
@@ -116,10 +103,164 @@ final class ImportModpackPanel extends JPanel {
         }.execute();
     }
 
-    private void confirmEnabled(boolean enabled) {
-        confirm.setEnabled(enabled);
-        cancel.setEnabled(enabled);
+    // ------------------------------------------------------------------ the import
+
+    /** The file's contents with the Import button; {@code says} goes to the line at the bottom. */
+    private void showPreview(String says) {
+        details.removeAll();
+        render(details, archive);
+        status.setText(says);
+        buttons("Import modpack", "download", false);
     }
+
+    private void buttons(String main, String icon, boolean goOn) {
+        confirm.setText(main);
+        confirm.icon(icon);
+        confirm.getAccessibleContext().setAccessibleName(main);
+        confirm.look(Deck.Look.PRIMARY);
+        confirm.setVisible(true);
+        confirm.setEnabled(true);
+        without.setVisible(goOn);
+        cancel.setEnabled(true);
+    }
+
+    /** Import modpack, and later Try again: the first time everything, then only what is missing. */
+    private void go() {
+        if (working || preview == null) return;
+        if (job == null) job = service.open(archive, preview, store);
+        PackImport mine = job;
+        work(() -> mine.run(new PackDownloads.Watch() {
+            @Override public void at(int number, int count, String name, long bytes, long total) {
+                SwingUtilities.invokeLater(() -> {
+                    if (job == mine && working && !mine.cancelled()) progress.downloading(number, count, name, bytes, total);
+                });
+            }
+            @Override public boolean cancelled() { return false; }
+        }).isEmpty() ? make(mine) : null);
+    }
+
+    private void goWithout() {
+        PackImport mine = job;
+        if (working || mine == null) return;
+        work(() -> make(mine));
+    }
+
+    private Installation make(PackImport mine) throws Exception {
+        SwingUtilities.invokeLater(() -> { if (job == mine && !mine.cancelled()) progress.step("Putting the files in place", 1); });
+        Installation made = mine.finish();
+        // a pack shared from Krovex: drop its Krovex jar (the launcher adds its own), keep the settings
+        try {
+            KrovexPackImport.afterImport(archive, made, store);
+            if (LoaderFix.raise(made) != null) store.save();
+        } catch (Exception | Error error) {
+            PackFiles.remove(store, made);
+            throw error;
+        }
+        try {                                           // what the pack brought, for the Content tab's "Modpack content"
+            ModpackRecord.write(made, preview.suggestedInstanceName());
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // the instance works the same; its content just shows as one list
+        }
+        if (!mine.keep(made)) throw new InterruptedException("Cancelled.");
+        return made;
+    }
+
+    private interface Work { Installation run() throws Exception; }
+
+    /** Runs one part of the import next to the window. Its result null = files are missing, the player decides. */
+    private void work(Work part) {
+        PackImport mine = job;
+        working = true;
+        busy.accept(true);
+        progress = new ImportParts.ProgressCard();
+        progress.step(mine.count() == 0 ? "Unpacking the modpack" : "Starting", 0);
+        details.removeAll();
+        append(details, hero(archive), 18);
+        append(details, progress, 8);
+        details.revalidate();
+        details.repaint();
+        status.setText(" ");
+        confirm.setVisible(false);
+        without.setVisible(false);
+        cancel.setEnabled(true);
+        new SwingWorker<Installation, Void>() {
+            private java.util.List<PackDownloads.Item> missing = java.util.List.of();
+            protected Installation doInBackground() throws Exception {
+                try {
+                    Installation made = part.run();
+                    if (made == null) missing = mine.missing();
+                    return made;
+                } catch (Exception | Error error) {
+                    mine.discard();
+                    throw error;
+                }
+            }
+            protected void done() {
+                working = false;
+                busy.accept(false);
+                Installation made;
+                try {
+                    made = get();
+                } catch (Exception error) {
+                    job = null;
+                    showPreview(mine.cancelled() ? "Import cancelled. Nothing was kept." : message("Import failed", error));
+                    return;
+                }
+                if (made != null) {
+                    job = null;
+                    imported.accept(made);
+                } else if (mine.cancelled()) {                 // in the very last moment
+                    stop();
+                } else {
+                    showMissing(missing, mine.count());
+                }
+            }
+        }.execute();
+    }
+
+    private void showMissing(java.util.List<PackDownloads.Item> missing, int count) {
+        details.removeAll();
+        append(details, ImportParts.missingHead(missing, count, true), 16);
+        append(details, ImportParts.missingList(missing), 8);
+        details.revalidate();
+        details.repaint();
+        status.setText(" ");
+        boolean retry = missing.stream().anyMatch(PackDownloads.Item::canRetry);
+        buttons("Try again", "refresh", true);
+        without.setText(ImportParts.goOn(missing));
+        without.look(retry ? Deck.Look.NORMAL : Deck.Look.PRIMARY);
+        confirm.setVisible(retry);
+    }
+
+    /** Cancel, while it runs or while it waits for an answer. */
+    private void stop() {
+        PackImport mine = job;
+        if (mine == null || !mine.cancel()) return;
+        cancel.setEnabled(false);
+        confirm.setVisible(false);
+        without.setVisible(false);
+        status.setText("Cancelling\u2026");
+        if (working) return;                                   // it notices by itself and tidies up
+        working = true;
+        busy.accept(true);
+        new SwingWorker<Void, Void>() {
+            protected Void doInBackground() { mine.discard(); return null; }
+            protected void done() {
+                working = false;
+                busy.accept(false);
+                job = null;
+                showPreview("Import cancelled. Nothing was kept.");
+            }
+        }.execute();
+    }
+
+    /** The window was closed: an import that is not finished ends. */
+    @Override public void removeNotify() {
+        super.removeNotify();
+        if (job != null) stop();
+    }
+
+    // ------------------------------------------------------------------ the page
 
     /** Shown while the archive is being read. */
     private static JPanel loadingCard() {
@@ -143,7 +284,7 @@ final class ImportModpackPanel extends JPanel {
         return card;
     }
 
-    private void render(JPanel details, Path archive) {
+    private JPanel hero(Path archive) {
         JPanel hero = new DeckCard(new BorderLayout(18, 0)).pad(16);
         JLabel icon = new JLabel(ContentIcons.local(archive, hero)) {
             @Override public Icon getIcon() { return ContentIcons.local(archive, this); }
@@ -196,7 +337,11 @@ final class ImportModpackPanel extends JPanel {
         fill.fill = GridBagConstraints.HORIZONTAL;
         centred.add(metadata, fill);
         hero.add(centred);
-        append(details, hero, 18);
+        return hero;
+    }
+
+    private void render(JPanel details, Path archive) {
+        append(details, hero(archive), 18);
         JLabel contents = text("CONTENTS", 11, false);
         contents.setFont(Deck.eyebrow());
         contents.setForeground(Deck.muted());
@@ -253,21 +398,7 @@ final class ImportModpackPanel extends JPanel {
         details.repaint();
     }
 
-    private static JComponent iconTile(String type) {
-        JComponent tile = new JComponent() {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = Deck.aa(graphics);
-                Deck.tile(g, 0, 0, 38, 10, 0, 0);
-                DeckIcons.paint(g, type, 10, 10, 18, java.awt.Color.WHITE, 1.8f);
-                g.dispose();
-            }
-        };
-        tile.setPreferredSize(new Dimension(38, 38));
-        JPanel holder = new JPanel(new GridBagLayout());
-        holder.setOpaque(false);
-        holder.add(tile);
-        return holder;
-    }
+    private static JComponent iconTile(String type) { return ImportParts.tile(type, false); }
 
     private static void append(JPanel container, JComponent row, int gap) {
         row.setAlignmentX(LEFT_ALIGNMENT);
@@ -286,6 +417,6 @@ final class ImportModpackPanel extends JPanel {
 
     private static String message(String prefix, Exception error) {
         Throwable cause = error.getCause() == null ? error : error.getCause();
-        return prefix + " \u2014 " + cause.getMessage();
+        return prefix + ": " + (cause.getMessage() == null ? "something went wrong." : cause.getMessage());
     }
 }

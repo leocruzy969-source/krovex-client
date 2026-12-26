@@ -13,7 +13,8 @@ import net.minecraft.util.Identifier;
  * (KrovexCapeMixin on getSkin). Your own cape comes from your setting; other Krovex players' capes come from the
  * Krovex cape server (CapeSync), so Krovex players see each other's capes. Style 12 (CUSTOM) is a custom colour
  * (module value "capecolour"); it is shared as "custom-rrggbb". Style 25 (SKY) shows a Krovex sky (module value "sky",
- * see SkyCloth); it is shared as "sky-" + the sky's name.
+ * see SkyCloth); it is shared as "sky-" + the sky's name. Style 26 (FIRE) and 27 (CAT) are pictures in
+ * textures/capes: a loop of blue fire whose end has see-through gaps, and a kitten 8 times as fine as the other capes.
  */
 public final class Capes {
     private Capes() {}
@@ -24,14 +25,16 @@ public final class Capes {
             "Nightfall", "Sakura", "Obsidian", "Arctic", "Neon", "Royal",
             "Starfall", "Flow", "Pulse",
             "Plasma", "Lava Lamp", "Voltage",
-            "Your sky"};
+            "Your sky",
+            "Fire Cape", "Cat Cape"};
     /** The names the cape server stores (same order as NAMES). The custom cape travels as "custom-rrggbb". */
     public static final String[] KEYS = {"purple", "theme", "midnight", "aurora", "ember", "mono",
             "sunset", "ocean", "forest", "galaxy", "stripes", "gold", "custom",
             "nightfall", "sakura", "obsidian", "arctic", "neon", "royal",
             "starfall", "flow", "pulse",
             "plasma", "lavalamp", "voltage",
-            "sky"};
+            "sky",
+            "fire", "cat"};
     /**
      * Animated capes (Starfall, Flow, Pulse, then the shader capes): styles FIRST_ANIMATED .. SKY - 1. Each has
      * ONE texture that is repainted in place ANIM_FPS (shader capes SHADER_FPS) times a second, and only while something
@@ -43,12 +46,23 @@ public final class Capes {
     public static final int FIRST_SHADER = 22;
     /** Index of the "Your sky" cape. Fixed: capes added later come after it. */
     public static final int SKY = 25;
+    /** The Fire Cape: FIRE_FRAMES pictures of 10 x 16 side by side, FIRE_FPS a second, see-through between the flames. */
+    public static final int FIRE = 26;
+    private static final int FIRE_FPS = 16, FIRE_FRAMES = 32;
+    /** The Cat Cape: one picture of the outside, CAT_FINE times as fine as a normal cape. */
+    public static final int CAT = 27;
+    private static final int CAT_FINE = 8;
+    /** Colour under the see-through pixels: shown by anything that draws capes solid (elytra, cape mods). */
+    private static final int UNDER_FIRE = 0x07204F;
+    /** The last pixel of a cape sheet with real holes. Other capes are always solid, also where their file is see-through. */
+    private static final int HOLES = 0x00F1AE01;
+    private static int[] fire;
     /** Another player's sky cape as a style number: SKY_FLAG | index into SkyCloth.KINDS (never saved, never an index). */
     public static final int SKY_FLAG = 0x2000000;
     private static final int ANIM_FPS = 10;
     private static final int SHADER_FPS = 20;
-    private static final NativeImageBackedTexture[] ANIM = new NativeImageBackedTexture[SKY - FIRST_ANIMATED];
-    private static final long[] ANIM_FRAME = new long[SKY - FIRST_ANIMATED];
+    private static final NativeImageBackedTexture[] ANIM = new NativeImageBackedTexture[SKY - FIRST_ANIMATED + 1];
+    private static final long[] ANIM_FRAME = new long[SKY - FIRST_ANIMATED + 1];
     // the elytra picture's shape, kept so animated capes do not open the resource 30 times a second
     private static int[] elytraShape;
     private static long elytraRead;
@@ -225,17 +239,23 @@ public final class Capes {
         }
     }
 
-    /** True for the animated capes (Starfall, Flow, Pulse and the shader capes). */
-    public static boolean animated(int style) { return style >= FIRST_ANIMATED && style < SKY; }
+    /** True for the animated capes (Starfall, Flow, Pulse, the shader capes and Fire). */
+    public static boolean animated(int style) { return style >= FIRST_ANIMATED && style < SKY || style == FIRE; }
+
+    /** Whether this cape texture has holes one must see through (the Fire Cape): it cannot be drawn solid. */
+    public static boolean seeThrough(Identifier cape) { return cape.getPath().equals("capes/cape_anim_" + FIRE); }
+
+    /** The same for the pixels of a cape sheet. */
+    public static boolean seeThrough(int[] argb, int w, int h) { return w == 64 && h == 32 && argb[w * h - 1] == HOLES; }
 
     /**
      * An animated cape: one texture per style, repainted in place (same image, re-uploaded) when the frame number moves
      * on. Asked for every time a player wearing it is drawn, so it only animates while one is in view.
      */
     private static Identifier animatedTexture(int style) {
-        int k = style - FIRST_ANIMATED;
+        int k = style == FIRE ? SKY - FIRST_ANIMATED : style - FIRST_ANIMATED;
         Identifier id = Identifier.of("krovex-client", "capes/cape_anim_" + style);
-        int fps = style >= FIRST_SHADER ? SHADER_FPS : ANIM_FPS;
+        int fps = style == FIRE ? FIRE_FPS : style >= FIRST_SHADER ? SHADER_FPS : ANIM_FPS;
         long frame = System.nanoTime() / (1_000_000_000L / fps);
         boolean render = RenderSystem.isOnRenderThread();
         if (ANIM[k] != null && (frame == ANIM_FRAME[k] || !render)) return id;
@@ -297,9 +317,11 @@ public final class Capes {
 
     /** A new 64 x 32 cape picture; {@code t} = seconds into the animation (animated capes only). */
     private static NativeImage draw(int style, int accent, float t) {
-        NativeImage img = new NativeImage(64, 32, true);
+        int k = style == CAT ? CAT_FINE : 1;
+        NativeImage img = new NativeImage(64 * k, 32 * k, true);
         try {
-            paint(img, style, accent, t);
+            if (style == CAT) cat(img);
+            else paint(img, style, accent, t);
         } catch (RuntimeException e) {
             img.close();
             throw e;
@@ -309,6 +331,7 @@ public final class Capes {
 
     /** Paints cape {@code style} over every pixel of {@code img} (64 x 32). */
     private static void paint(NativeImage img, int style, int accent, float time) {
+        if (style == FIRE) { fire(img, Math.floorMod(Math.round(time * FIRE_FPS), FIRE_FRAMES)); return; }
         int top, bottom, mark;
         switch (style) {
             case 1 -> { top = mix(accent, 0xFFFFFF, .15f); bottom = mix(accent, 0x000000, .55f); mark = 0xFFFFFF; }
@@ -438,7 +461,51 @@ public final class Capes {
         }
         for (int y = 0; y < 16; y++) for (int x = 0; x < 10; x++)
             if (K[y].charAt(x) == '#') img.setColorArgb(1 + x, 1 + y + 1, 0xFF000000 | mark);
-        elytra(img);
+        elytra(img, 1);
+    }
+
+    /** One picture of the Fire Cape on the sheet; both sides, the edges and the rim have the same holes. */
+    private static void fire(NativeImage img, int frame) {
+        if (fire == null) fire = picture("fire", FIRE_FRAMES * 10, 16);
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) img.setColorArgb(x, y, 0xFF000000 | UNDER_FIRE);
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 10; x++) {
+            int p = fire[y * FIRE_FRAMES * 10 + frame * 10 + x];
+            int c = p >>> 24 < 128 ? UNDER_FIRE : p | 0xFF000000;
+            img.setColorArgb(1 + x, 1 + y, c);
+            img.setColorArgb(21 - x, 1 + y, c >>> 24 == 0 ? c : 0xFF000000 | mix(c & 0xFFFFFF, 0, .25f));       // the inside, seen from the other way
+            if (x == 0) img.setColorArgb(0, 1 + y, c);
+            if (x == 9) img.setColorArgb(11, 1 + y, c);
+            if (y == 0) img.setColorArgb(1 + x, 0, c);
+            if (y == 15) img.setColorArgb(11 + x, 0, UNDER_FIRE);                                                // no flat rim under the tips
+        }
+        elytra(img, 1);
+        img.setColorArgb(63, 31, HOLES);
+    }
+
+    /** The Cat Cape: its picture outside, the same pink cloth inside and round the edges. */
+    private static void cat(NativeImage img) {
+        int k = CAT_FINE, w = 10 * k, h = 16 * k;
+        int[] cat = picture("cat", w, h);
+        for (int y = 0; y < 32 * k; y++) for (int x = 0; x < 64 * k; x++) img.setColorArgb(x, y, 0xFF000000 | cloth(x, y));
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            img.setColorArgb(k + x, k + y, 0xFF000000 | cat[y * w + x]);
+            img.setColorArgb(12 * k + x, k + y, 0xFF000000 | mix(cloth(x, y), 0, .22f));
+        }
+        elytra(img, k);
+    }
+
+    /** The cat's cloth: dusty pink with thin light stripes. */
+    private static int cloth(int x, int y) { return Math.floorMod(x + y, 14) < 2 ? 0xEFD3CF : 0xE3BEBA; }
+
+    /** The pixels (ARGB) of textures/capes/{@code name}.png; anything but a {@code w} x {@code h} picture is an error (no cape then). */
+    private static int[] picture(String name, int w, int h) {
+        try (java.io.InputStream in = Capes.class.getResourceAsStream("/assets/krovex-client/textures/capes/" + name + ".png");
+             NativeImage p = NativeImage.read(java.util.Objects.requireNonNull(in, name))) {
+            if (p.getWidth() != w || p.getHeight() != h) throw new IllegalStateException("cape picture " + name);
+            return p.copyPixelsArgb();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -564,21 +631,28 @@ public final class Capes {
      * shading come from the game's elytra picture (its see-through pixels stay see-through), the colours and the design
      * from the cape's outside face. Without it the whole box was filled, so the wings showed as two solid slabs.
      */
-    private static void elytra(NativeImage img) {
+    private static void elytra(NativeImage img, int k) {
         int[] shape = elytraShape();
         if (shape == null) return;                                         // no elytra picture: the plain cape colours stay
         int brightest = 1;
         for (int p : shape) if ((p >>> 24) > 0) brightest = Math.max(brightest, lum(p));
         for (int y = 0; y < 22; y++) for (int x = 22; x < 46; x++) {
             int p = shape[y * 24 + x - 22];
-            if ((p >>> 24) == 0) { img.setColorArgb(x, y, 0); continue; }
+            if ((p >>> 24) == 0) { fill(img, x * k, y * k, k, 0); continue; }
             // the column of the cape face this pixel takes: the two 10-wide wing faces show the whole design
             int cx = x >= 36 ? x - 36 : x >= 34 ? 9 : x >= 24 ? x - 24 : 0;
             int cy = y < 2 ? 0 : (y - 2) * 16 / 20;
-            int colour = img.getColorArgb(1 + cx, 1 + cy) & 0xFFFFFF;
             float shade = 0.65f + 0.35f * lum(p) / brightest;
-            img.setColorArgb(x, y, 0xFF000000 | mix(0x000000, colour, shade));
+            for (int j = 0; j < k; j++) for (int i = 0; i < k; i++) {              // finer capes keep their detail
+                int fy = k == 1 ? cy : ((y < 2 ? 0 : y - 2) * k + j) * 16 / 20;
+                int colour = img.getColorArgb((1 + cx) * k + i, k == 1 ? 1 + cy : k + fy) & 0xFFFFFF;
+                img.setColorArgb(x * k + i, y * k + j, 0xFF000000 | mix(0x000000, colour, shade));
+            }
         }
+    }
+
+    private static void fill(NativeImage img, int x, int y, int k, int argb) {
+        for (int j = 0; j < k; j++) for (int i = 0; i < k; i++) img.setColorArgb(x + i, y + j, argb);
     }
 
     /**

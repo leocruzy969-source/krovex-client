@@ -92,6 +92,8 @@ public final class DeckSocial {
         DeckGfx.rect(f.l(), f.t(), f.w(), f.h(), DeckTheme.a(0x05060C, .30 * in));       // the title steps back, but stays sharp
         DeckHits.add("ds:out", f.l(), f.t(), f.w(), f.h(), Cursor.ARROW, close);
         social.draw(new Rect(d.x() + (1 - in) * (d.w() + 30), f.t() + LobbyKit.DRAWER_X, d.w(), f.h() - 2 * LobbyKit.DRAWER_X));
+        String bad = LobbyTogether.news();
+        if (!bad.isEmpty()) LobbyKit.toastFailed(bad);
         LobbyKit.overlays(f);
         DeckHits.applyCursor();
     }

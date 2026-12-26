@@ -1,6 +1,9 @@
 package com.krovex.client.features;
 
+import com.krovex.client.features.grass.BetterGrass;
+import com.krovex.client.features.grass.GrassHill;
 import com.krovex.client.modules.ModuleState;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
@@ -17,6 +20,7 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.LightType;
 import net.minecraft.world.RaycastContext;
 
 /**
@@ -30,9 +34,9 @@ public final class Stage {
 
     /** Modules that have a scene. */
     public static final java.util.Set<String> IDS = java.util.Set.of("hit-colour", "hit-particles", "hitboxes",
-            "kill-effects", "freelook", "player-outline", "own-nametag", "projectile-trails", "item-physics",
+            "kill-effects", "totem-effects", "clean-explosions", "freelook", "player-outline", "own-nametag", "projectile-trails", "item-physics",
             "block-outline", "block-overlay", "glint-colour", "small-held-items", "shield-size", "totem-size",
-            "low-fire", "time-changer", "clear-view", "waypoints", "zoom", "hand-animations");
+            "low-fire", "time-changer", "clear-view", "waypoints", "zoom", "hand-animations", "better-grass", "dynamic-lights", "loot-beams");
 
     /** Modules drawn as a screen element; they are only switched on for the preview. */
     private static final java.util.Set<String> SCREEN = java.util.Set.of("chat-plus", "chat-heads", "better-tab",
@@ -40,7 +44,7 @@ public final class Stage {
             "custom-crosshair", "crosshair-indicator", "shulker-preview");
 
     /** Previews that show your first-person hand. */
-    private static final java.util.Set<String> HAND = java.util.Set.of("hand-animations", "glint-colour", "small-held-items", "shield-size", "totem-size");
+    private static final java.util.Set<String> HAND = java.util.Set.of("hand-animations", "glint-colour", "small-held-items", "shield-size", "totem-size", "dynamic-lights");
 
     private static boolean unhid, hudWasHidden;
     private static String want, id;
@@ -50,12 +54,20 @@ public final class Stage {
     private static Vec3d spot;                    // where the preview player / block stands (feet)
     private static PreviewActor actor;
     private static Entity prop;                   // the arrow or the dropped item
+    private static final java.util.List<Entity> loot = new java.util.ArrayList<>();       // Loot Beams: the items it drops
     private static BlockPos block;
     private static BlockState replaced;
     private static final java.util.List<BlockPos> floor = new java.util.ArrayList<>();   // under the dropped item
+    private static GrassHill.Place hill;          // Better Grass: where its hill stands, null = no room for it here
+    private static final java.util.Map<BlockPos, BlockState> laid = new java.util.HashMap<>(), under = new java.util.HashMap<>();   // its blocks, and what was there
+    private static int ground;                    // the kind of ground it is made of now
     private static boolean wasOnFire;
     private static net.minecraft.client.option.Perspective view;    // your own F5 view, while a preview uses third person
     private static String blockName;
+
+    /** A preview holds the F5 view right now and gives yours back when it ends. */
+    static boolean holdsView() { return view != null; }
+
     private static int nextId = -3_000_000;
 
     // camera: eased from the player's view to the scene and back
@@ -136,20 +148,23 @@ public final class Stage {
             mc.options.hudHidden = false;
             unhid = true;
         }
-        if (!module.equals("small-held-items")) ModuleState.previewForced = module;   // that one reloads resource packs
+        // those two would reload the resource packs / draw the whole world again
+        if (!module.equals("small-held-items") && !module.equals(BetterGrass.ID)) ModuleState.previewForced = module;
         switch (module) {
             case "shield-size" -> CombatVisuals.preview = CombatVisuals.SHIELD;
             case "totem-size" -> CombatVisuals.preview = CombatVisuals.TOTEM;
             case "glint-colour" -> CombatVisuals.preview = "glint";
             case "small-held-items" -> CombatVisuals.preview = "held";
             case "hand-animations" -> CombatVisuals.preview = HandAnims.PREVIEW;
+            case "dynamic-lights" -> CombatVisuals.preview = "torch";
             case "low-fire" -> wasOnFire = mc.player.isOnFire();
             case "block-outline", "block-overlay" -> placeBlock(mc);
             case "player-outline", "freelook" -> {                         // exactly what F5 shows
                 view = mc.options.getPerspective();
                 mc.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_BACK);
             }
-            case "item-physics" -> layFloor();
+            case "item-physics", "loot-beams" -> layFloor();
+            case "better-grass" -> raiseHill(mc);
             default -> { }
         }
     }
@@ -159,9 +174,12 @@ public final class Stage {
         if (same) {
             removeActor(mc);
             removeProp(mc);
+            removeLoot();
             if (block != null && replaced != null) world.setBlockState(block, replaced, 3, 512);
             for (BlockPos at : floor) world.setBlockState(at, Blocks.AIR.getDefaultState(), 3, 512);
+            clearHill(java.util.Set.of());
         }
+        BetterGrass.hide();
         if ("low-fire".equals(id) && mc.player != null) mc.player.setOnFire(wasOnFire);
         if (view != null) mc.options.setPerspective(view);
         if (unhid) mc.options.hudHidden = hudWasHidden;
@@ -174,9 +192,13 @@ public final class Stage {
         ModuleState.previewForced = null;
         actor = null;
         prop = null;
+        loot.clear();
         block = null;
         replaced = null;
         floor.clear();
+        laid.clear();
+        under.clear();
+        hill = null;
         world = null;
         id = null;
     }
@@ -207,6 +229,11 @@ public final class Stage {
                 }
                 if (t == 42) removeActor(mc);
             }
+            case "totem-effects" -> {
+                actor(mc);
+                TotemEffects.preview(mc, actor, age);
+            }
+            case "clean-explosions" -> { if (age % 50 == 8) CleanExplosions.show(world, spot.x, spot.y, spot.z, 2.5f); }
             case "projectile-trails" -> {
                 int t = age % 30;
                 if (t == 0) {
@@ -229,9 +256,11 @@ public final class Stage {
                     add(item);
                 }
             }
+            case "loot-beams" -> { if (age % 160 == 0) dropLoot(mc); }
             case "freelook" -> Freelook.preview(player.getYaw() + (float) Math.sin(age / 22.0) * 120f, 18f);
             case "totem-size" -> { if (age % 70 == 20) CombatVisuals.testPop(false); }
             case "low-fire" -> player.setOnFire(true);
+            case "better-grass" -> { if (hill != null) layHill(mc); }
             default -> { }
         }
     }
@@ -266,6 +295,24 @@ public final class Stage {
     private static void removeProp(MinecraftClient mc) {
         if (prop != null && world != null) world.removeEntity(prop.getId(), Entity.RemovalReason.DISCARDED);
         prop = null;
+    }
+
+    /** One item of every rarity next to each other, dropped from a little above the ground. */
+    private static void dropLoot(MinecraftClient mc) {
+        removeLoot();
+        Vec3d to = new Vec3d(spot.x - mc.player.getX(), 0, spot.z - mc.player.getZ()).normalize(), side = new Vec3d(-to.z, 0, to.x);
+        var items = new net.minecraft.item.Item[] {Items.DIAMOND, Items.TOTEM_OF_UNDYING, Items.ELYTRA, Items.ENCHANTED_GOLDEN_APPLE};
+        for (int i = 0; i < items.length; i++) {
+            Vec3d at = spot.add(side.multiply((i - 1.5) * .95));
+            ItemEntity item = new ItemEntity(world, at.x, at.y + 1 + i * .25, at.z, new ItemStack(items[i]), 0, 0, 0);
+            loot.add(item);
+            add(item);
+        }
+    }
+
+    private static void removeLoot() {
+        for (Entity e : loot) if (world != null) world.removeEntity(e.getId(), Entity.RemovalReason.DISCARDED);
+        loot.clear();
     }
 
     /** The arrow crosses the stage from left to right in a low arc. */
@@ -314,6 +361,106 @@ public final class Stage {
             floor.add(at);
         }
     }
+
+    // ---- Better Grass: a hill of real blocks ----
+
+    /** Only this screen, no block looks at its neighbours: a plant or a fence stays just as it was put. */
+    private static final int QUIET = Block.NOTIFY_LISTENERS | Block.FORCE_STATE | Block.SKIP_BLOCK_ADDED_CALLBACK;
+
+    /** The hill of the Better Grass preview stands in the world and the camera is looking at it (or on its way there). */
+    public static boolean hillStands() { return hill != null; }
+    /** No room for the hill here, or too dark: the preview draws one itself. */
+    public static boolean noHill() { return BetterGrass.ID.equals(id) && hill == null; }
+    /** The kind of ground the hill is made of now. */
+    public static int hillGround() { return ground; }
+
+    private static void raiseHill(MinecraftClient mc) {
+        try {
+            hill = findHill(mc);
+            if (hill == null) return;
+            ground = -1;
+            layHill(mc);
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger("krovex-client").warn("No hill for the Better Grass preview", e);
+            clearHill(java.util.Set.of());
+            hill = null;
+        }
+    }
+
+    /** Puts the hill there in the ground that is on show now, and tells the module which settings it is drawn with. */
+    private static void layHill(MinecraftClient mc) {
+        BetterGrass.show(mc, hill.at(), hill.end());
+        int kind = GrassHill.showing(BetterGrass.settings());
+        if (kind == ground) return;
+        ground = kind;
+        var blocks = GrassHill.blocks(kind, hill);
+        clearHill(blocks.keySet());
+        blocks.forEach((at, state) -> {
+            under.putIfAbsent(at, world.getBlockState(at));
+            world.setBlockState(at, state, QUIET, 0);
+            laid.put(at, state);
+        });
+    }
+
+    /** Takes away the blocks of the hill that are not in keep. One the server changed in the meantime is left as it is. */
+    private static void clearHill(java.util.Set<BlockPos> keep) {
+        laid.entrySet().removeIf(e -> {
+            if (keep.contains(e.getKey())) return false;
+            BlockState was = under.remove(e.getKey());
+            if (world.getBlockState(e.getKey()) == e.getValue()) world.setBlockState(e.getKey(), was, QUIET, 0);
+            return true;
+        });
+    }
+
+    /** The nearest free place whose camera is close to your own eyes: best straight ahead and on the ground. */
+    private static GrassHill.Place findHill(MinecraftClient mc) {
+        var p = mc.player;
+        Vec3d eye = p.getEyePos();
+        GrassHill.Place best = null;
+        double bestCost = Double.MAX_VALUE;
+        for (int turn = 0; turn < 4; turn++) {
+            Vec3d v = GrassHill.viewer(turn);
+            double yaw = Math.toDegrees(Math.atan2(v.x, -v.z)), aside = Math.abs(((yaw - p.getYaw()) % 360 + 540) % 360 - 180);
+            for (int up = -1; up <= 3; up++) for (int sx = -2; sx <= 2; sx++) for (int sz = -2; sz <= 2; sz++) {
+                double cost = aside / 45 + Math.abs(up) * 1.2 + Math.hypot(sx, sz) * .8;
+                if (cost >= bestCost) continue;
+                double half = GrassHill.SIZE / 2.0;
+                var place = new GrassHill.Place(BlockPos.ofFloored(eye.x + sx - v.x * GrassHill.FAR - half + .5, p.getY() + up + .01,
+                        eye.z + sz - v.z * GrassHill.FAR - half + .5), turn);
+                if (!fits(mc, place, eye)) continue;
+                best = place;
+                bestCost = cost;
+            }
+        }
+        return best;
+    }
+
+    private static boolean fits(MinecraftClient mc, GrassHill.Place place, Vec3d eye) {
+        BlockPos a = place.at(), b = place.end();
+        if (world.isOutOfHeightLimit(a) || world.isOutOfHeightLimit(b)) return false;
+        if (new net.minecraft.util.math.Box(a.getX(), a.getY(), a.getZ(), b.getX() + 1, b.getY() + 1, b.getZ() + 1)
+                .expand(.6).intersects(mc.player.getBoundingBox())) return false;
+        for (BlockPos at : BlockPos.iterate(a, b)) if (!world.getBlockState(at).isAir()) return false;
+        BlockPos top = a.add(GrassHill.SIZE / 2, GrassHill.TALL - 1, GrassHill.SIZE / 2);
+        if (world.getDimension().hasSkyLight() && Math.max(world.getLightLevel(LightType.SKY, top), world.getLightLevel(LightType.BLOCK, top)) < 10) return false;
+        Vec3d cam = place.camera();
+        for (BlockPos at : BlockPos.iterate(BlockPos.ofFloored(cam.add(-.4, -.4, -.4)), BlockPos.ofFloored(cam.add(.4, .4, .4))))
+            if (!world.getBlockState(at).isAir()) return false;
+        var way = mc.world.raycast(new RaycastContext(eye, cam, RaycastContext.ShapeType.VISUAL, RaycastContext.FluidHandling.ANY, mc.player));
+        if (way != null && way.getType() != HitResult.Type.MISS) return false;
+        for (int i = 0; i < 8; i++) {                       // nothing between the camera and the hill, not even a leaf
+            Vec3d to = new Vec3d((i & 1) == 0 ? a.getX() + .5 : b.getX() + .5, (i & 2) == 0 ? a.getY() + .5 : a.getY() + 3.5, (i & 4) == 0 ? a.getZ() + .5 : b.getZ() + .5);
+            for (int s = 1; s < 16; s++) if (!world.getBlockState(BlockPos.ofFloored(cam.lerp(to, s / 16.0))).isAir()) return false;
+        }
+        return true;
+    }
+
+    /** The hill is shown by day: at night there would be little to see. */
+    public static boolean wantsDay() { return hill != null; }
+
+    /** Dynamic Lights: night, and a torch in your hand that comes and goes, so the difference shows. */
+    public static boolean showsTorch() { return "dynamic-lights".equals(id); }
+    public static boolean torchLit() { return showsTorch() && age % 110 < 70; }
 
     /** About three blocks in front of you with a clear line to it; otherwise the first clear side. */
     private static Vec3d findSpot(MinecraftClient mc) {
@@ -384,6 +531,18 @@ public final class Stage {
                 Vec3d dir = new Vec3d(eye.x - spot.x, 0, eye.z - spot.z).normalize();
                 return look(mc, spot.add(dir.multiply(far)).add(0, up + (id.equals("item-physics") ? 1.3 : .45), 0), aim, false);
             }
+            case "totem-effects" -> {
+                Vec3d dir = new Vec3d(eye.x - spot.x, 0, eye.z - spot.z).normalize();
+                return look(mc, spot.add(dir.multiply(5.6)).add(0, 2.3, 0), spot.add(0, 1.45, 0), false);
+            }
+            case "clean-explosions" -> {
+                Vec3d dir = new Vec3d(eye.x - spot.x, 0, eye.z - spot.z).normalize();
+                return look(mc, spot.add(dir.multiply(5.2)).add(0, 2.6, 0), spot.add(0, .5, 0), false);
+            }
+            case "loot-beams" -> {
+                Vec3d dir = new Vec3d(eye.x - spot.x, 0, eye.z - spot.z).normalize();
+                return look(mc, spot.add(dir.multiply(3.4)).add(0, 1.7, 0), spot.add(0, .75, 0), false);
+            }
             case "block-outline", "block-overlay" -> {
                 if (block == null) return null;
                 Vec3d aim = Vec3d.ofCenter(block);
@@ -396,6 +555,7 @@ public final class Stage {
                 Vec3d cam = body.add(-Math.sin(rad) * 3.4, .6, Math.cos(rad) * 3.4);
                 return look(mc, clear(mc, body, cam), body, true);
             }
+            case "better-grass" -> { return hill == null ? null : look(mc, hill.camera(), hill.aim(), false); }
             case "time-changer" -> { return new PauseCam.Pose(v.x, v.y, v.z, vyaw, -16f, false); }
             default -> { return null; }
         }

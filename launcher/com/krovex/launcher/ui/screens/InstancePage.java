@@ -10,6 +10,8 @@ import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherPreferences;
 import com.krovex.launcher.ui.LauncherStyle;
 import com.krovex.launcher.ui.LauncherVariant;
+import com.krovex.launcher.ui.QuickPlay;
+import com.krovex.launcher.ui.ServerList;
 import com.krovex.launcher.ui.components.InstanceLogo;
 import com.krovex.launcher.ui.deck.Deck;
 import com.krovex.launcher.ui.deck.DeckButton;
@@ -128,6 +130,8 @@ public final class InstancePage extends JPanel implements DeckPage {
     private record ActiveLaunch(LaunchSession session, String status) {}
     private MicrosoftAccount launchAccount;
     private boolean launchRetried;
+    /** The server this launch joins at once (Servers tab, desktop icon), or null. */
+    private String launchServer;
     private static final Map<String, ActiveLaunch> ACTIVE_LAUNCHES = new HashMap<>();
     /** When each instance's current launch began: crash files newer than this belong to it. */
     private static final Map<String, Long> LAUNCH_STARTED = new HashMap<>();
@@ -201,7 +205,12 @@ public final class InstancePage extends JPanel implements DeckPage {
     private ModpackRecord.Pack modpack;
     private boolean viewingModpack;
     private Strip modpackStrip;
-    private DeckButton viewModpackButton;
+    private DeckButton viewModpackButton, updatePackButton;
+    // a pack from Modrinth: its newer version, asked at most every 30 minutes and kept while the launcher runs
+    private static final Map<String, PackCheck> PACK_CHECKS = new java.util.concurrent.ConcurrentHashMap<>();
+    // the pack was updated or put back since the last look at its files: nothing says they are up to date
+    private static final java.util.Set<String> PACK_CHANGED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private record PackCheck(long time, ModrinthPacks.PackUpdate update) { }
     // worlds tab
     private List<World> worlds = List.of();
     private ListCard worldsList;
@@ -212,6 +221,12 @@ public final class InstancePage extends JPanel implements DeckPage {
     private Strip storageStrip;
     private final java.awt.CardLayout worldsLayout = new java.awt.CardLayout();
     private final JPanel worldsBody = new JPanel(worldsLayout);
+    // servers tab
+    private ListCard serversList;
+    private DeckField serverAddress;
+    private DeckText serverNote;
+    private final java.awt.CardLayout serversLayout = new java.awt.CardLayout();
+    private final JPanel serversBody = new JPanel(serversLayout);
     private ListCard filesList, logsList;
     private final TransferHandler fileDrop = new FileDrop();
 
@@ -247,6 +262,10 @@ public final class InstancePage extends JPanel implements DeckPage {
             subTabs.add("worlds", "Worlds", "globe", null);
             tabBody.add(worldsArea(), "worlds");
         }
+        if (preferences.flag("tabs.servers", true)) {
+            subTabs.add("servers", "Servers", "friends", null);
+            tabBody.add(serversArea(), "servers");
+        }
         if (preferences.flag("tabs.screenshots", false)) {
             subTabs.add("screenshots", "Screenshots", "window", null);
             tabBody.add(screenshotsArea(), "screenshots");
@@ -270,6 +289,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         refreshTable();
         measureDisk();
         if (worldsList != null) loadWorlds();
+        if (serversList != null) loadServers();
     }
 
     @Override public String footerHint() {
@@ -296,7 +316,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         stats = new Stats();
         settingsButton = new DeckButton("Settings", Deck.Look.NORMAL, this::showInstanceSettings).icon("gear").height(40);
         settingsButton.setToolTipText("Name, colour and memory of this instance");
-        moreButton = DeckButton.iconButton("dots", "More: link modpack, export, delete", null);
+        moreButton = DeckButton.iconButton("dots", "More: export, duplicate, link modpack, delete", null);
         moreButton.height(40);
         moreButton.addActionListener(event -> showMoreMenu(moreButton));
         playButton = new DeckButton("Play", Deck.Look.PRIMARY, this::handlePlay).icon("play").height(44).fontSize(14).minWidth(148);
@@ -423,7 +443,7 @@ public final class InstancePage extends JPanel implements DeckPage {
             out.add(new String[] {"Content", n == 1 ? "1 item" : n + " items", "content"});
             int updates = updateState.updates.size();
             String u = updateState.checking ? "checking" : updates > 0 ? updates + " ready"
-                    : ModUpdates.lastCheck(krovexHome, installation.id()) > 0 ? "up to date" : "\u2014";
+                    : checkedAt() > 0 ? "up to date" : "\u2014";
             out.add(new String[] {"Updates", u, updates > 0 ? "warn" : "updates"});
             return out;
         }
@@ -506,14 +526,21 @@ public final class InstancePage extends JPanel implements DeckPage {
     /**
      * Opens one of the page's own tools, for the launcher shell (Explore tab, the Instances tab's card menu). Call it
      * after the page is on screen. Actions: "explore" (Modrinth browser), "settings" (rename, colour, memory),
-     * "export" (Export modpack), "delete" (asks first), "link" (Link a modpack file). Unknown names do nothing.
+     * "export" (Export modpack), "duplicate" (asks for a name), "delete" (asks first), "link" (Link a modpack file).
+     * Unknown names do nothing.
      * Keep this method when restyling the page: MainWindow and LauncherInstances call it.
      */
     public void runAction(String action) {
+        if (action != null && action.startsWith("explore:")) {            // Explore on a type ("explore:SHADER")
+            browseMods();
+            explore.showType(action.substring("explore:".length()));
+            return;
+        }
         switch (action == null ? "" : action) {
             case "explore" -> browseMods();
             case "settings" -> showInstanceSettings();
             case "export" -> showExportDialog();
+            case "duplicate" -> showDuplicate();
             case "delete" -> { if (!ACTIVE_LAUNCHES.containsKey(installation.id())) confirmAndDelete(); }
             case "link" -> { if (ModpackRecord.read(installation.gameDirectory()) == null) linkModpack(); }
             default -> { }
@@ -541,6 +568,12 @@ public final class InstancePage extends JPanel implements DeckPage {
     /** True while this instance is launching or running (its Play button is greyed out then). */
     public static boolean launchActive(String installationId) {
         return ACTIVE_LAUNCHES.containsKey(installationId);
+    }
+
+    /** Its launch began a moment ago. */
+    public static boolean justLaunched(String installationId) {
+        Long at = LAUNCH_STARTED.get(installationId);
+        return at != null && System.currentTimeMillis() - at < 20_000;
     }
 
     /** True while any instance is still preparing (downloads, Java, files): closing the launcher then would cancel it. */
@@ -623,16 +656,33 @@ public final class InstancePage extends JPanel implements DeckPage {
         refreshLaunchButtons();
     }
 
-    private void handlePlay() {
+    private void handlePlay() { play(null); }
+
+    /** Play did nothing: said in the middle of the window, the line beside the tabs has little room. */
+    private void notNow(String why) { if (isShowing()) com.krovex.launcher.ui.DeckAlert.show(this, "Not started", why, false); }
+
+    /** Starts the instance; with a checked {@code server} the game joins it as soon as it is up. */
+    private void play(String server) {
         if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
             refreshLaunchButtons();
+            return;
+        }
+        if (packUpdating("playing")) {                                   // the game would lock files the update still has to change
+            notNow(statusLabel.getText());
+            return;
+        }
+        if (updateState.working) {
+            statusLabel.setText("Mods of this instance are being updated. Wait for it to finish before playing.");
+            notNow(statusLabel.getText());
             return;
         }
         MicrosoftAccount account = activeAccountSupplier.get();
         if (!LauncherVariant.offline() && (account == null || account.isOffline())) {
             statusLabel.setText("Sign in with a Microsoft account that owns Minecraft: Java Edition before playing.");
+            notNow(statusLabel.getText());
             return;
         }
+        launchServer = server;
         startLaunch(account, false);
     }
 
@@ -647,6 +697,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         refreshLaunchButtons();
         launchUiTimer.start();
         GameLauncher launcher = new GameLauncher(krovexHome);
+        String server = launchServer;
         new Thread(() -> {
             String raised = LoaderFix.raise(installation);
             if (raised != null) SwingUtilities.invokeLater(() -> {
@@ -659,7 +710,12 @@ public final class InstancePage extends JPanel implements DeckPage {
                 installationStore.save();
                 launchNote(javaDropped);
             });
-            launcher.launch(installation, account, session, event -> SwingUtilities.invokeLater(() -> updateLaunch(session, event)));
+            QuickPlay.wish(installation.id(), server);
+            try {
+                launcher.launch(installation, account, session, event -> SwingUtilities.invokeLater(() -> updateLaunch(session, event)));
+            } finally {
+                QuickPlay.forget(installation.id());             // failed or stopped before it was used: the next start is a normal one
+            }
         }, "krovex-launch-" + installation.id()).start();
     }
 
@@ -712,6 +768,7 @@ public final class InstancePage extends JPanel implements DeckPage {
                     }
                     if (backgroundFailure != null && !isShowing()) backgroundFailure.accept(statusLabel.getText());
                 }
+                if (serversList != null) loadServers();            // servers added or renamed in the game
                 if (began != null && !session.isStopping()) checkForCrash(installation.gameDirectory(), began);
                 if (preferences.flag("behavior.refocus", false) && launcherWindow != null) {
                     launcherWindow.setExtendedState(launcherWindow.getExtendedState() & ~java.awt.Frame.ICONIFIED);
@@ -759,9 +816,18 @@ public final class InstancePage extends JPanel implements DeckPage {
         JMenuItem export = new JMenuItem("Export modpack");
         export.addActionListener(e -> this.showExportDialog());
         menu.add(export);
+        JMenuItem duplicate = new JMenuItem("Duplicate");
+        duplicate.setToolTipText("Make a second instance with the same files and settings");
+        duplicate.addActionListener(e -> this.showDuplicate());
+        duplicate.setEnabled(!ACTIVE_LAUNCHES.containsKey(installation.id()) && !copying(installation.id()));
+        menu.add(duplicate);
         JMenuItem folder = new JMenuItem("Open folder");
         folder.addActionListener(e -> openFolder(installation.gameDirectory()));
         menu.add(folder);
+        JMenuItem desktop = new JMenuItem("Put on desktop");
+        desktop.setToolTipText("A desktop icon that starts this instance");
+        desktop.addActionListener(e -> this.putOnDesktop(null));
+        menu.add(desktop);
         if (ModpackRecord.read(installation.gameDirectory()) == null) {
             JMenuItem link = new JMenuItem("Link a modpack file");
             link.setToolTipText("Pick the .mrpack this instance came from: its files are then shown as Modpack content");
@@ -1031,6 +1097,7 @@ public final class InstancePage extends JPanel implements DeckPage {
             statusLabel.setText("Stop Minecraft before deleting this instance.");
             return;
         }
+        if (packUpdating("deleting this instance")) return;
         statusLabel.setText("Moving " + installation.name() + " to the Recycle Bin\u2026");
         Path folder = installation.gameDirectory();
         Thread.ofPlatform().name("krovex-delete-" + installation.id()).start(() -> {
@@ -1042,9 +1109,179 @@ public final class InstancePage extends JPanel implements DeckPage {
                     return;
                 }
                 installationStore.remove(installation);
+                PackInstalls.refreshInstalled();
                 onDeleted.accept(installation);
             });
         });
+    }
+
+    // ------------------------------------------------------------------ duplicate (InstanceCopy does the file work)
+
+    /** Instances that are being duplicated right now: nothing here changes their files meanwhile. */
+    private static final java.util.Set<String> COPYING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** True while this instance is being duplicated. */
+    public static boolean copying(String installationId) { return COPYING.contains(installationId); }
+
+    /** True while any instance is being duplicated. */
+    public static boolean anyCopying() { return !COPYING.isEmpty(); }
+
+    /** Says so and returns true while this instance is being duplicated. */
+    private boolean beingCopied(String before) {
+        if (!copying(installation.id())) return false;
+        statusLabel.setText("This instance is being copied. Wait for it to finish before " + before + ".");
+        return true;
+    }
+
+    /** Says why this instance cannot be duplicated right now and returns true, or returns false when it can. */
+    private boolean cannotDuplicate() {
+        if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+            statusLabel.setText("Close Minecraft before duplicating this instance: the game still writes to its files.");
+            return true;
+        }
+        if (packUpdating("duplicating it")) return true;
+        List<java.util.function.BooleanSupplier> waiting = AFTER_GAME.get(installation.id());
+        if (updateState.working || waiting != null && !waiting.isEmpty()) {
+            statusLabel.setText("Files of this instance are being changed. Try again when that is done.");
+            return true;
+        }
+        return false;
+    }
+
+    /** Asks for the name and whether the worlds come along; shows how much there is to copy as soon as that is known. */
+    private void showDuplicate() {
+        if (cannotDuplicate()) return;
+        PopupCard card = new PopupCard(470, "plus", false, "Duplicate instance", "Duplicate " + installation.name() + "?");
+        JPanel body = card.body();
+        body.add(Box.createVerticalStrut(16));
+        body.add(left(DeckText.wrap("Makes a second instance with the same mods, packs and settings. This one stays as it is.",
+                Deck.sans(400, 13.5f), Deck.text2(), 0).lineGap(1.5f)));
+        body.add(Box.createVerticalStrut(16));
+        body.add(left(new DeckText("Name of the copy", Deck.sans(400, 12.5f), Deck.text2())));
+        body.add(Box.createVerticalStrut(8));
+        DeckField name = new DeckField("Instance name", false).height(40);
+        name.setText(com.krovex.launcher.ui.InstanceCopy.suggest(installationStore, installation.name()));
+        name.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        body.add(left(name));
+        body.add(Box.createVerticalStrut(16));
+
+        DeckText worldsLine = new DeckText("Measuring\u2026", Deck.mono(400, 11, 0), Deck.muted());
+        DeckText sizeLine = new DeckText("Measuring\u2026", Deck.mono(400, 11, 0), Deck.muted());
+        DeckText warning = DeckText.wrap("", Deck.sans(400, 12.5f), Deck.warn(), 3);
+        warning.setVisible(false);
+        FocusButton cancel = new FocusButton("Cancel", Deck.Look.NORMAL);
+        DeckButton make = new DeckButton("Duplicate", Deck.Look.PRIMARY, null).icon("plus").height(40).fontSize(14).padX(20);
+        com.krovex.launcher.ui.InstanceCopy.Size[] size = {null};
+        long[] free = {-1};
+        com.krovex.launcher.ui.deck.DeckSwitch[] worldsToo = {null};
+        Runnable update = () -> {
+            boolean named = !com.krovex.launcher.ui.InstanceCopy.cleanName(name.getText()).isEmpty();
+            make.setEnabled(named);
+            if (size[0] == null) return;
+            boolean with = worldsToo[0].isSelected();
+            long needed = size[0].total(with);
+            int count = size[0].worlds();
+            String inside = count == 0 ? "" : count == 1 ? "1 world" : count + " worlds";
+            if (size[0].backups()) inside = inside.isEmpty() ? "world backups" : inside + " and backups";
+            worldsLine.setText(inside.isEmpty() ? "No worlds in here" : inside + "  \u00b7  " + com.krovex.launcher.ui.InstanceCopy.human(size[0].worldBytes()));
+            sizeLine.setText(com.krovex.launcher.ui.InstanceCopy.human(needed) + " to copy"
+                    + (free[0] < 0 ? "" : "  \u00b7  " + com.krovex.launcher.ui.InstanceCopy.human(free[0]) + " free"));
+            String full = com.krovex.launcher.ui.InstanceCopy.noRoom(needed, free[0]);
+            String text = full != null ? full : com.krovex.launcher.ui.InstanceCopy.leftOut(size[0].left(with));
+            warning.setText(text);
+            warning.setVisible(!text.isEmpty());
+            make.setEnabled(named && full == null);
+            card.revalidate();
+            card.repaint();
+        };
+        worldsToo[0] = new com.krovex.launcher.ui.deck.DeckSwitch(true, on -> update.run());
+        worldsToo[0].getAccessibleContext().setAccessibleName("Copy the worlds");
+        JPanel worldsRow = clear(new JPanel(new BorderLayout(12, 0)));
+        JPanel words = clear(new JPanel());
+        words.setLayout(new BoxLayout(words, BoxLayout.Y_AXIS));
+        words.add(left(new DeckText("Copy the worlds", Deck.sans(500, 13), Color.WHITE)));
+        words.add(Box.createVerticalStrut(3));
+        words.add(left(worldsLine));
+        worldsRow.add(words, BorderLayout.CENTER);
+        JPanel switchHolder = clear(new JPanel(new GridBagLayout()));
+        switchHolder.add(worldsToo[0]);
+        worldsRow.add(switchHolder, BorderLayout.EAST);
+        body.add(left(fixedHeight(worldsRow, 38)));
+        body.add(Box.createVerticalStrut(12));
+        body.add(left(sizeLine));
+        body.add(Box.createVerticalStrut(6));
+        body.add(left(warning));
+
+        JPanel actions = clear(new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0)));
+        actions.setAlignmentX(LEFT_ALIGNMENT);
+        actions.add(cancel);
+        actions.add(make);
+        body.add(Box.createVerticalStrut(16));
+        body.add(actions);
+        body.add(Box.createVerticalStrut(12));
+        body.add(left(DeckText.wrap("Logs and crash reports stay out. Esc or a click outside cancels.",
+                Deck.sans(400, 11.5f), Deck.muted(), 0)));
+
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable hide = openOverlay(card, name, true, () -> closed.set(true));
+        name.selectAll();
+        cancel.addActionListener(e -> hide.run());
+        Runnable start = () -> {
+            if (closed.get() || !make.isEnabled()) return;
+            String wanted = com.krovex.launcher.ui.InstanceCopy.cleanName(name.getText());
+            boolean with = worldsToo[0].isSelected();
+            hide.run();
+            duplicate(wanted, with);
+        };
+        make.addActionListener(e -> start.run());
+        name.addActionListener(e -> start.run());
+        name.onChange(update);
+        Thread.ofVirtual().name("krovex-measure-" + installation.id()).start(() -> {
+            try {
+                var measured = com.krovex.launcher.ui.InstanceCopy.measure(installation, closed::get);
+                long room = com.krovex.launcher.ui.InstanceCopy.free(installationStore);
+                SwingUtilities.invokeLater(() -> { size[0] = measured; free[0] = room; update.run(); });
+            } catch (InterruptedException cancelled) {
+                // the question was closed
+            } catch (IOException | RuntimeException unreadable) {
+                SwingUtilities.invokeLater(() -> { worldsLine.setText("Size not known"); sizeLine.setText("Size not known"); });
+            }
+        });
+    }
+
+    /** Copies in the background with a progress card. It goes on when this page is closed; Cancel leaves nothing behind. */
+    private void duplicate(String name, boolean worldsToo) {
+        if (cannotDuplicate()) return;
+        String id = installation.id(), original = installation.name();
+        ModUpdates.State state = updateState;
+        COPYING.add(id);
+        state.working = true;                                            // no content updates meanwhile
+        PackInstalls.start(id, "Duplicating instance", name, job -> com.krovex.launcher.ui.InstanceCopy.run(installationStore, installation, name, worldsToo,
+                new com.krovex.launcher.ui.InstanceCopy.Progress() {
+                    @Override public void at(String what, long done, long total) { job.at(what, done, total); }
+                    @Override public boolean cancelled() { return job.cancelled(); }
+                }), (job, copy) -> {
+            String left = com.krovex.launcher.ui.InstanceCopy.leftOut(copy.left());
+            endDuplicate(state, id, name + " is ready to play." + (left.isEmpty() ? "" : " " + left));
+            PackInstalls.card(job, name).finished("Instance duplicated", left.isEmpty() ? "Ready to play." : left,
+                    "Open instance", "arrowRight", () -> PackInstalls.open(copy.made()));
+            PackInstalls.refreshInstalled();
+            PackInstalls.listChanged();
+        }, (job, problem) -> {
+            endDuplicate(state, id, problem == null ? "Copying " + original + " was cancelled. Nothing was kept." : "Could not duplicate " + original + ": " + problem);
+            if (problem == null) PackInstalls.card(job, name).stopped("Duplicate cancelled", "Nothing was kept.");
+            else PackInstalls.card(job, name).failed("Duplicate failed", problem);
+        });
+        state.changed();
+    }
+
+    /** Runs on the event thread; the page may be closed by then (another page of this instance hears it through the state). */
+    private static void endDuplicate(ModUpdates.State state, String id, String message) {
+        COPYING.remove(id);
+        state.working = false;
+        state.message = message;
+        state.announce = true;
+        state.changed();
     }
 
     // ------------------------------------------------------------------ popups (deck look, centred over a blurred page)
@@ -1199,6 +1436,11 @@ public final class InstancePage extends JPanel implements DeckPage {
      * the action that closes it again. Esc closes it; {@code clickOutside} also closes it on a click beside the card.
      */
     private Runnable openOverlay(JComponent card, Component focus, boolean clickOutside) {
+        return openOverlay(card, focus, clickOutside, () -> { });
+    }
+
+    /** {@code closed} runs when the card goes away, whichever way it is closed. */
+    private Runnable openOverlay(JComponent card, Component focus, boolean clickOutside, Runnable closed) {
         JRootPane root = SwingUtilities.getRootPane(this);
         if (root == null && launcherWindow instanceof javax.swing.JFrame frame) root = frame.getRootPane();
         if (root == null) return () -> { };
@@ -1225,6 +1467,7 @@ public final class InstancePage extends JPanel implements DeckPage {
             rootPane.setGlassPane(previous);
             previous.setVisible(wasVisible);
             if (focusBefore != null) focusBefore.requestFocusInWindow();
+            closed.run();
         };
         overlay.add(card);
         overlay.addMouseListener(new MouseAdapter() {
@@ -1444,7 +1687,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         row.add(statusLabel, RowLayout.flex(0, 2000));
         row.add(diskText, RowLayout.RIGHT);
         row.add(open, RowLayout.RIGHT);
-        ((RowLayout) row.getLayout()).compactable(open, "Open folder");
+        ((RowLayout) row.getLayout()).compactable(open, "Open folder").giveWay(diskText, statusLabel);
         row.setPreferredSize(null);
         return fixedHeight(row, 40);
     }
@@ -1455,6 +1698,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         if ("files".equals(key) && filesList != null) loadFiles();
         if ("logs".equals(key) && logsList != null) loadLogs();
         if ("worlds".equals(key)) loadWorlds();
+        if ("servers".equals(key)) loadServers();
         maybeAutoCheck();
     }
 
@@ -1542,7 +1786,9 @@ public final class InstancePage extends JPanel implements DeckPage {
         }).height(32).fontSize(12.5f);
         DeckButton unlink = new DeckButton("Unlink", Deck.Look.NORMAL, this::unlinkModpack).icon("link").height(32).fontSize(12.5f);
         unlink.setToolTipText("Unlink modpack: list every file in one list again");
-        modpackStrip.add(viewModpackButton, null).add(unlink, "Unlink");
+        updatePackButton = new DeckButton("Update", Deck.Look.PRIMARY, this::updateModpack).icon("down").height(32).fontSize(12.5f);
+        updatePackButton.setVisible(false);
+        modpackStrip.add(viewModpackButton, null).add(unlink, "Unlink").add(updatePackButton, null);
         updatesStrip = new Strip("down", 0xFFF5D99A, 0xFFB7862A);
         DeckButton rescan = DeckButton.iconButton("refresh", "Rescan the folder", () -> {
             ContentIcons.refreshLocal(installation.gameDirectory());
@@ -1810,6 +2056,7 @@ public final class InstancePage extends JPanel implements DeckPage {
     }
 
     private boolean addFiles(List<File> files) {
+        if (beingCopied("adding files")) return false;
         boolean added = false;
         StringBuilder errors = new StringBuilder();
         for (File file : files) {
@@ -1886,6 +2133,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         var entry = tableModel.entries.get(row);
         Path folder = contentFolder(entry.category());
         if (folder == null) return;
+        if (beingCopied("changing its files")) { refreshTable(); return; }
         String name = entry.fileName();
         String suffix = ".disabled";
         String newName = entry.enabled() ? name + suffix : name.substring(0, name.length() - suffix.length());
@@ -1923,6 +2171,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         if (folder == null) return;
         Path file = contentPath(folder, entry);
         Runnable delete = () -> {
+            if (beingCopied("deleting its files")) return;
             try {
                 if (inUse(file)) {                                   // asked first, so Windows never shows a Recycling box that does nothing
                     fileInUse(entry, "delete", () -> trashFile(file));
@@ -2071,6 +2320,128 @@ public final class InstancePage extends JPanel implements DeckPage {
         modpackStrip.repaint();
     }
 
+    // ---- the pack itself has a newer version on Modrinth
+
+    /** When Modrinth was last asked about the files that are here now, 0 = not yet. */
+    private long checkedAt() {
+        return PACK_CHANGED.contains(installation.id()) ? 0 : ModUpdates.lastCheck(krovexHome, installation.id());
+    }
+
+    private ModrinthPacks.PackUpdate packUpdate() {
+        PackCheck check = PACK_CHECKS.get(installation.id());
+        return modpack == null || check == null ? null : check.update();
+    }
+
+    private void refreshPackUpdate() {
+        if (updatePackButton == null) return;
+        ModrinthPacks.PackUpdate update = packUpdate();
+        boolean working = PackInstalls.installing(installation.id()) && !copying(installation.id());
+        updatePackButton.setVisible(update != null || working);
+        updatePackButton.setText(working ? "Updating\u2026" : update == null ? "Update" : "Update to " + packNumber(update.to().number()));
+        updatePackButton.setEnabled(!working && !updateState.working && !updateState.checking);
+        if (update != null) updatePackButton.setToolTipText(modpack.name() + " " + update.from().number() + " \u2192 " + update.to().number());
+        if (modpackStrip.getParent() != null) modpackStrip.getParent().revalidate();
+        modpackStrip.revalidate();
+        modpackStrip.repaint();
+    }
+
+    /** Pack versions can be long ("26.7.0+mc1.21.11.fabric"): the button shows the short part, the tooltip all of it. */
+    private static String packNumber(String number) {
+        String part = number.indexOf('+') > 0 ? number.substring(0, number.indexOf('+')) : number;
+        return part.length() <= 16 ? part : part.substring(0, 15) + "\u2026";
+    }
+
+    /** Asks Modrinth for a newer version of the pack, off the event thread. {@code now}: also when it was asked just before. */
+    private void checkModpack(boolean now) {
+        if (modpack == null || PackInstalls.installing(installation.id())) return;
+        PackCheck before = PACK_CHECKS.get(installation.id());
+        if (!now && before != null && System.currentTimeMillis() - before.time() < ModUpdates.AUTO_INTERVAL_MS) return;
+        String id = installation.id();
+        PACK_CHECKS.put(id, new PackCheck(System.currentTimeMillis(), before == null ? null : before.update()));
+        Thread.ofVirtual().name("krovex-pack-check-" + id).start(() -> {
+            try {
+                ModrinthPacks.PackUpdate found = ModrinthPacks.origin(installation) == null ? null : ModrinthPacks.check(installation);
+                PACK_CHECKS.put(id, new PackCheck(System.currentTimeMillis(), found));
+            } catch (IOException | RuntimeException offline) {
+                PACK_CHECKS.computeIfPresent(id, (key, check) -> new PackCheck(0, check.update()));   // nothing to say: the next look asks again
+                return;
+            }
+            SwingUtilities.invokeLater(this::refreshPackUpdate);
+        });
+    }
+
+    /** True (and says so) while this instance's modpack is being updated: {@code before} has to wait. */
+    private boolean packUpdating(String before) {
+        if (beingCopied(before)) return true;
+        if (!PackInstalls.installing(installation.id())) return false;
+        statusLabel.setText("The modpack is being updated. Wait for it to finish before " + before + ".");
+        return true;
+    }
+
+    private void updateModpack() {
+        ModrinthPacks.PackUpdate update = packUpdate();
+        if (update == null || updateState.working || updateState.checking) return;
+        if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+            statusLabel.setText("Close Minecraft before updating the modpack: the game keeps its files locked.");
+            return;
+        }
+        String warning = ModrinthPacks.warning(installation, update);
+        popup("Update modpack", "down", false, "Update to " + packNumber(update.to().number()) + "?",
+                "The files of " + modpack.name() + " change from " + update.from().number() + " to " + update.to().number()
+                        + ". What you added yourself, your worlds, your options and what you switched off stay as they are."
+                        + (warning == null ? "" : " " + warning),
+                "Undo last update puts the old version back.", null, "Update", () -> runPackUpdate(update));
+    }
+
+    private void runPackUpdate(ModrinthPacks.PackUpdate update) {
+        ModUpdates.State state = updateState;
+        if (state.working || state.checking || PackInstalls.installing(installation.id())) return;
+        if (ACTIVE_LAUNCHES.containsKey(installation.id())) {
+            statusLabel.setText("Close Minecraft before updating the modpack: the game keeps its files locked.");
+            return;
+        }
+        String name = (modpack == null ? installation.name() : modpack.name()) + " " + update.to().number();
+        state.working = true;
+        PackInstalls.start(installation.id(), "Updating modpack", name, job -> ModrinthPacks.update(installation, update, job),
+                (job, changed) -> {
+                    PACK_CHECKS.put(installation.id(), new PackCheck(System.currentTimeMillis(), null));
+                    state.updates.clear();                               // the files changed: the old check no longer fits
+                    PACK_CHANGED.add(installation.id());
+                    endPackUpdate(changed);
+                    PackInstalls.card(job, name).finished("Modpack updated", "Undo last update puts the old version back.", null, null, null);
+                }, (job, problem) -> {
+                    endPackUpdate(problem == null ? "Update cancelled. The modpack is as it was." : "Could not update the modpack: " + problem);
+                    if (problem == null) PackInstalls.card(job, name).stopped("Update cancelled", "Nothing was changed.");
+                    else PackInstalls.card(job, name).failed("Update failed", problem);
+                });
+        state.changed();
+        refreshPackUpdate();
+    }
+
+    /** Runs on the event thread; the page may be closed by then (another page of this instance hears it through the state). */
+    private void endPackUpdate(String message) {
+        ModUpdates.State state = updateState;
+        Path game = installation.gameDirectory();
+        saveInstallations();                                             // Minecraft or the loader may be a newer one now
+        state.undo = ModUpdates.lastUndo(game);
+        state.undoLoaded = true;
+        state.working = false;
+        state.message = message == null || message.isBlank() ? "The modpack was updated." : message;
+        state.announce = true;
+        ContentIcons.refreshLocal(game);
+        if (explore != null) explore.refreshInstalled();
+        PackInstalls.refreshInstalled();
+        state.changed();
+    }
+
+    private void saveInstallations() {
+        try {
+            installationStore.save();
+        } catch (RuntimeException error) {
+            statusLabel.setText("Could not save the instance: " + error.getMessage());
+        }
+    }
+
     /** For an instance imported before the record existed: pick its pack file, its files become "Modpack content". */
     private void linkModpack() {
         java.awt.Window window = SwingUtilities.getWindowAncestor(this);
@@ -2100,11 +2471,14 @@ public final class InstancePage extends JPanel implements DeckPage {
     }
 
     private void unlinkModpack() {
-        if (modpack == null) return;
+        if (modpack == null || packUpdating("unlinking it")) return;
         popup("Unlink modpack", "link", false, "Unlink \"" + modpack.name() + "\"?",
                 "The files stay in the instance. They are just shown as one normal list again, without the Modpack content strip.",
                 "You can link it again with More > Link a modpack file.", null, "Unlink", () -> {
+                    if (packUpdating("unlinking it")) return;
                     ModpackRecord.unlink(installation.gameDirectory());
+                    PACK_CHECKS.remove(installation.id());                // no longer from Modrinth: nothing to update to
+                    PackInstalls.refreshInstalled();
                     viewingModpack = false;
                     refreshTable();
                 });
@@ -2150,6 +2524,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         refreshModpackSection();
         filterContent();
         refreshUpdateControls();
+        if (chipRow != null && headerCard != null) rebuildChips();         // a pack update can move Minecraft or the loader on
         if (subTabs != null) subTabs.setCount("content", Integer.toString(scannedContent.size()));
         if (stats != null) stats.repaint();
     }
@@ -2164,28 +2539,30 @@ public final class InstancePage extends JPanel implements DeckPage {
     /** Texts and buttons of the updates strip, from the shared state. */
     private void refreshUpdateControls() {
         if (checkUpdatesButton == null || updateAllButton == null) return;
-        boolean checking = updateState.checking, working = updateState.working;
+        boolean checking = updateState.checking, copying = copying(installation.id()), working = updateState.working && !copying;
         int count = updateState.updates.size();
         checkUpdatesButton.setText(checking ? "Checking\u2026" : "Check for updates");
         updatesStrip.setFull(checkUpdatesButton, checking ? "Checking\u2026" : "Check for updates");
-        checkUpdatesButton.setEnabled(!checking && !working);
+        checkUpdatesButton.setEnabled(!checking && !working && !copying);
         updateAllButton.setText(working ? "Updating\u2026" : "Update all");
         updateAllButton.setVisible(count > 0 || working);
-        updateAllButton.setEnabled(!working && !checking && count > 0);
+        updateAllButton.setEnabled(!working && !checking && !copying && count > 0);
         if (!updateState.undoLoaded) {                    // once per launcher start: a small folder listing
             updateState.undo = ModUpdates.lastUndo(installation.gameDirectory());
             updateState.undoLoaded = true;
         }
+        refreshPackUpdate();
         ModUpdates.UndoInfo undo = updateState.undo;
         undoUpdateButton.setVisible(undo != null);
-        undoUpdateButton.setEnabled(!working && !checking);
+        undoUpdateButton.setEnabled(!working && !checking && !copying);
         if (undo != null) {
             undoUpdateButton.setToolTipText("Put back the " + (undo.files() == 1 ? "file" : undo.files() + " files")
                     + " from before the update of " + undoTime(undo.time()));
         }
-        long checked = ModUpdates.lastCheck(krovexHome, installation.id());
+        long checked = checkedAt();
         String main, muted;
-        if (working) { main = "Updating"; muted = "content"; }
+        if (copying) { main = "Copying"; muted = "this instance"; }
+        else if (working) { main = "Updating"; muted = "content"; }
         else if (checking) { main = "Checking"; muted = "Modrinth"; }
         else if (count > 0) { main = count == 1 ? "1 update" : count + " updates"; muted = "waiting"; }
         else if (checked > 0) { main = "Everything"; muted = "up to date"; }
@@ -2213,6 +2590,7 @@ public final class InstancePage extends JPanel implements DeckPage {
     private void maybeAutoCheck() {
         if (!isDisplayable() || !"content".equals(currentTab)) return;
         if (!preferences.flag("updates.modrinth.auto", true)) return;
+        checkModpack(false);
         if (updateState.checking || updateState.working) return;
         if (System.currentTimeMillis() - ModUpdates.lastCheck(krovexHome, installation.id()) < ModUpdates.AUTO_INTERVAL_MS) return;
         checkForUpdates(false);
@@ -2223,6 +2601,7 @@ public final class InstancePage extends JPanel implements DeckPage {
         ModUpdates.State state = updateState;
         if (state.checking || state.working) return;
         refreshTable();
+        checkModpack(manual);
         List<ModUpdates.Candidate> candidates = new ArrayList<>();
         for (var entry : scannedContent) {
             Path path = contentPaths.get(entry);
@@ -2240,6 +2619,7 @@ public final class InstancePage extends JPanel implements DeckPage {
                 ModUpdates.Result result = ModUpdates.check(minecraft, loader, candidates);
                 state.updates.clear();
                 state.updates.putAll(result.updates());
+                PACK_CHANGED.remove(id);
                 int count = result.updates().size();
                 state.message = count > 0 ? (count == 1 ? "1 update is available." : count + " updates are available.")
                         : result.known() == 0 ? "None of these files are from Modrinth, so there is nothing to update."
@@ -2335,12 +2715,18 @@ public final class InstancePage extends JPanel implements DeckPage {
                         } catch (IOException | RuntimeException error) {
                             message = "Could not undo the update: " + ModUpdates.describe(error);
                         }
+                        boolean packBack = ModrinthPacks.afterUndo(installation);   // it was a modpack update
+                        PACK_CHECKS.remove(installation.id());
+                        if (packBack) PACK_CHANGED.add(installation.id());
                         state.undo = ModUpdates.lastUndo(game);
                         state.updates.clear();                 // the files changed: the old check no longer fits
                         state.working = false;
                         state.message = message;
                         state.announce = true;
                         SwingUtilities.invokeLater(() -> {
+                            if (packBack) saveInstallations();
+                            PackInstalls.refreshInstalled();
+                            checkModpack(true);
                             ContentIcons.refreshLocal(game);
                             if (explore != null) explore.refreshInstalled();
                             state.changed();
@@ -2578,7 +2964,7 @@ public final class InstancePage extends JPanel implements DeckPage {
                         float tw = m.stringWidth(shown) + 19, tx = px + (pw - tw) / 2f;
                         DeckIcons.paint(g, "down", tx, py + 8, 12, busy ? Deck.muted() : Color.WHITE, 2f);
                         Deck.centredText(g, shown, f, busy ? Deck.muted() : Color.WHITE, tx + 19, py, 28);
-                    } else if (ModUpdates.lastCheck(krovexHome, installation.id()) > 0 && !updateState.checking) {
+                    } else if (checkedAt() > 0 && !updateState.checking) {
                         Font f = Deck.mono(400, 11, 0);
                         String s = "up to date";
                         Deck.centredText(g, s, f, Deck.muted(), w - 16 - g.getFontMetrics(f).stringWidth(s), 0, h);
@@ -2840,6 +3226,7 @@ public final class InstancePage extends JPanel implements DeckPage {
             statusLabel.setText("Close Minecraft before deleting a world: the game keeps its files open.");
             return;
         }
+        if (beingCopied("deleting a world")) return;
         boolean link = linked(w.dir());
         showCentredConfirm("Delete world", "Delete " + w.name() + "?",
                 link ? "This world is linked from another folder. Only the link is removed, the world itself stays where it is."
@@ -2957,6 +3344,133 @@ public final class InstancePage extends JPanel implements DeckPage {
             case 12: in.skipNBytes(8L * Math.max(0, in.readInt())); return null;
             default: throw new IOException("bad tag " + type);
         }
+    }
+
+    // ------------------------------------------------------------------ Servers tab
+
+    private JPanel serversArea() {
+        JPanel area = clear(new JPanel(new BorderLayout(0, 16)));
+        JPanel toolbar = clear(new JPanel(new RowLayout(12)));
+        serverAddress = new DeckField("Type a server address...", false).height(40).width(340);
+        serverAddress.addActionListener(e -> playServer(serverAddress.getText()));
+        DeckButton join = new DeckButton("Play", Deck.Look.NORMAL, () -> playServer(serverAddress.getText())).icon("play").height(40);
+        join.setToolTipText("Start this instance and join the address you typed");
+        toolbar.add(serverAddress, RowLayout.flex(150, 340));
+        toolbar.add(join, RowLayout.LEFT);
+        serverNote = new DeckText("", Deck.sans(400, 13), Deck.text2());
+        toolbar.add(serverNote, RowLayout.LEFT);
+        area.add(fixedHeight(toolbar, 40), BorderLayout.NORTH);
+        serversList = new ListCard(new Col[] {new Col("Server", 0, SwingConstants.LEFT), new Col("", 124, SwingConstants.RIGHT)}, 52);
+        serversBody.setOpaque(false);
+        serversBody.add(serversList, "list");
+        serversBody.add(emptyCard("friends", "No servers yet", "Servers you add in the Multiplayer menu of this instance show up here."), "empty");
+        serversBody.add(emptyCard("warn", "The server list can't be read", "Its file servers.dat is damaged. You can still type an address above."), "damaged");
+        area.add(serversBody, BorderLayout.CENTER);
+        return area;
+    }
+
+    private boolean serversLoading;
+
+    /** Reads the instance's servers.dat in the background (only reads it: the file belongs to the game). */
+    private void loadServers() {
+        if (serversLoading) return;
+        serversLoading = true;
+        Path game = installation.gameDirectory();
+        Thread.ofVirtual().name("krovex-servers-" + installation.id()).start(() -> {
+            ServerList.Result found = ServerList.read(game);
+            SwingUtilities.invokeLater(() -> {
+                serversLoading = false;
+                List<ServerList.Server> servers = found.servers();
+                if (subTabs != null) subTabs.setCount("servers", servers.isEmpty() ? null : Integer.toString(servers.size()));
+                List<JComponent> rows = new ArrayList<>();
+                for (ServerList.Server s : servers) rows.add(serverRow(s));
+                serversList.setRows(rows);
+                serversLayout.show(serversBody, found.damaged() ? "damaged" : servers.isEmpty() ? "empty" : "list");
+            });
+        });
+    }
+
+    private JComponent serverRow(ServerList.Server s) {
+        ListRow row = serversList.row();
+        boolean usable = s.address() != null;
+        String letter = usable && !s.name().isEmpty() && s.name().charAt(0) > 0x24F ? s.address() : s.name();      // the tile's font is Latin only
+        Icon icon = s.icon() == null ? new LetterTile(letter, 34, 9) : new RoundIcon(new javax.swing.ImageIcon(s.icon()), 34, 9);
+        row.cell(new NameCell(icon, s.name(), usable ? s.address() : "Its address can't be used here", !usable));
+        JPanel actions = clear(new JPanel());
+        actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
+        DeckButton play = new DeckButton("Play", Deck.Look.NORMAL, () -> playServer(s.address())).icon("play").height(28).fontSize(12).padX(11);
+        play.setToolTipText("Start this instance and join this server");
+        play.setEnabled(usable);
+        DeckButton more = DeckButton.iconButton("dots", "More: put on desktop, copy address", null);
+        more.height(28);
+        more.setEnabled(usable);
+        more.addActionListener(e -> {
+            JPopupMenu menu = new com.krovex.launcher.ui.deck.DeckMenu();
+            JMenuItem desktop = new JMenuItem("Put on desktop");
+            desktop.setToolTipText("A desktop icon that starts this instance and joins this server");
+            desktop.addActionListener(a -> putOnDesktop(s));
+            menu.add(desktop);
+            JMenuItem copy = new JMenuItem("Copy address");
+            copy.addActionListener(a -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(s.address()), null));
+            menu.add(copy);
+            menu.show(more, 0, more.getHeight() + 6);
+        });
+        actions.add(play);
+        actions.add(Box.createHorizontalStrut(8));
+        actions.add(more);
+        row.cell(centreVertically(actions));
+        return row;
+    }
+
+    /** Starts this instance straight into a server (a typed or saved address, or a desktop icon's). */
+    public void playServer(String typed) {
+        String address = QuickPlay.address(typed);
+        if (address == null) {
+            serverSay(typed == null || typed.isBlank() ? "Type a server address first."
+                    : "That is not a server address. It looks like play.example.com");
+            return;
+        }
+        serverSay("");
+        if (launchActive(installation.id())) {
+            sayRunning(this, installation.name(), address);
+            return;
+        }
+        play(address);
+    }
+
+    /** Next to the address box while the Servers tab is open (the line above has little room there), else in that line. */
+    private void serverSay(String text) {
+        boolean here = serverNote != null && subTabs != null && "servers".equals(subTabs.selected());
+        if (serverNote != null) serverNote.setText(here ? text : "");
+        if (!here) statusLabel.setText(text);
+    }
+
+    /** Why a second start does nothing: the instance is open already. */
+    public static void sayRunning(Component near, String instance, String server) {
+        com.krovex.launcher.ui.DeckAlert.show(near, "Minecraft is already open", instance + " is starting or running already."
+                + (server == null ? "" : " Join " + server + " from its Multiplayer menu, or close the game and try again."), false);
+    }
+
+    /** A desktop icon for this instance, or for one of its servers. */
+    private void putOnDesktop(ServerList.Server server) {
+        QuickPlay.Play play = new QuickPlay.Play(installation.id(), server == null ? null : server.address());
+        String name = server == null ? installation.name() : "Minecraft Server".equals(server.name()) ? server.address() : server.name();
+        List<BufferedImage> art = com.krovex.launcher.ui.DesktopIcon.art(installation, server == null ? null : server.icon());
+        serverSay("Making the desktop icon\u2026");
+        Thread.ofVirtual().name("krovex-desktop-icon").start(() -> {
+            String made = null, problem = null;
+            try {
+                made = com.krovex.launcher.ui.DesktopIcon.create(krovexHome, name, play, art);
+            } catch (IOException | RuntimeException error) {
+                problem = error instanceof IOException && error.getMessage() != null ? error.getMessage() : "The desktop icon could not be made.";
+            }
+            String done = made, failed = problem;
+            SwingUtilities.invokeLater(() -> {
+                serverSay(done == null ? "" : done + " is on your desktop now.");
+                if (failed != null) com.krovex.launcher.ui.DeckAlert.show(this, "No desktop icon", failed, true);
+            });
+        });
     }
 
     // ------------------------------------------------------------------ Files, Logs, Screenshots tabs
@@ -3229,6 +3743,11 @@ public final class InstancePage extends JPanel implements DeckPage {
 
         static int[] flex(int min, int max) { return new int[] {min, max}; }
 
+        private Component least, message;
+
+        /** {@code c} is left out while the row is too narrow, or while {@code message} has more to say than fits beside it. */
+        RowLayout giveWay(Component c, Component message) { least = c; this.message = message; return this; }
+
         RowLayout compactable(DeckButton button, String label) { labels.put(button, label); return this; }
 
         @Override public void addLayoutComponent(Component comp, Object constraints) { where.put(comp, constraints == null ? LEFT : constraints); }
@@ -3281,6 +3800,8 @@ public final class InstancePage extends JPanel implements DeckPage {
                 used += c.getPreferredSize().width;
             }
             used += Math.max(0, count - 1) * gap;
+            boolean drop = least != null && least.isVisible() && (used > width || message.getPreferredSize().width > width - used);
+            if (drop) used -= least.getPreferredSize().width + gap;
             int flexWidth = flex == null ? 0 : Math.max(flex[0] > 0 ? Math.min(flex[0], Math.max(0, width - used)) : 0,
                     Math.min(flex[1], width - used));
             int x = 0;
@@ -3297,6 +3818,7 @@ public final class InstancePage extends JPanel implements DeckPage {
             int rx = width;
             for (int i = rights.size() - 1; i >= 0; i--) {
                 Component c = rights.get(i);
+                if (drop && c == least) { c.setBounds(0, 0, 0, 0); continue; }
                 Dimension d = c.getPreferredSize();
                 int ch = Math.min(height, d.height);
                 rx -= d.width;
@@ -3332,6 +3854,9 @@ public final class InstancePage extends JPanel implements DeckPage {
             if (compactLabel != null && c instanceof DeckButton b) labels.put(b, compactLabel);
             return this;
         }
+
+        /** True while the last part (the pack's update button) shows. */
+        boolean wide() { return right.getLast().isVisible(); }
 
         void setFull(DeckButton button, String label) { if (labels.containsKey(button)) labels.put(button, label); }
 
@@ -3416,7 +3941,8 @@ public final class InstancePage extends JPanel implements DeckPage {
             Component pack = parent.getComponent(0), updates = parent.getComponent(1);
             int w = parent.getWidth(), h = parent.getHeight();
             if (pack.isVisible()) {
-                int pw = Math.max(300, Math.min(460, Math.round(w * .383f)));
+                boolean update = ((Strip) pack).wide();                    // "Update to X" needs its room
+                int pw = update ? Math.max(380, Math.min(700, Math.round(w * .55f))) : Math.max(300, Math.min(460, Math.round(w * .383f)));
                 pack.setBounds(0, 0, pw, h);
                 updates.setBounds(pw + 16, 0, w - pw - 16, h);
             } else {

@@ -91,6 +91,7 @@ public final class PackBuilder {
     private final Map<String, Path> soundFiles;
     private final Progress progress;
     private final Result out = new Result();
+    private TotemFigure.Skin skin;
 
     public PackBuilder(Recipe r, Vanilla van, Img logo, Map<String, Path> soundFiles, Progress progress) {
         this.r = r;
@@ -99,6 +100,11 @@ public final class PackBuilder {
         this.soundFiles = soundFiles == null ? Map.of() : soundFiles;
         this.progress = progress == null ? Progress.NONE : progress;
     }
+
+    /** The skin for "Totem: my skin"; null (not loaded, or none) leaves the totem as it is without it. */
+    public PackBuilder skin(TotemFigure.Skin skin) { this.skin = skin; return this; }
+
+    private boolean skinTotem() { return skin != null && r.b("totemSkin"); }
 
     // ------------------------------------------------------------------ step runner
 
@@ -179,7 +185,11 @@ public final class PackBuilder {
             if (m.equals("netherite") && t != null) rep.put(piece, t);
             tex(TEX + "item/" + m + "_" + piece + ".png", t);
         });
-        if (r.b("iTotem")) step(itemW, () -> { Tex t = itemTex("totem_of_undying", mid); if (t != null) rep.put("totem", t); tex(TEX + "item/totem_of_undying.png", t); });
+        if (skinTotem()) step(.1, () -> {
+            out.files.addAll(TotemFigure.files("", skin, r.n("fp") / 100, r.n("tp") / 100));
+            rep.put("totem", Tex.of(TotemFigure.picture(skin, 48)));
+        });
+        else if (r.b("iTotem")) step(itemW, () -> { Tex t = itemTex("totem_of_undying", mid); if (t != null) rep.put("totem", t); tex(TEX + "item/totem_of_undying.png", t); });
         if (r.b("iPearl")) step(itemW, () -> { Tex t = itemTex("ender_pearl", mid); if (t != null) rep.put("pearl", t); tex(TEX + "item/ender_pearl.png", t); });
         if (r.b("iApple")) step(itemW * 2, () -> {
             Tex t = itemTex("golden_apple", mid);
@@ -434,7 +444,7 @@ public final class PackBuilder {
 
     private static boolean keepAsIs(String path) {
         String p = path.toLowerCase();
-        return !p.endsWith(".png") || p.contains("/textures/block/") || p.contains("shield") || p.contains("crosshair") || p.contains("/font/") || p.contains("/colormap/");
+        return !p.endsWith(".png") || p.endsWith("/" + TotemFigure.PICTURE + ".png") || p.contains("/textures/block/") || p.contains("shield") || p.contains("crosshair") || p.contains("/font/") || p.contains("/colormap/");
     }
 
     /** Reads a pack zip or folder into (path, bytes), in the zip's order. */
@@ -557,6 +567,12 @@ public final class PackBuilder {
             } catch (RuntimeException ignored) { }
             break;
         }
+        if (skinTotem()) {
+            // the pack's own totem model goes, also from its overlay folders, or it would win over the figure
+            entries.removeIf(e -> e.path.matches("(.*/)?assets/minecraft/(items|models/item)/totem_of_undying\\.json|(.*/)?assets/minecraft/textures/item/" + TotemFigure.PICTURE + "\\.png(\\.mcmeta)?"));
+            String mp = entries.stream().filter(e -> metaRe.matcher(e.path).find()).findFirst().map(e -> e.path).orElse("pack.mcmeta");
+            entries.addAll(TotemFigure.files(mp.substring(0, mp.length() - "pack.mcmeta".length()), skin, 1, 1));
+        }
         out.files.addAll(entries);
         // preview pictures from the recoloured files
         String[] order = {"netherite", "diamond", "iron", "golden", "copper", "stone", "wooden", "chainmail"};
@@ -566,6 +582,7 @@ public final class PackBuilder {
             Img c = find("textures/item/" + kn[1] + ".png");
             if (c != null) out.rep.put(kn[0], Tex.of(c));
         }
+        if (skinTotem()) out.rep.put("totem", Tex.of(TotemFigure.picture(skin, 48)));
         out.glintItem = find("misc/enchanted_glint_item.png");
         out.glintArmor = find("misc/enchanted_glint_armor.png");
         Img sky = find("optifine/sky/world0/custom_sky.png");

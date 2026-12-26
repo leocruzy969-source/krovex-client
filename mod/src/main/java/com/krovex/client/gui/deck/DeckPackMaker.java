@@ -212,7 +212,7 @@ final class DeckPackMaker {
             if (packs.isEmpty()) y = note("Your resourcepacks folder has no packs yet. Put a pack there, then come back.", y + 4);
             y += 8;
             for (ResourcePackProfile p : packs) y = packRow(p, y) + 6;
-            return y + GAP;
+            return totemSkin(y + 8) + GAP;
         }
         y += GAP;
         y = head("Pack type", y);
@@ -255,11 +255,21 @@ final class DeckPackMaker {
         float cw = (LW - 10) / 2, ch = 52;
         PackMix.Part[] parts = PackMix.Part.values();
         for (int i = 0; i < parts.length; i++) mixCard(parts[i], X + i % 2 * (cw + 10), y + i / 2 * (ch + 8), cw, ch);
-        return y + (parts.length + 1) / 2 * (ch + 8) - 8;
+        return totemSkin(y + (parts.length + 1) / 2 * (ch + 8) + 4);
+    }
+
+    /** "Totem: my skin", in every way of making a pack. */
+    private static float totemSkin(float y) {
+        y = toggle("totemSkin", "Totem: my skin", PackMaker.mix ? "Your totem is a small figure of you, instead of the one picked above."
+                : "Your totem is a small figure of you.", y);
+        if (!r().b("totemSkin")) return y;
+        return note(PackMaker.skin() == null ? "Your own skin is not loaded (offline account, or still loading), so the totem stays as it is without this."
+                : "Made from the skin you wear now. The skin is only in the pack file, never in a share code.", y + 6);
     }
 
     private static void mixCard(PackMix.Part part, float x, float y, float w, float h) {
-        Path from = PackMaker.mixParts.get(part);
+        boolean me = part == PackMix.Part.TOTEM && r().b("totemSkin") && PackMaker.skin() != null;
+        Path from = me ? null : PackMaker.mixParts.get(part);
         boolean any = PackMaker.mixPacks.stream().anyMatch(p -> p.parts().contains(part));
         String id = "pm:mix:" + part;
         boolean over = any && DeckHits.isTop(id);
@@ -268,7 +278,7 @@ final class DeckPackMaker {
         PackMaker.Preview pv = PackMaker.preview;
         PmPic pic = pv == null ? null : from != null ? pv.parts.get(part) : pv.items.get(part.lineup);
         thumb(pic, part, x + 8, y + 8, X - 8, TOP, LW + 16, BOTTOM - TOP);
-        String sub = from != null ? PackMix.nameOf(from) : any ? "Default" : "None of your packs has this";
+        String sub = me ? "Your skin" : from != null ? PackMix.nameOf(from) : any ? "Default" : "None of your packs has this";
         DeckType.draw(Style.NAME, DeckPauseKit.fit(Style.NAME, part.label, w - 84), x + 54, y + 17, any ? DeckTheme.TEXT : DeckTheme.MUTED);
         DeckType.draw(Style.DESC, DeckPauseKit.fit(Style.DESC, sub, w - 84), x + 54, y + 36, from != null ? DeckTheme.TEXT : DeckTheme.TEXT_2);
         if (!any) return;
@@ -350,7 +360,7 @@ final class DeckPackMaker {
         try {
             if (part != null && q.isEmpty()) {
                 pickRow("pm:pick:default", null, part, "Default", "Minecraft's own look", !PackMaker.mixParts.containsKey(part), ix, ry, iw - 12, rh, ly, lh,
-                        () -> { PackMaker.mixParts.remove(part); closePicker(); });
+                        () -> { PackMaker.mixParts.remove(part); if (part == PackMix.Part.TOTEM) r().set("totemSkin", false); closePicker(); });
                 ry += step;
             }
             for (PackMix.Pack p : shown) {
@@ -363,6 +373,7 @@ final class DeckPackMaker {
                             on, ix, ry, iw - 12, rh, ly, lh, () -> {
                                 if (part != null) PackMaker.mixParts.put(part, p.path());
                                 else for (PackMix.Part k : p.parts()) PackMaker.mixParts.put(k, p.path());
+                                if (part == PackMix.Part.TOTEM) r().set("totemSkin", false);     // a picked totem is the one you want
                                 closePicker();
                             });
                 }
@@ -412,7 +423,8 @@ final class DeckPackMaker {
         y += 10;
         bx = button("pm:all", "All on", bx, y, 28, () -> { for (String[] it : ITEMS) r().set(it[1], true); }) + 8;
         button("pm:none", "All off", bx, y, 28, () -> { for (String[] it : ITEMS) r().set(it[1], false); });
-        y += 28 + GAP;
+        y += 28 + 12;
+        y = totemSkin(y) + GAP;
         y = head("Materials", y);
         y = choice("mats", y) + GAP;
         y = head("Handles", y);

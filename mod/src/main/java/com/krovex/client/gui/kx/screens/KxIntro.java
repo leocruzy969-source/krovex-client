@@ -4,6 +4,8 @@ import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxBigText;
 import com.krovex.client.gui.kx.KxPaint;
 import com.krovex.client.gui.kx.KxPrefs;
+import com.krovex.client.gui.kx.screens.intro.FilmPlayer;
+import com.krovex.client.gui.kx.screens.title.TitleStyle;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import org.joml.Matrix3x2fStack;
@@ -11,19 +13,37 @@ import org.joml.Matrix3x2fStack;
 /**
  * The launch intro (design/new-gui/Intro.dc.html). Plays once per game start, drawn over Minecraft's loading screen
  * while the game loads, then over the title screen (or first-time setup) that is already built underneath, into which
- * it hands off. Timeline in seconds (t): glow + ring in 0-0.6, dial (60 ticks, hand) from 0.4; the timeline holds at
- * 2.5 with the hand still turning until the game is ready (minimum 1.5 s), then: ticks/hand fade and ring thickens
- * 2.5-3.0, ring opens and swings 3.0-4.0, squashes into a slash 4.0-4.35, K logo wipes in 4.25-4.8, slash fades
- * 4.7-5.1, wordmark rises 4.75-5.35, hand-off 5.55-6.25 (layer fades, grows to 106%). Any key or click skips to the
- * hand-off. Reduce animations: a static glowing logo and wordmark for ~1 s, then a plain cross-fade.
+ * it hands off. Timeline in seconds (t): glow + ring in 0-0.6, dial (60 ticks, hand) from 0.4, ticks/hand fade and ring
+ * thickens 2.5-3.0, ring opens and swings 3.0-4.0, squashes into a slash 4.0-4.35, K logo wipes in 4.25-4.8, slash fades
+ * 4.7-5.1, wordmark rises 4.75-5.35, hand-off 5.55-6.25 (layer fades, grows to 106%).
+ * All of it up to the finished logo plays while the game is still loading, and the logo waits there, with a thin line that
+ * shows how far the loading is. The hand-off comes as soon as the game is ready (minimum 1.5 s) and the picture behind the
+ * title is there ({@link TitleStyle#pictureReady}, at most 3 s more), so the intro itself makes nobody wait. (Until 0.1.341
+ * it waited at the dial and played the logo part, 3 s, after the loading.) The dial only turns on while the pictures of the
+ * logo part are still being built. A game that is ready before the logo gets the rest of the timeline at double speed. Any
+ * key or click skips to the hand-off once the game is ready. Reduce animations: a static glowing logo and wordmark while
+ * the game loads, then a plain cross-fade.
  */
 public final class KxIntro {
     private KxIntro() {}
 
     private static boolean started, finished, skipToHandoff;
     private static long startNanos = -1, lastNanos, readyNanos = -1, handoffNanos = -1;
-    private static float tl;                       // timeline seconds (holds while loading)
-    private static float extraSpin;                 // degrees the hand keeps turning while the game loads
+    private static float tl;                       // timeline seconds (holds at LOGO while loading)
+    private static float extraSpin;                 // degrees the hand keeps turning while the pictures are built
+    /** Timeline seconds where it can wait: the turning dial, and the finished logo (the hand-off starts there). */
+    private static final float DIAL = 2.5f, LOGO = 5.55f;
+    /** Longest wait for the picture behind the title once the game is ready (the logo part took this long before). */
+    private static final float PICTURE_S = 3f;
+    /** Frames in a row that were quick since the game is ready, and how many it takes (or {@code CALM_S} seconds on a slow PC). */
+    private static int calm;
+    private static final int CALM = 4;
+    private static final float CALM_S = 1f;
+    private static float waited;                    // seconds the finished logo has been waiting
+    private static float progress, shownProgress;   // how far the loading is, 0..1: Minecraft's number, and the line on screen
+
+    /** Minecraft's loading screen tells how far it is, 0..1. The line never goes back (a load that is tried again starts at 0). */
+    public static void progress(float share) { if (share > progress) progress = Math.min(1, share); }
 
     /** True until the intro has fully handed off (screens draw it over themselves while true). */
     public static boolean active() {
@@ -75,6 +95,7 @@ public final class KxIntro {
     private static void finish() {
         if (finished) return;
         finished = true;
+        FilmPlayer.finished();
         long now = System.nanoTime();
         // time the intro added = from the game being ready to the end of the hand-off
         LOG.info("Launch intro: done {} s after start, {} s after the game was ready",
@@ -92,17 +113,29 @@ public final class KxIntro {
     public static void render(DrawContext ctx, int mouseX, int mouseY) {
         if (!active()) return;
         long now = System.nanoTime();
-        float dt = Math.min(.25f, (now - lastNanos) / 1e9f);  // real time at low FPS, but one slow frame never skips a whole phase
+        float took = (now - lastNanos) / 1e9f, dt = Math.min(.25f, took);  // real time at low FPS, but one slow frame never skips a whole phase
         lastNanos = now;
-        boolean ready = ready() && (now - startNanos) / 1e9f >= 1.5f;
-        if (ready && readyNanos < 0) readyNanos = now;
+        boolean loaded = ready() && (now - startNanos) / 1e9f >= 1.5f;
+        if (loaded && readyNanos < 0) readyNanos = now;
+        // a moment more of the logo while the first frames of the new screen are slow (it builds its pictures, which would
+        // make the hand-off stutter) and while the picture behind the title (Lobby, Scene, Gateway) is still on its way
+        calm = loaded && took < .05f ? calm + 1 : 0;
+        float since = loaded ? (now - readyNanos) / 1e9f : 0;
+        boolean ready = loaded && (handoffNanos > 0 || skipToHandoff || since >= PICTURE_S || (calm >= CALM || since >= CALM_S) && TitleStyle.pictureReady());
+        shownProgress += ((loaded ? 1 : progress) - shownProgress) * Math.min(1, dt * (loaded ? 14 : 6));
         boolean reduced = KxPrefs.get().reduceAnimations;
 
+        // Settings > loading screen: a film (screens.intro) instead of the ring. NONE = Classic, or the film cannot go on
+        int film = FilmPlayer.intro(ctx, took, loaded ? 1 : progress, ready, skipToHandoff);
+        if (film != FilmPlayer.NONE) {
+            if (film == FilmPlayer.FADING && handoffNanos < 0) { handoffNanos = now; KxTitleScreen.revealAt = reduced ? now : now + 150_000_000L; }
+            if (film == FilmPlayer.OVER) finish();
+            return;
+        }
+
         if (reduced) {
-            // static logo + wordmark for ~1 s after the game is ready, then a plain cross-fade
-            float since = readyNanos < 0 ? 0 : (now - readyNanos) / 1e9f;
-            if (skipToHandoff && readyNanos > 0) since = Math.max(since, 1f);
-            if (since >= 1f && handoffNanos < 0) { handoffNanos = now; KxTitleScreen.revealAt = now; }
+            // static logo + wordmark while the game loads, then a plain cross-fade
+            if (ready && handoffNanos < 0) { handoffNanos = now; KxTitleScreen.revealAt = now; }
             float out = handoffNanos < 0 ? 0 : (now - handoffNanos) / 1e9f / .7f;
             if (out >= 1) { finish(); return; }
             Kx.begin(ctx, mouseX, mouseY, 900f);
@@ -110,16 +143,21 @@ public final class KxIntro {
                 Kx.pushAlpha(1 - Math.clamp(out, 0f, 1f));
                 background();
                 staticLogo();
+                loadingLine((now - startNanos) / 1e9f - 1.5f);
                 Kx.popAlpha();
             } finally { Kx.end(); }
             return;
         }
 
-        // advance the timeline; hold at 2.5 until the game is ready
-        if (skipToHandoff && ready) { tl = Math.max(tl, 5.55f); skipToHandoff = false; }
-        if (tl < 2.5f || ready) tl += dt;
-        else { tl = 2.5f; extraSpin += dt * 390f; }
-        if (tl >= 5.55f && handoffNanos < 0) { handoffNanos = now; KxTitleScreen.revealAt = now + 150_000_000L; }
+        // advance the timeline: on to the finished logo while the game loads, past it once the game is ready
+        if (skipToHandoff && ready) { tl = Math.max(tl, LOGO); skipToHandoff = false; }
+        if (tl >= LOGO) {
+            if (ready) tl += dt;
+            else waited += dt;
+        } else if (loaded || warmed > WARM_LAST) tl = Math.min(LOGO, tl + (loaded ? dt * 2 : dt));
+        else if (tl + dt < DIAL) tl += dt;
+        else { tl = Math.max(tl, DIAL); extraSpin += dt * 390f; }       // the logo's pictures are not built yet
+        if (tl >= LOGO && ready && handoffNanos < 0) { handoffNanos = now; KxTitleScreen.revealAt = now + 150_000_000L; }
         if (tl >= 6.25f) { finish(); return; }
 
         Kx.begin(ctx, mouseX, mouseY, 900f);
@@ -159,13 +197,13 @@ public final class KxIntro {
         m.scale(s, s);
         m.translate(-Kx.px(W / 2), -Kx.px(H / 2));
         background();
-        if (t < 2.5f) prewarm(cx, cy, H);
+        if (t <= DIAL) prewarm(cx, cy, H);
 
         // purple glow (glowin 0-0.9, glowbump 4.3-5.0)
         float g = Kx.easeOut(seg(t, 0, .9f));
         float bump = t < 4.3f ? 1 : t < 4.58f ? 1 + .7f * seg(t, 4.3f, .28f) : 1.7f - .55f * seg(t, 4.58f, .42f);
         float gs = .6f + .4f * g;
-        Kx.pushAlpha(g);
+        Kx.pushAlpha(g * (1 - .09f * (1 - (float) Math.cos(waited * 2.2f))));       // breathes a little while the logo waits
         KxPaint.glow(Kx.c, Kx.px(cx - 310 * gs), Kx.px(cy - 230 * gs), Kx.px(620 * gs), Kx.px(460 * gs), Kx.col(0xD96D28D9));
         if (t > 4.3f) KxPaint.glow(Kx.c, Kx.px(cx - 310), Kx.px(cy - 230), Kx.px(620), Kx.px(460), Kx.col((Math.round(Math.clamp(bump - 1, 0f, 1f) * 0x8C) << 24) | 0xD946EF));
         Kx.popAlpha();
@@ -225,7 +263,7 @@ public final class KxIntro {
             m.scale(rs, rs);
             // a glowing arc from 3 o'clock, clockwise (the SVG circle's stroke start)
             int q = Math.round(stroke * 2);
-            int fq = Math.round(frac * 48);                 // 48 steps: few enough to build them all while the dial waits
+            int fq = Math.round(frac * 48);                 // 48 steps: few enough to build them all while the dial turns
             arcRaster(q, fq);
             m.popMatrix();
             Kx.popAlpha();
@@ -238,8 +276,19 @@ public final class KxIntro {
         // wordmark: rises 46 px 4.75-5.35
         float word = Kx.ease(seg(t, 4.75f, .6f));
         if (word > 0) wordmark(cx, H * .5f + 96 + 46 * (1 - word), word);
+        loadingLine(waited - .25f);
 
         m.popMatrix();
+        Kx.popAlpha();
+    }
+
+    /** How far the loading is: a thin line under the wordmark, only once the logo has to wait ({@code since} seconds; fades in). */
+    private static void loadingLine(float since) {
+        float a = Kx.ease(seg(since, 0, .5f)), w = 220, h = 3, x = Kx.W / 2 - w / 2, y = Kx.H * .5f + 96 + 122;
+        if (a <= 0) return;
+        Kx.pushAlpha(a);
+        Kx.rect(x, y, w, h, h / 2, 0x29FFFFFF);
+        Kx.rect(x, y, Math.max(h, w * Math.clamp(shownProgress, 0f, 1f)), h, h / 2, neon());
         Kx.popAlpha();
     }
 
@@ -275,26 +324,25 @@ public final class KxIntro {
     /** The intro's bright accent: pink, or violet under Nightfall (a colour the Nightfall step leaves as it is). */
     private static int neon() { return Kx.night() ? 0xFFC4B5FD : 0xFFF0ABFC; }
 
-    private static int warmed;
+    private static int warmed;                      // pictures built so far
+    private static final int WARM_LAST = 40;        // 0-2 logo and words, 3-27 the ring while it opens, 28-40 while it gets thicker
 
     /**
      * Builds the heavy pictures of the later phases (K logo, wordmark, the ring-opening arcs) one per frame while the dial
-     * turns and the game is still loading, drawn invisibly. Without this a slow PC built them on the frame they first
-     * show, and the long frames made the timeline skip past the logo.
+     * turns and the game is still loading, drawn invisibly; the dial goes on until they are done. Without this a slow PC
+     * built them on the frame they first show, and the long frames made the timeline skip past the logo.
      */
     private static void prewarm(float cx, float cy, float H) {
-        if (warmed > 52) return;
+        if (warmed > WARM_LAST) return;
+        int step = warmed++;                                   // one that fails is not tried again
         Kx.pushAlpha(0);
         try {
-            if (warmed == 0) kLogo(cx - 180, H * .5f - 150, 1);
-            else if (warmed == 1) wordmark(cx, H * .5f + 96, 1);
-            else if (warmed == 2) KxBigText.drawCentered("CLIENT", cx, H * .5f + 96 + 72, 20, .7f, false, neon());
-            else {
-                int fq = 48 - (warmed - 3);                    // the arcs of the opening, stroke 10 (q 20): frac 1 -> .5
-                if (fq >= 24) arc(cx, cy, 20, fq);
-            }
+            if (step == 0) kLogo(cx - 180, H * .5f - 150, 1);
+            else if (step == 1) wordmark(cx, H * .5f + 96, 1);
+            else if (step == 2) KxBigText.drawCentered("CLIENT", cx, H * .5f + 96 + 72, 20, .7f, false, neon());
+            else if (step <= 27) arc(cx, cy, 20, 48 - (step - 3));      // stroke 10 (q 20), 48 -> 24 of 48ths
+            else arc(cx, cy, 7 + step - 28, 48);                        // the whole ring, q 7 -> 19
         } finally { Kx.popAlpha(); }
-        warmed++;
     }
 
     private static double seg(double px, double py, double ax, double ay, double bx, double by) {
@@ -340,27 +388,37 @@ public final class KxIntro {
     }
 
     private static void logo(float cx, float cyMid, float wipe, float logo) {
-        float x = cx - 180, y = cyMid - 150;
-        Matrix3x2fStack m = Kx.c.getMatrices();
-        // diagonal wipe from the slash outward, drawn as horizontal scissor bands
-        int bands = 30;
-        float topL = 70 - 140 * wipe, topR = 70 + 120 * wipe, botL = 30 - 140 * wipe, botR = 30 + 120 * wipe;   // in %
+        float x = cx - 180, y = cyMid - 150, px = Kx.px(1);
         Kx.pushAlpha(logo);
+        // diagonal wipe from the slash outward, drawn as horizontal scissor bands. They meet on whole pixels (where two
+        // overlap the glow would show twice, as a thin line), the outer two take the glow above and below the K along, and the
+        // finished logo, which may wait here for a while, is drawn in one piece
+        int bands = wipe > .999f ? 0 : 30;
+        float topL = 70 - 140 * wipe, topR = 70 + 120 * wipe, botL = 30 - 140 * wipe, botR = 30 + 120 * wipe;   // in %
         for (int i = 0; i < bands; i++) {
             float f0 = (float) i / bands, f1 = (float) (i + 1) / bands, fm = (f0 + f1) / 2;
             float l = (topL + (botL - topL) * fm) / 100 * 360, r = (topR + (botR - topR) * fm) / 100 * 360;
             if (r <= l) continue;
-            Kx.clip(x + l, y + f0 * 240 - .5f, r - l, 240f / bands + 1);
-            m.pushMatrix();
-            float s = 1.08f - .08f * logo;
-            m.translate(Kx.px(cx), Kx.px(y + 120));
-            m.scale(s, s);
-            m.translate(-Kx.px(cx), -Kx.px(y + 120));
-            kLogo(x, y, logo);
-            m.popMatrix();
+            float top = i == 0 ? y - 56 : (Math.round((y + f0 * 240) * px) + .01f) / px;
+            float bottom = i == bands - 1 ? y + 296 : (Math.round((y + f1 * 240) * px) - .01f) / px;
+            Kx.clip(x + l, top, r - l, bottom - top);
+            grownK(cx, x, y, logo);
             Kx.unclip();
         }
+        if (bands == 0) grownK(cx, x, y, logo);
         Kx.popAlpha();
+    }
+
+    /** The K a little bigger until {@code logo} is 1. */
+    private static void grownK(float cx, float x, float y, float logo) {
+        Matrix3x2fStack m = Kx.c.getMatrices();
+        float s = 1.08f - .08f * logo;
+        m.pushMatrix();
+        m.translate(Kx.px(cx), Kx.px(y + 120));
+        m.scale(s, s);
+        m.translate(-Kx.px(cx), -Kx.px(y + 120));
+        kLogo(x, y, logo);
+        m.popMatrix();
     }
 
     private static void wordmark(float cx, float y, float a) {

@@ -2,6 +2,9 @@ package com.krovex.client.gui.deck;
 
 import static com.krovex.client.gui.deck.LobbyKit.*;
 
+import com.krovex.client.features.Friends;
+import com.krovex.client.features.Party;
+import com.krovex.client.features.Privacy;
 import com.krovex.client.features.StreamerMode;
 import com.krovex.client.gui.deck.DeckHits.Cursor;
 import com.krovex.client.gui.deck.DeckType.Style;
@@ -45,6 +48,9 @@ public final class LobbySocial {
     private record Page(int depth, String uuid) {}
     private static final Page HOME = new Page(0, "");
 
+    /** What lies over the first page: the switches under your name, the players you blocked, your party, who is in the Lobby you share. */
+    private enum Sheet { NONE, SETTINGS, BLOCKED, PARTY, LOBBY }
+
     record Me(String name, SkinTextures skin) {}
     /** You, for the line at the top; pictures made outside the game put their own here. */
     static Supplier<Me> me = () -> new Me(KxAccount.name(), KxAccount.skin());
@@ -61,11 +67,12 @@ public final class LobbySocial {
     private boolean shown;
     /** The open conversation and, over it, the open profile (a friend's uuid); null = none. */
     private String open, profile;
-    private boolean adding, settings;
+    private boolean adding;
+    private Sheet sheet = Sheet.NONE;
     private Focus focus = Focus.NONE;
     private final DeckLine find = new DeckLine(32), name = new DeckLine(16);
     private final Map<String, DeckLine> drafts = new HashMap<>();
-    private final Scroll list = new Scroll();
+    private final Scroll list = new Scroll(), blockedList = new Scroll();
     private final Row faces = new Row();
     private final LobbyChat chat = new LobbyChat();
 
@@ -88,7 +95,7 @@ public final class LobbySocial {
     void message(String uuid) {
         open = uuid;
         profile = null;
-        settings = false;
+        sheet = Sheet.NONE;
         focus = Focus.MESSAGE;
         chat.newest();
     }
@@ -102,7 +109,7 @@ public final class LobbySocial {
 
     private void look(String uuid) {
         profile = uuid;
-        settings = false;
+        sheet = Sheet.NONE;
         focus = Focus.NONE;
     }
 
@@ -122,7 +129,7 @@ public final class LobbySocial {
     /** Back to the friends list: Social was opened from outside, not for one friend. */
     void home() {
         open = profile = null;
-        settings = false;
+        sheet = Sheet.NONE;
         focus = Focus.NONE;
     }
 
@@ -137,14 +144,15 @@ public final class LobbySocial {
             return;
         }
         act.closed();
-        settings = adding = false;
+        adding = false;
+        sheet = Sheet.NONE;
         profile = null;
         focus = Focus.NONE;
     }
 
     /** Escape: true = something inside was closed, false = the drawer itself goes. */
     public boolean back() {
-        if (settings) settings = false;
+        if (sheet != Sheet.NONE) sheet = sheet == Sheet.BLOCKED ? Sheet.SETTINGS : Sheet.NONE;
         else if (profile != null) profile = null;
         else if (open != null) open = null;
         else if (adding) noAdding();
@@ -162,7 +170,10 @@ public final class LobbySocial {
         return switch (focus) {
             case FIND -> find;
             case ADD -> name;
-            case MESSAGE -> page.depth() == 1 && open != null ? draft() : null;
+            case MESSAGE -> {
+                Pal p = page.depth() == 1 && open != null ? d.pal(open) : null;
+                yield p != null && p.writable() ? draft() : null;
+            }
             default -> null;
         };
     }
@@ -195,7 +206,7 @@ public final class LobbySocial {
 
     public boolean wheel(float mx, float my, float amount) {
         return switch (page.depth()) {
-            case 0 -> manyFaces && faces.wheel(mx, my, amount) || list.wheel(mx, my, amount);
+            case 0 -> sheet == Sheet.BLOCKED ? blockedList.wheel(mx, my, amount) : manyFaces && faces.wheel(mx, my, amount) || list.wheel(mx, my, amount);
             case 1 -> chat.wheel(mx, my, amount);
             default -> false;
         };
@@ -204,7 +215,7 @@ public final class LobbySocial {
     private void send() {
         String s = draft().text();
         Pal p = d.pal(open);
-        if (s.isBlank() || p == null || !p.mutual()) return;
+        if (s.isBlank() || p == null || !p.writable()) return;
         act.send(open, s);
         draft().set("");
         chat.newest();
@@ -303,7 +314,7 @@ public final class LobbySocial {
             button("so:add", "Add friend", I_PERSON_ADD, x + w - SIDE - bw, ly, bw, 38, Look.GLASS, this::addFriend);
         }
         ly += 38;
-        String note = !d.status.isEmpty() ? d.status : adding ? "They see you once they add you back." : d.note;
+        String note = !d.status.isEmpty() ? d.status : adding ? d.offlineMe ? "They see you once they add you back." : "They see you once they add you back. Until then you can send them " + Friends.MESSAGE_REQUESTS + " messages." : d.note;
         if (!note.isEmpty()) {
             for (String s : DeckType.wrap(Style.L_SUB, note, w - 2 * SIDE - 8)) { DeckType.draw(Style.L_SUB, s, x + SIDE + 4, ly + 16, d.status.isEmpty() ? MUTED : WHITE); ly += 17; }
             ly += 4;
@@ -315,6 +326,7 @@ public final class LobbySocial {
         if (q.isEmpty()) {
             ry = LobbyAsks.draw(d, act, x + SIDE, ry, w - 2 * SIDE);
             if (d.group != null) ry = party(x + SIDE, ry, w - 2 * SIDE);
+            if (d.loaded && LobbyTogether.card(!here().isEmpty())) ry = LobbyTogether.card(x + SIDE, ry, w - 2 * SIDE, ROW, () -> sheet = Sheet.LOBBY);
             if (ry > top) ry += 4;
         }
         List<Pal> rows = rows();
@@ -325,26 +337,35 @@ public final class LobbySocial {
         boolean none = ry <= top;
         if (!none && q.isEmpty()) {
             ry += 12;
-            for (String s : DeckType.wrap(Style.L_SMALL, "Being online, messages and invites work with friends who added you back. Krovex keeps your Minecraft name and ID, your friends list, "
+            for (String s : DeckType.wrap(Style.L_SMALL, "Being online, messages and invites work with friends who added you back; before that you can send 2 messages. Krovex keeps your Minecraft name and ID, your friends list, "
                     + "when you were last online, the server you are on (if you show it) and your messages for 7 days.", w - 2 * SIDE - 8)) { DeckType.draw(Style.L_SMALL, s, x + SIDE + 4, ry + 8, MUTED); ry += 15; }
             ry += 12;
         }
         list.end(ry - top);
         if (none) nobody(x + w / 2, ly + (y + h - ly) / 2 - 20, w - 100, q);
-        if (settings) settings(x + 12, y + 72, w - 24, x, y, w, h);
+        if (sheet == Sheet.PARTY && d.group == null) sheet = Sheet.NONE;      // it ended just now
+        if (sheet == Sheet.LOBBY && !com.krovex.client.lobby.live.LobbyLive.on()) sheet = Sheet.NONE;
+        if (sheet == Sheet.NONE) return;
+        DeckHits.add("so:sout", x, y, w, h, Cursor.ARROW, () -> sheet = Sheet.NONE);        // a click anywhere else in the drawer closes it
+        switch (sheet) {
+            case SETTINGS -> settings(x + 12, y + 72, w - 24);
+            case BLOCKED -> blocked(x + 12, y + 72, w - 24, h - 84);
+            case LOBBY -> LobbyTogether.list("so:t", x + 12, y + 72, w - 24, u -> d.pal(u) != null, null, () -> sheet = Sheet.NONE);
+            default -> partySheet(x + 12, y + 72, w - 24);
+        }
     }
 
     /** You, and what friends see of you; a click opens the switches. */
     private void you(float x, float y, float w) {
         Me m = me.get();
-        String line = d.link != Link.OK ? d.linkLabel : d.showServer ? "Online \u00b7 friends see your server" : "Online \u00b7 your server is hidden";
-        float room = w - 150, tw = Math.min(room, Math.max(DeckType.width(Style.L_HEAD, m.name()), DeckType.width(Style.L_SUB, line) + 20)), hv = Math.max(hover("so:status"), settings ? 1 : 0);
+        String line = d.link != Link.OK ? d.linkLabel : d.hidden ? "You appear offline" : d.showServer ? "Online \u00b7 friends see your server" : "Online \u00b7 your server is hidden";
+        float room = w - 150, tw = Math.min(room, Math.max(DeckType.width(Style.L_HEAD, m.name()), DeckType.width(Style.L_SUB, line) + 20)), hv = Math.max(hover("so:status"), sheet == Sheet.SETTINGS || sheet == Sheet.BLOCKED ? 1 : 0);
         if (hv > 0) DeckGfx.box(x + 10, y + 10, tw + 80, 56, 15, DeckControls.solid(white(.08 * hv)), 0, 0);
-        roundFace(m.skin(), m.name(), x + SIDE + 21, y + 38, 42, switch (d.link) { case OK -> GREEN; case WAIT -> AMBER; case DOWN -> RED; default -> MUTED; }, 0);
+        roundFace(m.skin(), m.name(), x + SIDE + 21, y + 38, 42, switch (d.link) { case OK -> d.hidden ? MUTED : GREEN; case WAIT -> AMBER; case DOWN -> RED; default -> MUTED; }, 0);
         text(Style.L_HEAD, m.name(), x + 76, y + 28, tw, WHITE);
         float lw = text(Style.L_SUB, line, x + 76, y + 49, tw - 18, TEXT_2);
         DeckGfx.icon(I_DOWN, x + 76 + lw + 6, y + 43, 12, 2.2f, DeckTheme.lerp(MUTED, WHITE, hv));
-        DeckHits.add("so:status", x + 10, y + 10, tw + 80, 56, Cursor.HAND, () -> settings = !settings);
+        DeckHits.add("so:status", x + 10, y + 10, tw + 80, 56, Cursor.HAND, () -> sheet = Sheet.SETTINGS);
     }
 
     private boolean manyFaces;
@@ -415,7 +436,7 @@ public final class LobbySocial {
 
     private List<Pal> here() { rows(); return here; }
 
-    private void press(Pal p) { if (p.mutual()) message(p.uuid()); else look(p.uuid()); }
+    private void press(Pal p) { if (p.mutual() || p.writable() || p.lastAt() > 0) message(p.uuid()); else look(p.uuid()); }
 
     /** One friend: who, what they do, the newest message, when. {@code answers} = their invite has no card above, so its button is here. */
     private void friend(Pal p, float x, float y, float w, boolean answers) {
@@ -443,6 +464,8 @@ public final class LobbySocial {
             button(id + "a", "Join party", null, end -= bw, mid - 15, bw, 30, Look.PRIMARY, () -> act.acceptParty(p.uuid()));
         } else if (!p.join().isEmpty() && (answers || !p.invited())) {
             button(id + "j", "Join", null, end -= 54, mid - 15, 54, 30, Look.GLASS, () -> act.join(p.join(), p.name(), p.invited()));
+        } else if (lobby(p).visit() && (answers || !lobby(p).asks())) {
+            button(id + "v", "Visit", null, end -= 58, mid - 15, 58, 30, Look.GLASS, () -> visit(p));
         }
         float tx = x + 66, room = end - 12 - tx, chip = chipW(p);
         float nx = tx + text(Style.L_ROW, p.name(), tx, y + 20, Math.max(40, room - chip), WHITE) + 8;
@@ -492,19 +515,21 @@ public final class LobbySocial {
     private float party(float x, float y, float w) {
         List<Member> l = d.group.members();
         String at = d.group.join();
-        card(x, y, w, ROW, 14, 0, false);
+        card(x, y, w, ROW, 14, hover("so:pcard"), false);
+        DeckHits.add("so:pcard", x, y, w, ROW, Cursor.HAND, () -> sheet = Sheet.PARTY);
         int shown = Math.min(5, l.size());
         for (int i = shown - 1; i >= 0; i--) {
             float cx = x + 29 + i * 21;
             DeckGfx.box(cx - 18, y + ROW / 2 - 18, 36, 36, 18, DeckControls.solid(0xFF10131F), 0, 0);
             roundFace(l.get(i).skin(), l.get(i).name(), cx, y + ROW / 2, 32, 0, 0);
+            if (l.get(i).leader()) DeckGfx.iconFilled(LobbyPlates.CROWN, cx - 8, y + 2, 16, AMBER);
         }
         float tx = x + 29 + (shown - 1) * 21 + 29, right = x + w - 24;
-        icon("so:pm", I_MORE, right, y + ROW / 2, 32, null, false, 0, () -> partyMenu(DeckGfx.mouseX(), DeckGfx.mouseY() + 12));
+        icon("so:pm", I_MORE, right, y + ROW / 2, 32, null, false, 0, () -> sheet = Sheet.PARTY);
         right -= 24;
         if (!at.isEmpty()) button("so:pj", "Join", null, right -= 58, y + 13, 58, 32, Look.PRIMARY, () -> act.join(at, d.group.leaderName(), true));
-        float room = right - 10 - tx, used = text(Style.L_ROW, d.group.leading() ? "Your party" : d.group.leaderName() + "'s party", tx, y + 20, room - 20, WHITE);
-        DeckGfx.icon(I_CROWN, tx + used + 6, y + 13, 13, 1.9f, AMBER);
+        float room = right - 10 - tx;
+        text(Style.L_ROW, d.group.leading() ? "Your party" : d.group.leaderName() + "'s party", tx, y + 20, room, WHITE);
         text(Style.L_SUB, at.isEmpty() ? names(l) : "Playing on " + StreamerMode.address(at), tx, y + 39, room, MUTED);
         return y + ROW + 8;
     }
@@ -515,13 +540,54 @@ public final class LobbySocial {
         return b.toString();
     }
 
-    private void partyMenu(float x, float y) {
+    /** Everybody in the party with what you can do with them, the party sky and the way out. */
+    private void partySheet(float x, float y, float w) {
+        List<Member> l = d.group.members();
         boolean lead = d.group.leading();
+        float row = 46, h = 54 + l.size() * row + 14 + 50 + 50, ry = y + 50;
+        sheet(x, y, w, h, 16);
+        DeckHits.add("so:sbg", x, y, w, h, Cursor.ARROW, null);
+        String n = l.size() + " of " + (Party.MAX_MEMBERS + 1);
+        DeckType.drawRight(Style.L_SUB, n, x + w - 20, y + 27, MUTED);
+        text(Style.L_HEAD, lead ? "Your party" : d.group.leaderName() + "'s party", x + 18, y + 27, w - 50 - DeckType.width(Style.L_SUB, n), WHITE);
+        for (Member m : l) {
+            String id = "so:r" + m.uuid(), at = DeckHits.top();
+            float hv = m.you() ? 0 : ease(id + "#in", at != null && at.startsWith(id), 150), mid = ry + row / 2, room = w - 72 - 56;
+            if (hv > 0) DeckGfx.box(x + 8, ry, w - 16, row, 11, DeckControls.solid(white(.07 * hv)), 0, 0);
+            roundFace(m.skin(), m.name(), x + 38, mid, 32, m.online() ? GREEN : 0, 0);
+            float nw = text(Style.L_ROW, m.name(), x + 68, mid - 8, room - 22, WHITE);
+            if (m.leader()) DeckGfx.iconFilled(LobbyPlates.CROWN, x + 68 + nw + 7, mid - 16, 15, AMBER);
+            text(Style.L_SUB, !m.leader() ? m.line() : m.you() ? "You lead the party" : m.line().isEmpty() ? "Leads the party" : "Leads the party \u00b7 " + m.line(), x + 68, mid + 9, room, MUTED);
+            if (!m.you()) {
+                Runnable menu = () -> memberMenu(m, DeckGfx.mouseX(), DeckGfx.mouseY() + 12);
+                DeckHits.add(id, x + 8, ry, w - 16, row, Cursor.HAND, menu);
+                icon(id + "m", I_MORE, x + w - 32, mid, 32, null, false, 0, menu);
+            }
+            ry += row;
+        }
+        ry += 5;
+        divider(x + 14, ry, w - 28);
+        ry += 4;
+        if (lead) {
+            text(Style.L_ROW, "Party sky", x + 18, ry + 17, w - 36, WHITE);
+            text(Style.L_SUB, "Your friends can choose to see your Krovex sky.", x + 18, ry + 35, w - 36, MUTED);
+        } else toggle("so:psky", "Party sky", d.group.sky().isEmpty() ? "See the sky of " + d.group.leaderName() + ". They share none right now." : "See the sky of " + d.group.leaderName() + ": " + d.group.sky(),
+                d.partySky, true, x, ry, w, () -> act.set(Switch.PARTY_SKY, !d.partySky));
+        button("so:pend", lead ? "End party" : "Leave party", null, x + 12, ry + 56, w - 24, 36, Look.GLASS, () -> ask(lead ? "End your party?" : "Leave the party?",
+                lead ? "Everybody leaves it. You can start a new one any time." : "You no longer get a Join link when " + d.group.leaderName() + " joins a server.", lead ? "End party" : "Leave", false, act::leaveParty));
+    }
+
+    private void memberMenu(Member m, float x, float y) {
+        Pal p = d.pal(m.uuid());
         List<Entry> l = new ArrayList<>();
-        if (lead) for (Member m : d.group.members()) if (!m.you()) l.add(new Entry("Remove " + m.name() + " from the party", I_CLOSE, false,
-                () -> askRemove(m.name(), () -> act.kick(m.uuid()))));
-        l.add(new Entry(lead ? "End party" : "Leave party", I_POWER, true, () -> ask(lead ? "End your party?" : "Leave the party?",
-                lead ? "Everybody leaves it. You can start a new one any time." : "You no longer get a Join link when they join a server.", lead ? "End party" : "Leave", false, act::leaveParty)));
+        if (p == null) l.add(new Entry("Add friend", I_PERSON_ADD, false, () -> act.add(m.uuid())));
+        else {
+            l.add(new Entry("Profile", I_PERSON, false, () -> look(p.uuid())));
+            if (p.mutual() || p.writable()) l.add(new Entry(words(p), I_CHAT, false, () -> message(p.uuid())));
+        }
+        if (p != null) LobbyTogether.entries(l, p.uuid(), p.name(), p.mutual(), p.online());
+        if (d.group != null && d.group.leading()) l.add(new Entry("Remove from the party", I_CLOSE, false, () -> askRemove(m.name(), () -> act.kick(m.uuid()))));
+        l.add(new Entry("Block", I_BLOCK, true, () -> block(m.uuid(), m.name(), m.skin())));
         menu(x + 10, y, l);
     }
 
@@ -531,6 +597,27 @@ public final class LobbySocial {
     }
 
     // ------------------------------------------------------------------ what you can do with a friend
+
+    /** The question before somebody is blocked, here, under the bell and in the Lobby. */
+    static void askBlock(String name, SkinTextures skin, Runnable block) {
+        ask("Block " + name + "?", "You are no longer friends or in one party, and they can't write to you or ask you any more. They are not told. You can unblock them in the switches under your name.",
+                "Block", true, () -> { block.run(); toast("Blocked " + name + ". They are not told.", skin, name); });
+    }
+
+    private void block(String uuid, String name, SkinTextures skin) {
+        askBlock(name, skin, () -> {
+            act.block(uuid, name);
+            if (uuid.equals(open)) open = null;
+            if (uuid.equals(profile)) profile = null;
+            focus = Focus.NONE;
+        });
+    }
+
+    /** What the way to a conversation is called: before they add you back you can only send a few messages. */
+    private static String words(Pal p) { return p.mutual() || !p.writable() ? "Message" : "Message (" + p.left() + " left)"; }
+
+    private static LobbyTogether.Ways lobby(Pal p) { return LobbyTogether.ways(p.uuid(), p.mutual(), p.online()); }
+    private static void visit(Pal p) { LobbyTogether.run(() -> LobbyTogether.visit(p.uuid(), p.name())); }
 
     /** The three dots of a friend. */
     private void more(Pal p, float x, float y) {
@@ -544,9 +631,12 @@ public final class LobbySocial {
                 act.invite(p, d.here);
                 toast("Inviting " + p.name() + " to " + StreamerMode.address(d.here), p.skin(), p.name());
             }));
-            if (!p.join().isEmpty()) l.add(new Entry("Join " + fit(Style.L_ROW, StreamerMode.address(p.join()), 200), I_PLAY, false, () -> act.join(p.join(), p.name(), p.invited())));
+            if (!p.join().isEmpty()) l.add(new Entry("Join " + fit(Style.L_ROW, com.krovex.client.features.FriendWorld.target(p.join()), 200), I_PLAY, false, () -> act.join(p.join(), p.name(), p.invited())));
+            LobbyTogether.entries(l, p.uuid(), p.name(), true, p.online());
         }
+        else if (!talking && p.writable()) l.add(new Entry(words(p), I_CHAT, false, () -> message(p.uuid())));
         l.add(new Entry(p.mutual() ? "Remove friend" : "Take back request", I_TRASH, true, () -> remove(p)));
+        l.add(new Entry("Block", I_BLOCK, true, () -> block(p.uuid(), p.name(), p.skin())));
         menu(x + 10, y, l);
     }
 
@@ -576,6 +666,10 @@ public final class LobbySocial {
             float bw = buttonW("Join", I_PLAY);
             button("so:cj", "Join", I_PLAY, right -= bw, cy - 16, bw, 32, Look.PRIMARY, () -> act.join(p.join(), p.name(), p.invited()));
             right -= 8;
+        } else if (lobby(p).visit()) {
+            float bw = buttonW("Visit", LobbyTogether.I_HOME);
+            button("so:cv", "Visit", LobbyTogether.I_HOME, right -= bw, cy - 16, bw, 32, Look.PRIMARY, () -> visit(p));
+            right -= 8;
         }
         float hv = hover("so:cface"), room = right - 14 - (tx + 54);
         if (hv > 0) DeckGfx.box(tx - 6, cy - 25, right - 2 - tx, 50, 15, DeckControls.solid(white(.07 * hv)), 0, 0);
@@ -587,16 +681,26 @@ public final class LobbySocial {
         divider(x + SIDE, y + 74, w - 2 * SIDE);
 
         String error = act.error(p.uuid());
-        float iy = y + h - 58, end = iy - 8 - (error.isEmpty() ? 0 : 20);
-        chat.draw(p.uuid(), p.name(), act.messages(p.uuid()), p.invited() ? p.join() : "", x + 4, y + 75, w - 8, end - y - 75, a -> act.join(a, p.name(), true));
-        if (!error.isEmpty()) text(Style.L_SUB_B, error, x + SIDE + 2, iy - 14, w - 2 * SIDE, 0xFFFCA5A5);
-        if (!p.mutual()) {
-            text(Style.L_SUB, p.name() + " has to add you back before you can write to each other.", x + SIDE + 2, iy + 20, w - 2 * SIDE - 4, TEXT_2);
-            return;
-        }
+        List<Friends.Message> talk = act.messages(p.uuid());
+        boolean writes = p.writable();
+        List<String> note = p.mutual() ? List.of() : DeckType.wrap(Style.L_SUB, waiting(p), w - 2 * SIDE - 4);
+        float ny = y + h - 16 - (writes ? 50 : 0) - note.size() * 17, iy = y + h - 58, end = (note.isEmpty() ? iy - 8 : ny - 6) - (error.isEmpty() ? 0 : 20);
+        chat.draw(p.uuid(), p.name(), p.mutual() ? "Say hi to " + p.name() + ". Messages are kept for 7 days." : writes ? "Your messages reach " + p.name() + " with your friend request." : "You can write to each other once " + p.name() + " adds you back.", talk, p.invited() ? p.join() : "", x + 4, y + 75, w - 8, end - y - 75, a -> act.join(a, p.name(), true));
+        if (!error.isEmpty()) text(Style.L_SUB_B, error, x + SIDE + 2, end + 14, w - 2 * SIDE, 0xFFFCA5A5);
+        for (int i = 0; i < note.size(); i++) DeckType.draw(Style.L_SUB, note.get(i), x + SIDE + 2, ny + 8.5f + i * 17, TEXT_2);
+        if (!writes) return;
         DeckLine l = drafts.computeIfAbsent(p.uuid(), k -> new DeckLine(300));
         field("so:msg", l, "Message " + p.name(), null, x + 16, iy, w - 32 - 50, 42, focus == Focus.MESSAGE && page.depth() == 1, () -> focus = Focus.MESSAGE);
         button("so:send", "", I_SEND, x + w - 16 - 42, iy, 42, 42, Look.PRIMARY, l.text().isBlank() ? null : this::send);
+    }
+
+    /** Under a conversation with somebody who has not added you back: what you can still do. */
+    private String waiting(Pal p) {
+        if (!d.privacyKnown && !p.writable()) return p.name() + " has to add you back before you can write to each other.";
+        if (d.offlineMe) return "Only Microsoft accounts can write before they are friends. " + p.name() + " has to add you back first.";
+        if (p.closed()) return p.name() + " doesn't take message requests. You can write once they add you back.";
+        if (p.left() <= 0) return "You can write more once " + p.name() + " adds you back.";
+        return "You can send " + p.left() + (p.left() == 1 ? " more message" : " messages") + " until " + p.name() + " adds you back.";
     }
 
     /** The way back at the top left of a page inside the drawer. */
@@ -656,15 +760,23 @@ public final class LobbySocial {
         // what you can do
         float by = y + h - 60;
         if (!p.mutual()) {
-            button("so:prem", "Take back request", I_TRASH, in, by, iw, 42, Look.GLASS, () -> remove(p));
+            boolean talk = p.writable() || p.lastAt() > 0;
+            float half = talk ? (iw - 8) / 2 : iw;
+            if (talk) button("so:pmsg", words(p), I_CHAT, in, by, half, 42, Look.PRIMARY, () -> message(p.uuid()));
+            button("so:prem", "Take back request", I_TRASH, in + iw - half, by, half, 42, Look.GLASS, () -> remove(p));
             return;
         }
         boolean join = !p.join().isEmpty(), asked = p.party() == With.ASKED, waiting = p.party() == With.WAITING, party = asked || waiting || p.party() == With.CAN;
-        float bw = (iw - (join ? 8 : 0) - (party ? 8 : 0)) / (1 + (join ? 1 : 0) + (party ? 1 : 0)), bx = in;
-        button("so:pmsg", "Message", I_CHAT, bx, by, bw, 42, join ? Look.GLASS : Look.PRIMARY, () -> message(p.uuid()));
-        if (party) button("so:pparty", asked ? "Join party" : waiting ? "Invited" : "Party", I_CROWN, bx += bw + 8, by, bw, 42, asked && !join ? Look.PRIMARY : Look.GLASS,
+        LobbyTogether.Ways lobby = lobby(p);
+        boolean visit = !join && lobby.visit(), guest = !join && !visit && lobby.mine() != LobbyTogether.Mine.NO, last = join || visit || guest;
+        float bw = (iw - (last ? 8 : 0) - (party ? 8 : 0)) / (1 + (last ? 1 : 0) + (party ? 1 : 0)), bx = in;
+        button("so:pmsg", "Message", I_CHAT, bx, by, bw, 42, join || visit ? Look.GLASS : Look.PRIMARY, () -> message(p.uuid()));
+        if (party) button("so:pparty", asked ? "Join party" : waiting ? "Invited" : "Party", I_CROWN, bx += bw + 8, by, bw, 42, asked && !join && !visit ? Look.PRIMARY : Look.GLASS,
                 waiting ? null : asked ? () -> act.acceptParty(p.uuid()) : () -> act.party(p));
         if (join) button("so:pjoin", "Join", I_PLAY, bx + bw + 8, by, bw, 42, Look.PRIMARY, () -> act.join(p.join(), p.name(), p.invited()));
+        else if (visit) button("so:pvisit", "Visit Lobby", LobbyTogether.I_HOME, bx + bw + 8, by, bw, 42, Look.PRIMARY, () -> visit(p));
+        else if (guest) button("so:plobby", lobby.mine() == LobbyTogether.Mine.CAN ? "To my Lobby" : "Invited", LobbyTogether.I_HOME, bx + bw + 8, by, bw, 42, Look.GLASS,
+                lobby.mine() == LobbyTogether.Mine.CAN ? () -> LobbyTogether.run(() -> LobbyTogether.invite(p.uuid())) : null);
     }
 
     /** A pool of light with the figure's shadow in its middle. */
@@ -684,24 +796,23 @@ public final class LobbySocial {
     /** The outer side of a cape as a small picture, 22 x 36. */
     private static void cape(String key, LobbyPics.Px cape, float x, float y) {
         int k = Math.max(1, cape.w() / 64);
+        boolean holes = com.krovex.client.features.Capes.seeThrough(cape.argb(), cape.w(), cape.h());      // the Fire Cape
         DeckGfx.image("so:cape|" + key, x, y, 22, 36, 0xFFFFFFFF, true, (cw, ch) -> {
             int[] out = new int[cw * ch];
-            for (int cy = 0; cy < ch; cy++) for (int cx = 0; cx < cw; cx++) out[cy * cw + cx] = 0xFF000000 | cape.argb()[(k + cy * 16 * k / ch) * cape.w() + k + cx * 10 * k / cw];
+            for (int cy = 0; cy < ch; cy++) for (int cx = 0; cx < cw; cx++) {
+                int p = cape.argb()[(k + cy * 16 * k / ch) * cape.w() + k + cx * 10 * k / cw];
+                out[cy * cw + cx] = holes && p >>> 24 < 128 ? 0 : 0xFF000000 | p;
+            }
             return out;
         });
     }
 
     // ------------------------------------------------------------------ what friends see
 
-    /** The switches under your name; {@code dx..dh} = the drawer, a click anywhere else in it closes them. */
-    private void settings(float x, float y, float w, float dx, float dy, float dw, float dh) {
-        String[] names = {"Friends see my server", "Tell me about friends and messages", "Friend messages in the game chat", "Mark friends in game"};
-        String[] tips = {"Off: they only see that you are online", "When they come online or write to you", "Only you see these lines", "In the player list and above their heads"};
-        Switch[] sw = {Switch.SERVER, Switch.NOTIFY, Switch.CHAT, Switch.HIGHLIGHT};
-        boolean[] on = {d.showServer, d.notify, d.chatLines, d.highlight};
+    /** The switches under your name. */
+    private void settings(float x, float y, float w) {
         List<String> detail = d.link != Link.OK ? DeckType.wrap(Style.L_SUB, d.linkDetail, w - 36) : List.of();
-        float h = names.length * 50 + 60 + (detail.isEmpty() ? 0 : detail.size() * 17 + 20), ry = y + 8;
-        DeckHits.add("so:sout", dx, dy, dw, dh, Cursor.ARROW, () -> settings = false);
+        float h = 8 * 50 + 60 + (detail.isEmpty() ? 0 : detail.size() * 17 + 20), ry = y + 8;
         sheet(x, y, w, h, 16);
         DeckHits.add("so:sbg", x, y, w, h, Cursor.ARROW, null);
         if (!detail.isEmpty()) {
@@ -709,21 +820,64 @@ public final class LobbySocial {
             divider(x + 14, ry + 12, w - 28);
             ry += 20;
         }
-        for (int i = 0; i < names.length; i++) {
-            int k = i;
-            String id = "so:sw" + i;
-            float hv = hover(id);
-            if (hv > 0) DeckGfx.box(x + 8, ry, w - 16, 50, 11, DeckControls.solid(white(.07 * hv)), 0, 0);
-            text(Style.L_ROW, names[i], x + 18, ry + 17, w - 90, WHITE);
-            text(Style.L_SUB, tips[i], x + 18, ry + 35, w - 90, MUTED);
-            DeckControls.toggle(x + w - 58, ry + 13, ease(id + "#on", on[i], 200));
-            DeckHits.add(id, x + 8, ry, w - 16, 50, Cursor.HAND, () -> act.set(sw[k], !on[k]));
-            ry += 50;
-        }
-        button("so:off", "Turn off Friends", null, x + 12, ry + 6, w - 24, 36, Look.GLASS, () -> {
-            settings = false;
+        setting(Switch.HIDDEN, "Appear offline", "Friends see you as offline. Messages and parties still work.", d.hidden, d.privacyKnown, x, ry, w);
+        setting(Switch.SERVER, "Friends see my server", "Off: they only see that you are online", d.showServer, true, x, ry += 50, w);
+        setting(Switch.WALK_IN, LobbyTogether.WALK_IN, LobbyTogether.WALK_IN_TIP, d.walkIn, true, x, ry += 50, w);
+        setting(Switch.REQUESTS, "Take message requests", "Off: only friends can write to you", d.messageRequests, d.privacyKnown, x, ry += 50, w);
+        setting(Switch.NOTIFY, "Tell me about friends and messages", "When they come online or write to you", d.notify, true, x, ry += 50, w);
+        setting(Switch.CHAT, "Friend messages in the game chat", "Only you see these lines", d.chatLines, true, x, ry += 50, w);
+        setting(Switch.HIGHLIGHT, "Mark friends in game", "In the player list and above their heads", d.highlight, true, x, ry += 50, w);
+        ry += 50;
+        float hv = hover("so:sblocked");
+        if (hv > 0) DeckGfx.box(x + 8, ry, w - 16, 50, 11, DeckControls.solid(white(.07 * hv)), 0, 0);
+        text(Style.L_ROW, "Blocked players", x + 18, ry + 17, w - 90, WHITE);
+        text(Style.L_SUB, "They can't write to you, ask you or join your party", x + 18, ry + 35, w - 90, MUTED);
+        DeckGfx.icon(I_NEXT, x + w - 36, ry + 17, 16, 2, DeckTheme.lerp(MUTED, WHITE, hv));
+        DeckHits.add("so:sblocked", x + 8, ry, w - 16, 50, Cursor.HAND, () -> sheet = Sheet.BLOCKED);
+        button("so:off", "Turn off Friends", null, x + 12, ry + 56, w - 24, 36, Look.GLASS, () -> {
+            sheet = Sheet.NONE;
             ask("Turn off Friends?", "You go offline for your friends and get no messages or invites. Your friends list is kept.", "Turn off", false, () -> { open = null; act.set(Switch.FRIENDS, false); });
         });
+    }
+
+    private void setting(Switch s, String name, String tip, boolean on, boolean can, float x, float y, float w) { toggle("so:sw" + s, name, tip, on, can, x, y, w, () -> act.set(s, !on)); }
+
+    /** A row with a switch, 50 high. {@code can} false = greyed out: the server has not told what is chosen. */
+    static void toggle(String id, String name, String tip, boolean on, boolean can, float x, float y, float w, Runnable press) {
+        float hv = can ? hover(id) : 0;
+        if (hv > 0) DeckGfx.box(x + 8, y, w - 16, 50, 11, DeckControls.solid(white(.07 * hv)), 0, 0);
+        if (!can) DeckGfx.pushAlpha(.45f);
+        text(Style.L_ROW, name, x + 18, y + 17, w - 90, WHITE);
+        text(Style.L_SUB, can ? tip : "Needs the Krovex server. It has not answered yet.", x + 18, y + 35, w - 90, MUTED);
+        DeckControls.toggle(x + w - 58, y + 13, ease(id + "#on", on, 200));
+        if (!can) DeckGfx.popAlpha();
+        DeckHits.add(id, x + 8, y, w - 16, 50, can ? Cursor.HAND : Cursor.ARROW, can ? press : null);
+    }
+
+    /** The players you blocked, and the way to take it back. */
+    private void blocked(float x, float y, float w, float maxH) {
+        List<Privacy.Blocked> l = act.blocked();
+        int n = l == null ? 0 : l.size();
+        float row = 46, room = n == 0 ? 54 : Math.min(n * row, maxH - 62), h = 54 + room + 8;
+        sheet(x, y, w, h, 16);
+        DeckHits.add("so:sbg", x, y, w, h, Cursor.ARROW, null);
+        arrow("so:sback", x, y + 28, () -> sheet = Sheet.SETTINGS);
+        DeckType.draw(Style.L_HEAD, "Blocked players", x + 56, y + 28, WHITE);
+        if (n == 0) {
+            text(Style.L_SUB, l != null ? "Nobody is blocked." : d.link == Link.OK ? "One moment..." : "The Krovex server has not answered yet.", x + 20, y + 54 + 20, w - 40, TEXT_2);
+            return;
+        }
+        float ry = blockedList.begin(x + 2, y + 54, w - 4, room);
+        for (Privacy.Blocked b : l) {
+            if (blockedList.sees(ry, row)) {
+                float mid = ry + row / 2, bw = buttonW("Unblock", null);
+                roundFace(act.skin(b.uuid()), b.name(), x + 38, mid, 32, 0, 0);
+                text(Style.L_ROW, b.name(), x + 68, mid, w - 68 - bw - 34, WHITE);
+                button("so:ub" + b.uuid(), "Unblock", null, x + w - 20 - bw, mid - 15, bw, 30, Look.GLASS, () -> { act.unblock(b.uuid()); toast("Unblocked " + b.name()); });
+            }
+            ry += row;
+        }
+        blockedList.end(n * row);
     }
 
     // ------------------------------------------------------------------ parts

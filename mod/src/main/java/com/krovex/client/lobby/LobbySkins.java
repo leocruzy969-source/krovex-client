@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.krovex.client.features.CapeSync;
 import com.krovex.client.features.Capes;
+import com.krovex.client.features.EmotePoses;
 import com.krovex.client.features.Features;
 import com.krovex.client.features.Friends;
 import com.krovex.client.features.Outfits;
@@ -14,6 +15,7 @@ import com.krovex.client.gui.kx.KxPrefs;
 import com.krovex.client.gui.kx.SkinFiles;
 import com.krovex.client.lobby.LobbyFigure.Picture;
 import com.krovex.client.lobby.LobbyPeople.Person;
+import com.krovex.client.lobby.live.LobbyLive;
 import com.mojang.authlib.GameProfile;
 import java.io.InputStream;
 import java.net.URI;
@@ -63,31 +65,43 @@ final class LobbySkins {
         listen();
         List<Person> out = new ArrayList<>(), others = new ArrayList<>();
         GameProfile me = MinecraftClient.getInstance().getGameProfile();
-        out.add(new Person(me.id(), KxAccount.name(), true, Party.inParty(), Party.leading(), "You"));
+        out.add(me());
         if (!Friends.on()) return out;
         for (Friends.Friend f : Friends.friends()) {
             UUID id = uuid(f.uuid());
             if (id == null || id.equals(me.id()) || !f.mutual() || !f.online()) continue;
-            boolean party = Party.with(f.uuid());
-            (party ? out : others).add(new Person(id, f.name(), false, party, f.uuid().equals(Party.leader()), where(f.server())));
+            boolean party = Party.with(f.uuid()) || Party.isMember(id);
+            (party ? out : others).add(new Person(id, f.name(), false, party, Party.isLeader(id), where(f.server())));
         }
-        for (Map.Entry<String, String> m : Party.members().entrySet()) member(out, m.getKey(), m.getValue());
-        if (!Party.leader().isEmpty()) member(out, Party.leader(), Party.leaderName());
+        for (Party.Member m : Party.everyone()) if (!m.you()) member(out, m);
         out.addAll(others);
         ask(out);
         return out;
     }
 
-    /** Somebody of the party the friends list does not know yet; one who went offline is not here. */
-    private static void member(List<Person> out, String who, String name) {
-        UUID id = uuid(who);
-        if (id == null || Friends.friend(who) != null) return;
+    static Person me() {
+        return new Person(MinecraftClient.getInstance().getGameProfile().id(), KxAccount.name(), true, Party.inParty(), Party.leading(), "You");
+    }
+
+    /** Somebody in a shared Lobby. */
+    static Person guest(LobbyLive.Guest g) {
+        if (g.you()) return new Person(g.uuid(), g.name(), true, Party.inParty(), Party.leading(), "You");
+        return new Person(g.uuid(), g.name(), false, Party.isMember(g.uuid()) || Party.with(LobbyShared.hex(g.uuid())), Party.isLeader(g.uuid()), g.host() ? "Host" : "Visiting");
+    }
+
+    /** Somebody of the party who is no friend of yours; a friend who went offline is not here. */
+    private static void member(List<Person> out, Party.Member who) {
+        UUID id = uuid(who.uuid());
+        Friends.Friend f = Friends.friend(who.uuid());
+        if (id == null || f != null && f.mutual()) return;
         for (Person p : out) if (p.uuid().equals(id)) return;
-        out.add(new Person(id, name, false, true, who.equals(Party.leader()), "In your party"));
+        out.add(new Person(id, who.name(), false, true, who.leader(), "In your party"));
     }
 
     private static String where(String server) {
         if (server == null || server.isEmpty()) return "In the menus";
+        if (server.equals(com.krovex.client.features.FriendWorld.HOSTED) || server.equals(com.krovex.client.features.FriendWorld.VISITING)
+                || server.equals(com.krovex.client.features.FriendLobby.HOSTED)) return com.krovex.client.features.FriendWorld.place(server);
         String shown = StreamerMode.friend(server);
         return "Singleplayer".equals(shown) ? "Playing Singleplayer" : "Playing on " + shown;
     }
@@ -107,7 +121,7 @@ final class LobbySkins {
     private static final Map<UUID, Long> SPOKE = new HashMap<>();
     private static Friends.Listener listener;
 
-    private static void listen() {
+    static void listen() {
         if (listener != null) return;
         listener = new Friends.Listener() {
             @Override public void message(Friends.Message m, boolean live) { if (live) said(uuid(m.friend())); }
@@ -130,11 +144,12 @@ final class LobbySkins {
     private static volatile boolean asking;
     private static volatile long askAt;
 
+    /** -1 = a dance is over. */
     static void sendEmote(int index) {
-        if (index < Outfits.EMOTE_KEYS.length) CapeSync.sendEmote(Outfits.EMOTE_KEYS[index]);
+        if (index < Outfits.EMOTE_KEYS.length) CapeSync.sendEmote(index < 0 ? null : Outfits.EMOTE_KEYS[index]);
     }
 
-    /** What this friend started in the last few seconds, or null. */
+    /** What this friend started in the last few seconds (a dance: was still doing when asked last), or null. */
     static Doing emoteOf(UUID who) {
         Doing d = DOING.get(who);
         return d == null || System.nanoTime() - d.seen > 8 * SECOND ? null : d;
@@ -171,12 +186,17 @@ final class LobbySkins {
                 if (r.statusCode() != 200) { askAt = System.nanoTime() + 60 * SECOND; return; }
                 JsonObject got = JsonParser.parseString(r.body()).getAsJsonObject();
                 long t = System.nanoTime();
+                DOING.entrySet().removeIf(e -> EmotePoses.dance(e.getValue().index) && !got.has(e.getKey().toString().replace("-", "")));
                 for (String key : got.keySet()) {
                     UUID id = uuid(key);
                     JsonObject o = got.getAsJsonObject(key);
                     int index = Outfits.emoteIndex(o.get("emote").getAsString());
                     long start = t - o.get("age_ms").getAsLong() * 1_000_000L;
                     Doing old = id == null ? null : DOING.get(id);
+                    if (id != null && EmotePoses.dance(index)) {              // it goes on as long as the server names it
+                        DOING.put(id, new Doing(index, t));
+                        continue;
+                    }
                     if (id == null || index < 0 || old != null && old.index == index && Math.abs(old.seen - start) < SECOND * 3 / 2) continue;
                     DOING.put(id, new Doing(index, start));
                 }

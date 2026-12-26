@@ -99,8 +99,9 @@ final class FriendFigure extends JComponent {
     static void dress(SkinModel model, LauncherFriends.Outfit o, BufferedImage mojangCape, double seconds) {
         model.clearParts();
         float age = (float) (seconds * 20);                       // the game counts in ticks
-        int sky = o == null ? -1 : SkyArt.of(o.cape()), fine = sky >= 0 ? SkyArt.FINE : 1;
-        int[] cape = o == null ? null : sky >= 0 ? SkyArt.cape(sky, fine) : OutfitArt.cape(o.cape(), (float) seconds);
+        int sky = o == null ? -1 : SkyArt.of(o.cape());
+        int[] cape = o == null ? null : sky >= 0 ? SkyArt.cape(sky, SkyArt.FINE) : OutfitArt.cape(o.cape(), (float) seconds);
+        int fine = OutfitArt.fine(cape);
         int wings = o == null ? 0 : Math.max(0, OutfitArt.index(OutfitArt.WING_KEYS, o.wings()));
         if (cape != null) model.cape(cape, 64 * fine, 32 * fine);
         else if (wings == 0 && mojangCape != null && mojangCape.getWidth() >= 64) {              // like the game: Krovex wings hide a Minecraft cape

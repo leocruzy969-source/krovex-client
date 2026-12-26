@@ -129,7 +129,7 @@ public final class MusicPanel implements KrovexSubPanel {
             }
         });
         toggle(menu, "Find lyrics automatically", left, y + 195, w, prefs.autoLyrics(), prefs::setAutoLyrics);
-        boolean hasLyrics = prefs.lyricsFilePath() != null && !prefs.lyricsFilePath().isBlank();
+        boolean hasLyrics = KrovexClientMod.ownLyricsSong() != null;       // for the song playing now
         lyricsButton = menu.addPanelWidget(MenuStyle.button(
                 hasLyrics ? "Change lyrics file (.lrc)" : "Import lyrics (.lrc)",
                 left, y + 215, hasLyrics ? w - 78 : w, 18, MenuStyle.CARD, this::handleImportLyricsClicked));
@@ -167,24 +167,23 @@ public final class MusicPanel implements KrovexSubPanel {
      * above. Run off the render thread so the picker dialog never freezes the game.
      */
     private void handleImportLyricsClicked() {
+        var song = KrovexClientMod.playingSong();
+        boolean web = com.krovex.client.music.MusicApp.webPlaying();
         Thread.ofVirtual().start(() -> {
             var chooser = new javax.swing.JFileChooser();
             chooser.setDialogTitle("Import synced lyrics (.lrc)");
             chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("LRC lyrics (*.lrc)", "lrc"));
             int result = chooser.showOpenDialog(null);
             if (result == javax.swing.JFileChooser.APPROVE_OPTION) {
-                String path = chooser.getSelectedFile().getAbsolutePath();
-                prefs.setLyricsFilePath(path);
-                prefs.save(KrovexConfigPaths.musicPreferencesFile());
-                statusMessage = "Loaded lyrics from " + chooser.getSelectedFile().getName();
+                KrovexClientMod.importLyrics(chooser.getSelectedFile().toPath(), song, web, (worked, message) -> statusMessage = message);
             }
         });
     }
 
     private void handleClearLyricsClicked() {
-        prefs.setLyricsFilePath(null);
-        prefs.save(KrovexConfigPaths.musicPreferencesFile());
-        statusMessage = "Lyrics cleared.";
+        var song = KrovexClientMod.ownLyricsSong();
+        if (song != null) KrovexClientMod.removeOwnLyrics(song);
+        statusMessage = song == null ? "No lyrics file for this song." : "Lyrics cleared.";
     }
 
     @Override

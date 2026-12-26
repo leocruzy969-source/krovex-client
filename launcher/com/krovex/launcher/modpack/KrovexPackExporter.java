@@ -40,7 +40,8 @@ import java.util.zip.ZipOutputStream;
  *    ({@link #isSensitive}), including the Krovex client's own Spotify credential file;
  *  - "Krovex Settings" exports the client's whole config folder minus personal files, logs and caches
  *    ({@link #isKrovexPrivate}); sharing switches, favourite servers and "already seen" markers are taken out of the
- *    files that hold them; the saved music setup loses its local lyrics file path;
+ *    files that hold them; the saved music setup loses its local lyrics file path, and
+ *    the lyrics files a player imported ({@code lyrics-own}) stay here;
  *  - worlds ("Worlds", off by default) are copied whole, except the game's {@code session.lock}.
  */
 public final class KrovexPackExporter {
@@ -48,17 +49,17 @@ public final class KrovexPackExporter {
     /** Words that mark a file as holding a sign-in, a credential or something financial: never exported. */
     private static final List<String> SENSITIVE_MARKERS = List.of(
             "token", "session", "credential", "secret", "password", "passwd", "auth", "account", "login", "cookie",
-            "apikey", "api_key", "payment", "spotify", ".key", ".pem", ".p12", ".jks", "ias.json", "lyrics-cache", "proxies", "proxy", "slot-locks", "chat-words", "tier-cache", "palette-recent", ".broken", "cover.png",
+            "apikey", "api_key", "payment", "spotify", ".key", ".pem", ".p12", ".jks", "ias.json", "lyrics-cache", "lyrics-own", "proxies", "proxy", "slot-locks", "chat-words", "tier-cache", "palette-recent", ".broken", "cover.png",
             "offline-key", "game-link", "auto-configs");
     /** Files of the Krovex config folder that are personal, local to this PC, logs or caches (path inside that folder). */
     private static final List<String> KROVEX_PRIVATE = List.of(
             "stats.json", "servers-played", "enderchest", "waypoints.json", "server-notes", "saved-outfits", "cursor-log", "crash-shown", "join-on-start", "friends-read", "update-notes-seen",
             "storm-picture", "screenshot-clipboard", "intro-capture", "perf-test", ".marker", ".flag", ".hprof", ".phd", "hs_err_pid", "replay_pid", ".log", ".tmp", ".ps1", ".vbs");
     /** Sub-folders of the Krovex config folder that are caches or downloads, never settings. */
-    private static final List<String> KROVEX_PRIVATE_FOLDERS = List.of("update/", "sky-previews/", "lyrics-cache/", "lobby-servers/");
+    private static final List<String> KROVEX_PRIVATE_FOLDERS = List.of("update/", "sky-previews/", "lyrics-cache/", "lyrics-own/", "lobby-servers/", "sky-images/");
     /** Module values that are the player's own sharing choices (same list as the mod's share codes leave out). */
     private static final Map<String, List<String>> PRIVATE_MODULE_VALUES = Map.of(
-            "capes", List.of("online", "friends", "friendsServer", "friendsNotify"),
+            "capes", List.of("online", "friends", "friendsServer", "friendsNotify", "friendsAskNotify", "friendsRequestNotify", "partySky", "deletedSeen", "lobbyWalkIn"),
             "discord-rpc", List.of("server"));
     /** ui-settings.json keys that describe this PC's history, not a look or a setting. */
     private static final List<String> PRIVATE_UI_KEYS = List.of(
@@ -243,7 +244,10 @@ public final class KrovexPackExporter {
                 try {
                     optionsFileSplitter.writeSelected(installation.gameDirectory().resolve("options.txt"), tempOptions,
                             included.contains(ContentCategory.GAME_OPTIONS), included.contains(ContentCategory.KEYBINDS));
-                    writeEntry(zos, written, "overrides/options.txt", Files.readAllBytes(tempOptions));
+                    // Minecraft keeps the address of the last server in here too
+                    List<String> lines = new ArrayList<>(List.of(new String(Files.readAllBytes(tempOptions), StandardCharsets.UTF_8).split("\\R")));
+                    lines.removeIf(l -> l.startsWith("lastServer:"));
+                    writeEntry(zos, written, "overrides/options.txt", (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
                 } finally {
                     Files.deleteIfExists(tempOptions);
                 }
@@ -314,6 +318,16 @@ public final class KrovexPackExporter {
                     }
                     return Json.write(m, true).getBytes(StandardCharsets.UTF_8);
                 }
+                case "sky-presets.json" -> {
+                    // an imported picture is saved with its full path, and that path has the Windows user name in it
+                    Map<String, Object> m = Json.parseObject(new String(content, StandardCharsets.UTF_8));
+                    if (m.get("presets") instanceof List<?> presets) {
+                        List<Object> kept = new ArrayList<>();
+                        for (Object o : presets) if (!(o instanceof Map<?, ?> p) || p.get("imagePath") == null) kept.add(o);
+                        m.put("presets", kept);
+                    }
+                    return Json.write(m, true).getBytes(StandardCharsets.UTF_8);
+                }
                 default -> { return content; }
             }
         } catch (RuntimeException e) {
@@ -324,7 +338,7 @@ public final class KrovexPackExporter {
     private static boolean needsSanitizing(String entryName) {
         String base = "overrides/config/" + KROVEX_CONFIG + "/";
         return entryName.equals(base + "music-preferences.json") || entryName.equals(base + "ui-settings.json")
-                || entryName.equals(base + "modules.json");
+                || entryName.equals(base + "modules.json") || entryName.equals(base + "sky-presets.json");
     }
 
     /**

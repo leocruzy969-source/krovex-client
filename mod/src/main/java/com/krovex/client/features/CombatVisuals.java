@@ -31,6 +31,9 @@ public final class CombatVisuals {
 
     // ------------------------------------------------------------------ shield / totem
 
+    /** {@link #preview} of Shield Skins and Transparent Shield: a shield in your other hand, held and raised in turn. */
+    public static final String SHIELD_LOOK = "shieldlook";
+
     /** Which item the in-game size preview shows in your hands (SHIELD / TOTEM), or null when it is not open. */
     public static volatile String preview;
     /** Shield preview: show the shield raised (blocking). */
@@ -63,7 +66,7 @@ public final class CombatVisuals {
             PREVIEW_TOTEM = new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING);
 
     private static final net.minecraft.item.ItemStack PREVIEW_SWORD = new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_SWORD),
-            PREVIEW_GLINT = glinting();
+            PREVIEW_GLINT = glinting(), PREVIEW_TORCH = new net.minecraft.item.ItemStack(net.minecraft.item.Items.TORCH);
 
     private static net.minecraft.item.ItemStack glinting() {
         var sword = new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_SWORD);
@@ -76,13 +79,35 @@ public final class CombatVisuals {
         String p = preview;
         if (hand == net.minecraft.util.Hand.MAIN_HAND && "glint".equals(p)) return PREVIEW_GLINT;
         if (hand == net.minecraft.util.Hand.MAIN_HAND && "held".equals(p) && real.isEmpty()) return PREVIEW_SWORD;
-        if (SHIELD.equals(p)) return hand == net.minecraft.util.Hand.OFF_HAND ? PREVIEW_SHIELD : real;
+        if (SHIELD.equals(p) || SHIELD_LOOK.equals(p)) return hand == net.minecraft.util.Hand.OFF_HAND ? PREVIEW_SHIELD : real;
         if (TOTEM.equals(p)) return PREVIEW_TOTEM;
+        if ("torch".equals(p)) return hand == net.minecraft.util.Hand.MAIN_HAND && Stage.torchLit() ? PREVIEW_TORCH : net.minecraft.item.ItemStack.EMPTY;
+        if ("mace".equals(p)) return MaceColours.shown(hand == net.minecraft.util.Hand.MAIN_HAND ? MaceColours.DENSITY : MaceColours.BREACH);
+        if ("skins".equals(p)) return WeaponSkins.shown(hand);
         return real;
     }
 
     /** The shield preview fakes "using the off-hand item" so the shield is drawn raised. */
-    public static boolean fakeBlocking() { return previewBlocking && SHIELD.equals(preview); }
+    public static boolean fakeBlocking() {
+        return previewBlocking && SHIELD.equals(preview) || SHIELD_LOOK.equals(preview) && System.nanoTime() / 1_000_000L % 5000 >= 2500;
+    }
+
+    /** The shield that is only there for a preview: it counts as raised while {@link #fakeBlocking}. */
+    public static boolean previewShield(net.minecraft.item.ItemStack stack) { return stack == PREVIEW_SHIELD; }
+
+    /** The same shield on your figure in third person, picture only. */
+    public static void wearPreviewShield(net.minecraft.client.render.entity.state.PlayerEntityRenderState ps) {
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        if (!SHIELD_LOOK.equals(preview) || mc.player == null) return;
+        boolean left = ps.mainArm != net.minecraft.util.Arm.LEFT;
+        var pose = fakeBlocking() ? net.minecraft.client.render.entity.model.BipedEntityModel.ArmPose.BLOCK
+                : net.minecraft.client.render.entity.model.BipedEntityModel.ArmPose.ITEM;
+        if (left) ps.leftArmPose = pose; else ps.rightArmPose = pose;
+        var hand = left ? ps.leftHandItemState : ps.rightHandItemState;
+        hand.clear();
+        mc.getItemModelManager().updateForLivingEntity(hand, PREVIEW_SHIELD, left ? net.minecraft.item.ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                : net.minecraft.item.ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, mc.player);
+    }
 
     /** "Test pop": the totem animation (at the Pop size), its sound and particles, on your screen only. */
     public static void testPop() { testPop(true); }

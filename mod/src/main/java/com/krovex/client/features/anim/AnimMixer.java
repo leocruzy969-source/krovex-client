@@ -4,11 +4,12 @@ import org.joml.Quaternionf;
 
 /**
  * Puts one pose together from the chosen styles: standing, walking, running, sneaking, in the air, landing, water, ladder and
- * attack, each eased into the next. A choice of 0 is "Vanilla": that part of the movement keeps Minecraft's own pose.
+ * attack, each eased into the next; {@link HeldAnims} puts eating, drinking, maps, boats and riding on top. A choice of 0 is "Vanilla": that part of the movement keeps Minecraft's own pose.
  */
 public final class AnimMixer {
     /** The slots a player can choose a style for, in the order of {@link #choice}. */
-    public static final int IDLE = 0, WALK = 1, RUN = 2, SNEAK = 3, JUMP = 4, FALL = 5, LAND = 6, SWIM = 7, CLIMB = 8, ATTACK = 9, SLOTS = 10;
+    public static final int IDLE = 0, WALK = 1, RUN = 2, SNEAK = 3, JUMP = 4, FALL = 5, LAND = 6, SWIM = 7, CLIMB = 8, ATTACK = 9,
+            EAT = 10, DRINK = 11, MAP = 12, BOAT = 13, RIDE = 14, SLOTS = 15;
 
     /** Style per slot, 0 = Vanilla. */
     public final int[] choice = new int[SLOTS];
@@ -21,6 +22,7 @@ public final class AnimMixer {
 
     private final AnimRig rig = new AnimRig();
     private final AnimPose out = new AnimPose(), arms = new AnimPose();
+    private final HeldAnims held = new HeldAnims();
     private final Quaternionf with = new Quaternionf(), turned = new Quaternionf();
 
     /** The pose for {@code in}, starting from Minecraft's own {@code vanilla}. The result is reused on the next call. */
@@ -53,8 +55,10 @@ public final class AnimMixer {
         if (choice[SWIM] != 0) full = Math.max(full, water);
         if (choice[RUN] == 6) full = Math.max(full, ground * AnimRig.sat(in.move * 1.6f) * in.run);
         float size = AnimRig.mix(strength, 1, full);
-        if (size < 1) { arms.set(vanilla); arms.toward(out, size); return arms; }
-        return out;
+        AnimPose end = out;
+        if (size < 1) { arms.set(vanilla); arms.toward(out, size); end = arms; }
+        held.apply(end, in, choice, busyRight, busyLeft);                    // always in full: a hand must reach the mouth, the paddle, the reins
+        return end;
     }
 
     private void layer(AnimPose vanilla, AnimIn in, int slot, float w) {

@@ -25,6 +25,7 @@ public final class KxKeys {
         for (ModuleDefinition d : ModuleRegistry.all()) {
             if (d.id().equals("puddles")) continue;          // has its own key (PUDDLES_KEY) since 0.1.45
             if (d.id().equals("zoom")) continue;             // its key is the hold-to-zoom key (Zoom.KEY, U)
+            if (d.id().equals("freelook")) continue;         // its key is the key you hold (Freelook.KEY, Left Alt)
             KEYS.put(d.id(), KeyBindingHelper.registerKeyBinding(new KeyBinding(
                     "key.krovex-client.module." + d.id(), InputUtil.Type.KEYSYM,
                     d.id().equals("screenshot-tools") ? GLFW.GLFW_KEY_F7 : GLFW.GLFW_KEY_UNKNOWN, category)));
@@ -35,6 +36,7 @@ public final class KxKeys {
     public static KeyBinding binding(String moduleId) {
         if (moduleId.equals("puddles")) return KrovexClientMod.PUDDLES_KEY;
         if (moduleId.equals("zoom")) return com.krovex.client.features.Zoom.KEY;
+        if (moduleId.equals("freelook")) return com.krovex.client.features.Freelook.KEY;
         return KEYS.get(moduleId);
     }
 

@@ -43,6 +43,20 @@ public final class AnimIn {
     public int swings;
     /** Seconds standing still. */
     public float idle;
+    /** 0..1: eating, drinking, holding a map, rowing a boat, riding an animal. */
+    public float eat, drink, map, boat, ride;
+    /** Seconds since each of them began. The one of riding runs faster with the animal. */
+    public float eatTime, drinkTime, mapTime, rideTime;
+    /** The item is in the left hand. */
+    public boolean eatLeft, drinkLeft, mapLeft;
+    /** 0..1: the other hand is free to help (for a map: it is in the main hand and the other hand is empty). */
+    public float eatBoth, drinkBoth, mapBoth;
+    /** Turn of each paddle in radians (2 PI = one stroke) and 0..1 whether it moves. */
+    public float rowRight, rowLeft, pullRight, pullLeft;
+    /** How fast the animal goes: 0 = stands, 1 = gallop. */
+    public float rideSpeed;
+    /** 0 = no, 1 = sitting in or on something. */
+    public float seat;
     /** Where the player looks, radians: pitch down is positive, yaw compared to the body. The head must keep showing it. */
     public float lookPitch, lookYaw;
 }

@@ -26,6 +26,8 @@ public final class KeybindConflicts {
             if (binding != null) list.add(binding);
         }
         if (KrovexClientMod.PUDDLES_KEY != null) list.add(KrovexClientMod.PUDDLES_KEY);
+        if (Freelook.KEY != null) list.add(Freelook.KEY);
+        if (PartyDance.KEY != null) list.add(PartyDance.KEY);
         list.addAll(com.krovex.client.gui.kx.KxKeys.all().values());
         return list;
     }
@@ -42,7 +44,7 @@ public final class KeybindConflicts {
         var options = MinecraftClient.getInstance().options;
         if (options == null || key == null || key.equals(InputUtil.UNKNOWN_KEY)) return found;
         for (KeyBinding other : options.allKeys) {
-            if (other == self || other.isUnbound()) continue;
+            if (other == self || other.isUnbound() || self == Freelook.KEY && other.getId().equals(Freelook.OTHER_KEY)) continue;
             if (InputUtil.fromTranslationKey(other.getBoundKeyTranslationKey()).equals(key)) found.add(other);
         }
         return found;

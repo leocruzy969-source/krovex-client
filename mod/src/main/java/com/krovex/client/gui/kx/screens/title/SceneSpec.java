@@ -12,7 +12,8 @@ import java.util.Random;
  * values saved in ui-settings.json and share codes, so never rename one; the labels are what the editor shows.
  * There are two styles, and each remembers its own picks: "photo" ({@link ScenePhoto}, real screenshots: three lands, one
  * of four tree kinds) and "world" ({@link SceneWorld}, the built block world: every land, any mix of tree kinds, extras).
- * Time and weather are shared. {@link #terrainKey()} changes only when the landscape itself must be built again (another time or weather only takes a
+ * Time and weather are shared. While there are no screenshots at all ({@link ScenePhoto#any}) the editor only offers the
+ * block world. {@link #terrainKey()} changes only when the landscape itself must be built again (another time or weather only takes a
  * new picture of it; clouds are drawn live).
  */
 public record SceneSpec(String land, List<String> trees, int amount, String time, String weather,

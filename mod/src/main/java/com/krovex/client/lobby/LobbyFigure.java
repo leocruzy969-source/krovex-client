@@ -127,7 +127,9 @@ final class LobbyFigure {
         cape = p;
         if (p == null) return;
         bigCape = p.w > 64;
-        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) mesh.pixels[y * TEX + 64 + x] = 0xFF000000 | area(p, x, y, x + 1, y + 1, 64);
+        boolean holes = com.krovex.client.features.Capes.seeThrough(p.argb, p.w, p.h);      // the Fire Cape: gaps between its flames
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++)
+            mesh.pixels[y * TEX + 64 + x] = holes ? p.argb[y * 64 + x] : 0xFF000000 | area(p, x, y, x + 1, y + 1, 64);
         if (bigCape) for (int y = 0; y < BIG_H; y++) for (int x = 0; x < BIG_W; x++)
             mesh.pixels[(BIG_Y + y) * TEX + BIG_X + x] = 0xFF000000 | area(p, 1 + x / (float) BIG_N, 1 + y / (float) BIG_N, 1 + (x + 1) / (float) BIG_N, 1 + (y + 1) / (float) BIG_N, 64);
         mesh.pixelsVersion++;

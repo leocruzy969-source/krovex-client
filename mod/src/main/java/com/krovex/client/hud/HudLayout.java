@@ -19,7 +19,7 @@ public final class HudLayout {
     /** The HUD modules a layout switches on and off. */
     public static final List<String> MODULES = List.of("fps-counter", "ping", "coordinates", "player-ping", "potion-timers",
             "keystrokes", "cps-counter", "equipped-item-indicator", "armor-status", "item-counter", "clock",
-            "saturation", "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "party-hud");
+            "saturation", "combo-counter", "totem-pops", "reach-display", "direction-hud", "server-info", "party-hud", "inventory-hud");
     /**
      * Elements a layout only shows or hides (their "visible"), because their switch does more than draw on the HUD:
      * the music pill, the music card and the label of Toggle Sprint.

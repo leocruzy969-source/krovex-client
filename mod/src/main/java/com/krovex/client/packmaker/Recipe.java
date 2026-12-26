@@ -43,7 +43,9 @@ public final class Recipe {
                 // armor trim colours and Minecraft's text colour (since 0.1.312)
                 "trims", "vanilla", "textTint", "vanilla",
                 // Bedwars blocks: wool, terracotta and glass (since 0.1.314)
-                "bedwars", "vanilla"};
+                "bedwars", "vanilla",
+                // your skin as your totem: only the switch is kept, never the skin
+                "totemSkin", false};
         for (int i = 0; i < d.length; i += 2) DEF.put((String) d[i], d[i + 1] instanceof Integer n ? (Object) n.doubleValue() : d[i + 1]);
     }
 

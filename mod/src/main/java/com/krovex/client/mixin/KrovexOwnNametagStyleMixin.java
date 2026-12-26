@@ -34,6 +34,9 @@ abstract class KrovexOwnNametagStyleMixin {
             } catch (RuntimeException ignored) { }
             return;
         }
+        if (entity == mc.player) {
+            try { com.krovex.client.features.CombatVisuals.wearPreviewShield(state); } catch (RuntimeException ignored) { }
+        }
         if (entity != mc.player || state.displayName == null || !Features.on("own-nametag")) return;
         try {
             Text name = entity.getName();

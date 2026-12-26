@@ -2,6 +2,7 @@ package com.krovex.client.mixin;
 
 import com.krovex.client.features.Emotes;
 import com.krovex.client.features.PlayerAnims;
+import com.krovex.client.features.Sheathed;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,6 +24,9 @@ abstract class KrovexEmotePoseMixin {
     private void krovexEmotePose(BipedEntityRenderState state, CallbackInfo ci) {
         try {
             PlayerAnims.pose((BipedEntityModel<?>) (Object) this, state);
+        } catch (RuntimeException ignored) { }
+        try {
+            Sheathed.arm((BipedEntityModel<?>) (Object) this, state);
         } catch (RuntimeException ignored) { }
         try {
             Emotes.pose((BipedEntityModel<?>) (Object) this, state);

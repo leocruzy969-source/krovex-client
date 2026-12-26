@@ -125,6 +125,18 @@ extends JFrame {
                 query -> showInstances(query));
         this.add((Component)this.shell, "Center");
         installAccountsPopup();
+        com.krovex.launcher.ui.screens.PackInstalls.setHost(new com.krovex.launcher.ui.screens.PackInstalls.Host() {
+            @Override public InstallationStore store() { return installationStore; }
+            @Override public JFrame frame() { return MainWindow.this; }
+            @Override public void open(Installation installation) {
+                if ("explore".equals(activeTab)) instanceReturn = "explore";
+                openInstance(installation);
+            }
+            @Override public void changed() {
+                refreshLibraryIfShown();                       // the Explore tab's list of instances has a new one too
+                if (activeInstallation == null && "explore".equals(activeTab) && !"MODPACK".equals(exploreType)) showExplore();
+            }
+        });
         this.showLibrary();
     }
 
@@ -320,11 +332,44 @@ extends JFrame {
 
     /** Exit now, or (while a launch is preparing) hide the window and exit once the game has started. */
     private void closeLauncher() {
+        if (com.krovex.launcher.ui.screens.PackInstalls.running()) {        // a modpack is being installed or updated
+            boolean copying = InstancePage.anyCopying();
+            DeckAlert.confirm(this, copying ? "An instance is still being copied" : "A modpack is not finished yet",
+                    (copying ? "The copy is not finished yet." : "It is still being installed or updated.") + " Closing the launcher now cancels that. Nothing half finished stays behind.",
+                    "Cancel and close", "Keep going", false, () -> {
+                        com.krovex.launcher.ui.screens.PackInstalls.cancelAll();
+                        setVisible(false);
+                        long until = System.currentTimeMillis() + 20_000;      // it tidies up first
+                        exitLater(200, () -> {
+                            if (com.krovex.launcher.ui.screens.PackInstalls.running() && System.currentTimeMillis() < until) return;
+                            if (!InstancePage.anyLaunchPreparing()) System.exit(0);
+                        });
+                    });
+            return;
+        }
         if (!InstancePage.anyLaunchPreparing()) { System.exit(0); return; }
         setVisible(false);
-        new javax.swing.Timer(400, event -> {
+        exitLater(400, () -> {
             if (!InstancePage.anyLaunchPreparing()) System.exit(0);
-        }).start();
+        });
+    }
+
+    /** Runs while the closed window waits for its launches; {@link #comeBack} ends that. */
+    private javax.swing.Timer exitTimer;
+
+    private void exitLater(int every, Runnable check) {
+        if (exitTimer != null) exitTimer.stop();
+        exitTimer = new javax.swing.Timer(every, event -> check.run());
+        exitTimer.start();
+    }
+
+    /** To the front, also when it was minimized (maximized or not) or already closed and only waiting for a launch. */
+    private void comeBack() {
+        if (exitTimer != null) { exitTimer.stop(); exitTimer = null; }
+        setExtendedState(getExtendedState() & ~ICONIFIED);
+        setVisible(true);
+        toFront();
+        requestFocus();
     }
 
     /** Another account was chosen, added or removed: new name in the pill, and the page (Home's hint, Friends) again. */
@@ -380,18 +425,34 @@ extends JFrame {
         if (query != null) instancesPage.search(query);
     }
 
-    /** The Explore tab: asks which instance to install into (or to make a new one); inside an instance, Explore is direct. */
+    /** What the Explore tab looks for: "MOD", "RESOURCE", "SHADER" (these need an instance) or "MODPACK" (makes one). */
+    private String exploreType = "MOD";
+
+    private void exploreTypePicked(String type) {
+        exploreType = type;
+        showExplore();
+    }
+
+    /**
+     * The Explore tab: asks which instance to install into (or to make a new one); inside an instance, Explore is direct.
+     * Modpacks opens right away: every pack becomes a new instance.
+     */
     private void showExplore() {
         this.activeInstallation = null;
         this.activeInstancePage = null;
         selectTab("explore");
+        if ("MODPACK".equals(exploreType)) {
+            setCenter(com.krovex.launcher.ui.screens.PackInstalls.browse(this::exploreTypePicked, this::showLibrary));
+            return;
+        }
+        JComponent types = com.krovex.launcher.ui.screens.PackInstalls.typePills(exploreType, this::exploreTypePicked);
         if (installationStore.all().isEmpty()) {
-            setCenter(LauncherInstances.emptyExplore(this::openCreateInstanceDialog));
+            setCenter(LauncherInstances.emptyExplore(this::openCreateInstanceDialog, types));
             return;
         }
         setCenter(LauncherInstances.explorePicker(installationStore.all(), primaryInstanceId,
-                i -> { instanceReturn = "explore"; openInstanceAction(i, "explore"); selectTab("explore"); },
-                this::openCreateInstanceDialog));
+                i -> { instanceReturn = "explore"; openInstanceAction(i, "explore:" + exploreType); selectTab("explore"); },
+                this::openCreateInstanceDialog, types));
     }
 
     /** The Skins tab: change the active account's skin and cape. */
@@ -552,16 +613,49 @@ extends JFrame {
      */
     public void openImportFile(java.nio.file.Path file) {
         if (file == null) return;
-        if (getExtendedState() == ICONIFIED) setExtendedState(NORMAL);
-        setVisible(true);
-        toFront();
-        requestFocus();
+        comeBack();
         // a Create instance / Import window that is open but idle makes way for the new file (no stacked windows)
         for (java.awt.Window owned : getOwnedWindows())
             if (owned instanceof CreateInstanceDialog open && open.isShowing() && !open.importing()) open.dispose();
         CreateInstanceDialog dialog = createDialog();
         dialog.openImport(file);
         dialog.setVisible(true);
+    }
+
+    /**
+     * A desktop icon was double-clicked (see {@link QuickPlay}): opens the instance's page and starts it there, straight
+     * into the server when the icon has one.
+     */
+    public void playFromOutside(QuickPlay.Play play) {
+        comeBack();
+        Installation installation = installationStore.findById(play.instance()).orElse(null);
+        if (installation == null) {
+            DeckAlert.show(this, "This instance is gone", "The desktop icon belongs to an instance that is no longer in Krovex. You can delete the icon.", true);
+            return;
+        }
+        if (InstancePage.launchActive(installation.id())) {
+            if (!InstancePage.justLaunched(installation.id()))                     // else the icon was simply clicked twice
+                InstancePage.sayRunning(this, installation.name(), play.server());
+            return;
+        }
+        // a game that a launcher before this one started: this one only sees it at the files it keeps open
+        Thread.ofVirtual().name("krovex-icon-start").start(() -> {
+            boolean open = false;
+            try { open = InstanceCopy.busy(installation.gameDirectory()); }
+            catch (InterruptedException | RuntimeException ignored) { }
+            boolean running = open;
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (!running) startFromOutside(installation, play);
+                else DeckAlert.confirm(this, "Is Minecraft still open?", "Files of " + installation.name() + " are open in another program, usually Minecraft itself."
+                        + " Starting it twice can damage its worlds and settings.", "Start anyway", "Cancel", true, () -> startFromOutside(installation, play));
+            });
+        });
+    }
+
+    private void startFromOutside(Installation installation, QuickPlay.Play play) {
+        if (InstancePage.launchActive(installation.id()) || installationStore.findById(installation.id()).isEmpty()) return;
+        if (activeInstancePage == null || activeInstallation != installation || !activeInstancePage.isShowing()) openInstance(installation);
+        if (play.server() == null) activeInstancePage.triggerPlay(); else activeInstancePage.playServer(play.server());
     }
 
     /** Create instance, opened on its Import modpack step. */

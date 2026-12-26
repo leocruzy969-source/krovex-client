@@ -447,7 +447,8 @@ public final class PauseNew implements PauseLook {
         List<Row> rows = new ArrayList<>();
         if (options != null) rows.add(new Row("options", "Options", I_GEAR, KxHost.active(options), () -> KxHost.press(options)));
         if (worldOpts) rows.add(new Row("world", "World options", I_WORLD, true, () -> KxHost.later(() -> openWorldOptions(screen, mc))));
-        if (lan != null) rows.add(new Row("lan", "Host World", I_HOST, KxHost.active(lan), () -> KxHost.press(lan)));
+        if (sp) rows.add(new Row("lan", com.krovex.client.features.HostWorld.label(), I_HOST, true, () -> hostWorld(screen)));
+        else if (lan != null) rows.add(new Row("lan", "Open to LAN", I_HOST, KxHost.active(lan), () -> KxHost.press(lan)));
         if (adv != null) rows.add(new Row("adv", "Advancements", I_STAR, KxHost.active(adv), () -> KxHost.press(adv)));
         if (stats != null) rows.add(new Row("stats", "Statistics", I_STATS, KxHost.active(stats), () -> KxHost.press(stats)));
         rows.add(new Row("mods", "Modules", I_SLIDERS, true, () -> openMenu("Modules")));
@@ -476,7 +477,7 @@ public final class PauseNew implements PauseLook {
         if (!sub.isEmpty()) DeckType.draw(Style.P_SUB, DeckPauseKit.fit(Style.P_SUB, sub, w), x, y0 + fSub, P_TEXT_2);
         boolean paused = sp && !mc.getServer().isRemote();
         String bold = paused ? "Paused" : "Not paused";
-        String kind = !sp ? "Multiplayer" : paused ? "Singleplayer" : "LAN";
+        String kind = !sp ? "Multiplayer" : paused ? "Singleplayer" : com.krovex.client.features.HostWorld.hosting() ? "Hosting for friends" : "LAN";
         float sy = y0 + fStatus;
         int dot = paused ? 0xFFF5B942 : 0xFF3DD68C;
         DeckGfx.box(x, sy - 3, 6, 6, 3, Grad.solid(dot), 0, 0);
@@ -595,6 +596,9 @@ public final class PauseNew implements PauseLook {
             y += rh;
         }
     }
+
+    /** The Host World card over this pause screen; its small button does what Minecraft's own "Open to LAN" does. */
+    static void hostWorld(Screen pause) { KxHost.later(() -> com.krovex.client.gui.kx.screens.KxHostWorldScreen.open(pause)); }
 
     /** Labels in the More popup (the Krovex row is "Modules", so Mod Menu's own "Mods" keeps its plain name). */
     static String moreLabel(ClickableWidget w) {

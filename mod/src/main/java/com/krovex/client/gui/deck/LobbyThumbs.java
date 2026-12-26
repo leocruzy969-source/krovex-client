@@ -2,6 +2,7 @@ package com.krovex.client.gui.deck;
 
 import com.krovex.client.features.Capes;
 import com.krovex.client.features.Outfits;
+import com.krovex.client.features.SkyCloth;
 import com.krovex.client.gui.deck.LobbyCloset.Cloth;
 import com.krovex.client.gui.deck.LobbyCloset.Look;
 import com.krovex.client.gui.deck.LobbyPics.Px;
@@ -31,7 +32,10 @@ final class LobbyThumbs {
 
     private static List<String[]> skies() {
         List<String[]> out = new ArrayList<>();
-        for (SkyPreset p : SkyPresetStore.builtins()) if (!p.isVanilla() && !p.isImageSky()) out.add(new String[] {p.kind().name().toLowerCase(Locale.ROOT), p.name()});
+        for (SkyPreset p : SkyPresetStore.builtins()) {
+            String kind = p.kind().name().toLowerCase(Locale.ROOT);
+            if (SkyCloth.index(kind) >= 0) out.add(new String[] {kind, p.name()});      // newer skies are not on capes until the cape server knows them
+        }
         return out;
     }
 
@@ -71,9 +75,10 @@ final class LobbyThumbs {
 
     /** The side of a cape picture that others see. */
     private static Px front(int[] cape) {
-        int[] out = new int[160];
-        for (int y = 0; y < 16; y++) System.arraycopy(cape, (y + 1) * 64 + 1, out, y * 10, 10);
-        return new Px(10, 16, out);
+        int k = LobbyFigures.fine(cape), w = 10 * k, h = 16 * k;
+        int[] out = new int[w * h];
+        for (int y = 0; y < h; y++) System.arraycopy(cape, (y + k) * 64 * k + k, out, y * w, w);
+        return new Px(w, h, out);
     }
 
     static void wings(LobbyCloset c, int style, String sky, float cx, float cy, float size) {

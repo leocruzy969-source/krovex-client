@@ -81,4 +81,7 @@ public enum MusicApp {
     }
 
     static boolean browser(String source) { return BROWSER.owns(source); }
+
+    /** True when the current song comes from a browser, where "Artist - Song" can be its title. */
+    public static boolean webPlaying() { return current().videos() && browser(LocalMediaSession.get().source()); }
 }

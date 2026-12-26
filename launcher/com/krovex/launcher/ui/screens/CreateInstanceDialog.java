@@ -7,6 +7,7 @@ import com.krovex.launcher.network.LoaderCatalog;
 import com.krovex.launcher.network.VersionCatalogService;
 import com.krovex.launcher.ui.Glass;
 import com.krovex.launcher.ui.LauncherStyle;
+import com.krovex.launcher.ui.SettingsCopy;
 import com.krovex.launcher.ui.deck.Deck;
 import com.krovex.launcher.ui.deck.DeckButton;
 import com.krovex.launcher.ui.deck.DeckIcons;
@@ -80,6 +81,16 @@ extends JDialog {
     private JButton createButton;
     private boolean acknowledgedClientWarning;
     private List<MinecraftVersion> allVersions = List.of();
+    /** "Copy settings from"; null when there is no other instance with settings yet. */
+    private JComboBox<Source> copyFrom;
+    private JCheckBox copyGame;
+    private JCheckBox copyKrovex;
+    private JTextArea copyHint;
+
+    /** One choice of "Copy settings from"; {@code instance} null = start fresh. */
+    private record Source(Installation instance, String label, boolean game, boolean krovex) {
+        @Override public String toString() { return label; }
+    }
 
     public CreateInstanceDialog(Frame owner, KrovexTheme theme, InstallationStore installationStore, VersionCatalogService versionCatalog, LoaderCatalog loaderCatalog, Consumer<Installation> onCreated) {
         super(owner, "Create instance", true);
@@ -475,6 +486,7 @@ extends JDialog {
         panel.add(Box.createVerticalStrut(8));
         panel.add(nameField);
         addDivider(panel);
+        addCopySettings(panel);
         panel.add(sectionLabel("Instance color"));
         panel.add(Box.createVerticalStrut(8));
         panel.add(logoRow());
@@ -571,6 +583,75 @@ extends JDialog {
         return layout;
     }
 
+    /** "Copy settings from": which instance, and which of its settings. Left out while no instance has settings yet. */
+    private void addCopySettings(JPanel panel) {
+        List<Source> sources = new java.util.ArrayList<>();
+        installationStore.all().stream()
+                .sorted(java.util.Comparator.comparingLong(Installation::lastPlayedEpochMs).reversed())
+                .forEach(one -> {
+                    boolean game = SettingsCopy.hasGame(one), krovex = SettingsCopy.hasKrovex(one);
+                    if (game || krovex) sources.add(new Source(one, one.name() + "  \u00b7  " + one.minecraftVersion() + " " + loaderLabel(one.loader()), game, krovex));
+                });
+        if (sources.isEmpty()) return;
+        panel.add(sectionLabel("Copy settings from"));
+        copyFrom = new com.krovex.launcher.ui.deck.DeckComboBox<>();
+        styleField(copyFrom);
+        copyFrom.addItem(new Source(null, "Nothing, start fresh", false, false));
+        sources.forEach(copyFrom::addItem);
+        copyFrom.getAccessibleContext().setAccessibleName("Copy settings from");
+        panel.add(Box.createVerticalStrut(8));
+        panel.add(copyFrom);
+        panel.add(Box.createVerticalStrut(10));
+        JPanel parts = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        parts.setOpaque(false);
+        parts.setAlignmentX(LEFT_ALIGNMENT);
+        parts.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        copyGame = checkbox("Game settings");
+        copyKrovex = checkbox("Krovex settings");
+        copyGame.setToolTipText("Video, sound, controls, language, memory and window size");
+        copyKrovex.setToolTipText("Modules, HUD, themes, skies, keys and everything else in the Krovex menu");
+        parts.add(copyGame);
+        parts.add(Box.createHorizontalStrut(18));
+        parts.add(copyKrovex);
+        panel.add(parts);
+        panel.add(Box.createVerticalStrut(6));
+        copyHint = wrapText(" ", 13, false, Deck.muted());
+        panel.add(copyHint);
+        copyFrom.addActionListener(event -> {
+            Source source = copySource();
+            copyGame.setSelected(source.game());
+            copyKrovex.setSelected(source.krovex());
+            updateCopySettings();
+        });
+        updateCopySettings();
+        addDivider(panel);
+    }
+
+    private Source copySource() {
+        return copyFrom != null && copyFrom.getSelectedItem() instanceof Source source ? source : new Source(null, "", false, false);
+    }
+
+    /** True when the version and loader picked now can run Krovex, so its settings are of use there. */
+    private boolean krovexRuns() {
+        return versionCombo == null || versionCombo.getItemCount() == 0
+                || com.krovex.launcher.launch.ManagedClientMod.supports(versionName(), selectedLoader);
+    }
+
+    private void updateCopySettings() {
+        if (copyFrom == null) return;
+        Source source = copySource();
+        boolean runs = krovexRuns();
+        copyGame.setEnabled(source.game());
+        copyKrovex.setEnabled(source.krovex() && runs);
+        String hint;
+        if (source.instance() == null) hint = "Pick an instance to take its settings with you.";
+        else if (!source.game()) hint = "This instance has no game settings yet.";
+        else if (!source.krovex()) hint = "This instance has no Krovex settings yet.";
+        else if (!runs) hint = "Krovex settings need Minecraft 1.21.11 with Fabric.";
+        else hint = "Mods, packs, worlds and servers are not copied.";
+        copyHint.setText(hint);
+    }
+
     private void addDivider(JPanel panel) {
         panel.add(Box.createVerticalStrut(15));
         JComponent divider = new JComponent() {
@@ -596,6 +677,7 @@ extends JDialog {
     }
 
     private void updatePreview() {
+        updateCopySettings();
         if (previewName == null) return;
         String name = nameField.getText().strip();
         previewName.setText(name.isEmpty() ? defaultName() : name);
@@ -756,6 +838,8 @@ extends JDialog {
         box.setSelectedIcon(tickIcon(true, box));
         box.setRolloverIcon(tickIcon(false, box));
         box.setRolloverSelectedIcon(tickIcon(true, box));
+        box.setDisabledIcon(tickIcon(false, box));
+        box.setDisabledSelectedIcon(tickIcon(true, box));
         box.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) { box.repaint(); }
             @Override public void focusLost(java.awt.event.FocusEvent event) { box.repaint(); }
@@ -770,6 +854,7 @@ extends JDialog {
             public void paintIcon(Component c, Graphics graphics, int x, int y) {
                 Graphics2D g = Glass.aa(graphics);
                 g.translate(x, y);
+                if (!owner.isEnabled()) g.setComposite(java.awt.AlphaComposite.SrcOver.derive(.4f));
                 if (on) {
                     g.setPaint(new GradientPaint(0, 0, Deck.c(0xFFA78BFA), 14, 20, Deck.c(0xFF6D28D9)));
                     g.fill(Deck.round(0, 0, 20, 20, 6));
@@ -985,7 +1070,42 @@ extends JDialog {
         Installation installation = this.installationStore.create(name, version.id(), this.selectedLoader);
         defaults.accept(installation);
         installation.setLogoId(this.selectedLogoId);
+        Source source = copySource();
+        boolean game = source.game() && copyGame.isSelected();
+        boolean krovex = source.krovex() && copyKrovex.isSelected() && krovexRuns();
+        if (game) SettingsCopy.launcherSettings(source.instance(), installation);
         this.installationStore.save();
+        if (!game && !krovex) {
+            finish(installation);
+            return;
+        }
+        importing = true;                                      // the window stays until the files are there
+        createButton.setEnabled(false);
+        createButton.setText("Copying settings\u2026");
+        new SwingWorker<List<String>, Void>() {
+            @Override protected List<String> doInBackground() {
+                return SettingsCopy.run(source.instance(), installation, game, krovex);
+            }
+
+            @Override protected void done() {
+                List<String> failed;
+                try {
+                    failed = get();
+                } catch (Exception error) {
+                    failed = List.of("the settings");
+                }
+                importing = false;
+                finish(installation);
+                if (failed.isEmpty()) return;
+                String names = String.join(", ", failed.subList(0, Math.min(3, failed.size())))
+                        + (failed.size() > 3 ? " and " + (failed.size() - 3) + " more" : "");
+                com.krovex.launcher.ui.DeckAlert.show(getOwner(), "Some settings were not copied",
+                        installation.name() + " is ready to play, but this could not be copied from " + source.instance().name() + ": " + names + ".", true);
+            }
+        }.execute();
+    }
+
+    private void finish(Installation installation) {
         this.onCreated.accept(installation);
         this.dispose();
     }

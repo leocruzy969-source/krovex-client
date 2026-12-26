@@ -26,6 +26,19 @@ final class ProjectDetailsView extends JPanel {
     record Description(String text, boolean html, List<String> tags, List<String> loaders, List<String> images) {}
     record Version(String title, String release, String compatibility) {}
 
+    /** What the version rows of a modpack need from Explore. */
+    interface PackRows {
+        boolean installed(ModrinthPacks.PackVersion version);
+        boolean busy();
+        void install(ModrinthPacks.PackVersion version);
+    }
+
+    // a modpack (no instance to install into): the version Install takes, shown in the aside
+    private ModrinthPacks.PackVersion target;
+    private final DeckText targetName = new DeckText("Finding the newest version\u2026", Deck.sans(500, 14), Color.WHITE);
+    private final JPanel targetChips = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+    private final JPanel versionPage = new JPanel(new BorderLayout());
+
     private final JTextPane description = document();
     private final JPanel reading = new ReadingPanel();
     private final JTextPane versions = document();
@@ -46,7 +59,9 @@ final class ProjectDetailsView extends JPanel {
         reading.setOpaque(false);
         reading.add(description, BorderLayout.CENTER);
         pageHolder.add(DeckScroll.of(reading), "description");
-        pageHolder.add(DeckScroll.of(versions), "versions");
+        versionPage.setOpaque(false);
+        versionPage.add(DeckScroll.of(versions));
+        pageHolder.add(versionPage, "versions");
         DeckCard readingCard = new DeckCard(new BorderLayout()).pad(6, 6, 6, 6);
         readingCard.add(pageHolder);
         PillGroup tabs = new PillGroup(40, key -> pages.show(pageHolder, key));
@@ -77,14 +92,15 @@ final class ProjectDetailsView extends JPanel {
         rail.add(Box.createVerticalStrut(8));
         rail.add(left(DeckText.wrap(summary.startsWith("<") ? "" : summary, Deck.sans(400, 12.5f), Deck.text2(), 4).lineGap(1.45f)));
         rail.add(Box.createVerticalStrut(14));
-        rail.add(left(new DeckText("INSTALL INTO", Deck.mono(400, 10, .2f), Deck.muted())));
+        boolean pack = instance == null;
+        rail.add(left(new DeckText(pack ? "MAKES A NEW INSTANCE" : "INSTALL INTO", Deck.mono(400, 10, .2f), Deck.muted())));
         rail.add(Box.createVerticalStrut(6));
-        rail.add(left(new DeckText(instance, Deck.sans(500, 14), Color.WHITE)));
+        rail.add(left(pack ? targetName : new DeckText(instance, Deck.sans(500, 14), Color.WHITE)));
         rail.add(Box.createVerticalStrut(6));
-        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        JPanel chips = pack ? targetChips : new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         chips.setOpaque(false);
-        chips.add(new DeckChip(version));
-        chips.add(new DeckChip(loader));
+        chips.add(new DeckChip(pack ? "\u2026" : version));
+        if (!pack) chips.add(new DeckChip(loader));
         chips.setBorder(BorderFactory.createEmptyBorder(0, -5, 0, 0));
         rail.add(left(chips));
         rail.add(Box.createVerticalStrut(16));
@@ -103,7 +119,147 @@ final class ProjectDetailsView extends JPanel {
         add(aside, BorderLayout.EAST);
 
         showDescription(new Description(summary + "\n\nLoading project description\u2026", false, List.of(), List.of(), List.of()));
-        showVersions(List.of(), "Loading compatible versions\u2026");
+        showVersions(List.of(), pack ? "Loading versions\u2026" : "Loading compatible versions\u2026");
+    }
+
+    // ------------------------------------------------------------------ modpacks
+
+    /** The version the Install button takes; null = none fits the filters (the Versions tab still has the others). */
+    void packTarget(ModrinthPacks.PackVersion version, String minecraft, String loader) {
+        target = version;
+        targetChips.removeAll();
+        if (version == null && minecraft == null && loader == null) {
+            targetName.setText("No version to install");
+            status.setText("This pack has no versions yet.");
+        } else if (version == null) {
+            targetName.setText("No version for your filters");
+            status.setText("Nothing for " + (minecraft == null ? "" : "Minecraft " + minecraft + (loader == null ? "" : " and "))
+                    + (loader == null ? "" : PackInstalls.loaderName(loader)) + ". Pick another one under Versions.");
+        } else {
+            targetName.setText("Version " + version.number());
+            targetName.setToolTipText(version.name());
+            targetChips.add(new DeckChip(PackInstalls.newest(version.gameVersions())));
+            for (String name : version.loaders().stream().filter(l -> !l.equals("mrpack")).limit(2).toList()) {
+                targetChips.add(new DeckChip(PackInstalls.loaderName(name)));
+            }
+            if (!krovexReady(version)) status.setText("Krovex Client needs Minecraft 1.21.11 on Fabric, so this pack runs without its menu and modules.");
+        }
+        targetChips.revalidate();
+        targetChips.repaint();
+        targetName.repaint();
+    }
+
+    /** The versions could not be asked: nothing to install until the page is opened again. */
+    void packFailed() {
+        targetName.setText("Versions not loaded");
+        status.setText("Check your connection and open the pack again.");
+        targetChips.removeAll();
+        targetChips.revalidate();
+        targetChips.repaint();
+    }
+
+    ModrinthPacks.PackVersion packTarget() { return target; }
+
+    private static boolean krovexReady(ModrinthPacks.PackVersion version) {
+        return PackInstalls.krovexReady(version.gameVersions(), version.loaders());
+    }
+
+    /** Install, Installing or Open instance (the progress itself is on the card in the corner). */
+    void packState(boolean working, boolean made) {
+        install.setText(working ? "Installing\u2026" : made ? "Open instance" : "Install");
+        install.icon(working || !made ? "down" : "arrowRight");
+        install.look(working ? Deck.Look.NORMAL : Deck.Look.PRIMARY);
+        install.setEnabled(!working && (made || target != null));
+        install.setToolTipText(made ? "Open the instance made from this pack. Versions can install another copy." : null);
+    }
+
+    /** The Versions tab of a modpack: one row per version, each with its own Install. */
+    void showPackVersions(List<ModrinthPacks.PackVersion> all, PackRows rows) {
+        JScrollPane before = versionPage.getComponentCount() > 0 && versionPage.getComponent(0) instanceof JScrollPane p ? p : null;
+        int at = before == null ? 0 : before.getVerticalScrollBar().getValue();
+        DeckScroll.Body list = new DeckScroll.Body(null);
+        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
+        if (all.isEmpty()) {
+            DeckText none = DeckText.wrap("This pack has no versions to install.", Deck.sans(400, 13), Deck.text2(), 2);
+            none.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+            list.add(left(none));
+        }
+        boolean first = true;
+        for (ModrinthPacks.PackVersion version : all.stream().limit(80).toList()) {
+            list.add(new VersionRow(version, rows, !first));
+            first = false;
+        }
+        JScrollPane scroll = DeckScroll.of(list);
+        versionPage.removeAll();
+        versionPage.add(scroll);
+        versionPage.revalidate();
+        versionPage.repaint();
+        SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(at));
+    }
+
+    /** "12.3.0  RELEASE", "1.21.11 . Fabric . 2026-12-19", Install / Installed. */
+    private static final class VersionRow extends JPanel {
+        private final boolean line;
+        private final DeckText title, meta;
+        private final JComponent chips, action;
+
+        VersionRow(ModrinthPacks.PackVersion version, PackRows rows, boolean line) {
+            super(null);
+            this.line = line;
+            setOpaque(false);
+            setAlignmentX(LEFT_ALIGNMENT);
+            title = new DeckText(version.number().isBlank() ? version.name() : version.number(), Deck.sans(500, 14.5f, -.01f), Color.WHITE);
+            title.setToolTipText(version.name());
+            String games = version.gameVersions().size() > 4
+                    ? String.join(", ", version.gameVersions().subList(0, 4)) + " +" + (version.gameVersions().size() - 4)
+                    : String.join(", ", version.gameVersions());
+            String loaders = String.join(", ", version.loaders().stream().filter(l -> !l.equals("mrpack")).map(PackInstalls::loaderName).toList());
+            String day = version.date().length() >= 10 ? version.date().substring(0, 10) : version.date();
+            meta = new DeckText(games + (loaders.isEmpty() ? "" : "  \u00b7  " + loaders) + "  \u00b7  " + day, Deck.mono(400, 11, 0), Deck.muted());
+            meta.setToolTipText(String.join(", ", version.gameVersions()));
+            JPanel tags = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+            tags.setOpaque(false);
+            if (!version.isRelease()) tags.add(new DeckChip(version.type()).caps());
+            if (krovexReady(version)) {
+                DeckChip ready = new DeckChip("Krovex").caps().accent();
+                ready.setToolTipText("Krovex Client works on this version");
+                tags.add(ready);
+            }
+            chips = tags;
+            if (rows.installed(version)) {
+                action = new DeckChip("Installed").caps().live();
+            } else {
+                DeckButton install = new DeckButton("Install", Deck.Look.NORMAL, () -> rows.install(version)).icon("down").height(30).fontSize(12.5f).padX(13);
+                install.getAccessibleContext().setAccessibleName("Install version " + version.number());
+                install.setEnabled(!rows.busy());
+                action = install;
+            }
+            for (JComponent part : new JComponent[] {title, chips, meta, action}) add(part);
+        }
+
+        @Override public Dimension getPreferredSize() { return new Dimension(200, 58); }
+        @Override public Dimension getMinimumSize() { return new Dimension(0, 58); }
+        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, 58); }
+
+        @Override public void doLayout() {
+            Dimension a = action.getPreferredSize(), c = chips.getPreferredSize();
+            int right = getWidth() - 14 - a.width;
+            action.setBounds(right, (getHeight() - a.height) / 2, a.width, a.height);
+            int room = Math.max(20, right - 12 - 16);
+            boolean tags = chips.getComponentCount() > 0 && room > c.width + 90;
+            chips.setVisible(tags);
+            int tw = Math.min(title.getPreferredSize().width, room - (tags ? c.width : 0));
+            title.setBounds(16, 9, tw, 20);
+            chips.setBounds(16 + tw + 3, 9, c.width, 20);
+            meta.setBounds(16, 32, room, 16);
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            if (!line) return;
+            Graphics2D g = Deck.aa(graphics);
+            Deck.divider(g, 10, 0, getWidth() - 20);
+            g.dispose();
+        }
     }
 
     private static JComponent left(JComponent c) {
@@ -131,6 +287,7 @@ final class ProjectDetailsView extends JPanel {
             if (!project.html()) {
                 value = value.replaceAll("!\\[([^]]*)]\\([^)]+\\)", "$1")
                         .replaceAll("\\[([^]]+)]\\([^)]+\\)", "$1")
+                        .replaceAll("\\[([^]]+)]\\[[^]]*]", "$1")
                         .replaceFirst("^[-*]\\s+", "\u2022 ");
             }
             append(description, value + "\n", heading);

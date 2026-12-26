@@ -16,6 +16,8 @@ final class SettingsUi {
     static final String IC_MENU = "M3 4h18v16H3zM3 9h18M9 9v11";
     static final String IC_PAUSE = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM10 9v6M14 9v6";
     static final String IC_ACCESS = "M2 12c2.5-4.5 6-7 10-7s7.5 2.5 10 7c-2.5 4.5-6 7-10 7s-7.5-2.5-10-7zM12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6z";
+    static final String IC_PRIVACY = "M12 3l7 3v5c0 4.500-3 8-7 10c-4-2-7-5.500-7-10V6zM9 12l2 2 4-4";
+    static final String IC_BELL = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4";
     static final String IC_SHARE = "M4 13v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M12 3v12M8 7l4-4 4 4";
     static final String IC_SEARCH = "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-4-4";
     static final String IC_CLOSE = "M7 7l10 10M17 7L7 17";

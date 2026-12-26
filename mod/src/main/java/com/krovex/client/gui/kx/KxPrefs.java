@@ -43,6 +43,8 @@ public final class KxPrefs {
     public int accentRgb = -1;
     public boolean reduceAnimations, reduceBlur, largerText, highContrast, colourBlind;
     public boolean clickSounds = true, customMenu = true, customChat = true, playIntro = true;
+    /** The loading screen at the start of the game: a key of screens.intro.IntroStyle. */
+    public String introStyle = "gate";
     public int menuScale = 100;         // 80..130 step 5
     public int backgroundOpacity = 100; // menu panel opacity, 0..100
     public boolean sidebarCompact;
@@ -175,6 +177,7 @@ public final class KxPrefs {
             p.customMenu = bool(m, "customMenu", true);
             p.customChat = bool(m, "customChat", true);
             p.playIntro = bool(m, "playIntro", true);
+            if (m.get("introStyle") instanceof String is && com.krovex.client.gui.kx.screens.intro.IntroStyle.valid(is)) p.introStyle = is;
             p.menuScale = Math.clamp(Math.round(num(m, "menuScale", 100) / 5f) * 5, 80, 130);
             p.backgroundOpacity = Math.clamp(num(m, "backgroundOpacity", 100), 0, 100);
             p.sidebarCompact = bool(m, "sidebarCompact", false);
@@ -238,6 +241,7 @@ public final class KxPrefs {
         m.put("customMenu", customMenu);
         m.put("customChat", customChat);
         m.put("playIntro", playIntro);
+        m.put("introStyle", introStyle);
         m.put("menuScale", menuScale);
         m.put("backgroundOpacity", backgroundOpacity);
         m.put("sidebarCompact", sidebarCompact);

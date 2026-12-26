@@ -55,12 +55,12 @@ final class LobbyChat {
         return true;
     }
 
-    /** {@code live} = the invite (its address) that can still be joined, "" = none. */
-    void draw(String uuid, String name, List<Message> list, String live, float x, float y, float w, float h, Join join) {
+    /** {@code first} = what is written there before the first message. {@code live} = the invite (its address) that can still be joined, "" = none. */
+    void draw(String uuid, String name, String first, List<Message> list, String live, float x, float y, float w, float h, Join join) {
         this.x = x; this.y = y; this.w = w; this.h = h;
         layout(uuid, list, Math.min(440, w * .68f));
         if (rows.isEmpty()) {
-            empty(I_CHAT, "No messages yet", "Say hi to " + name + ". Messages are kept for 7 days.", x + w / 2, y + h / 2, w - 80);
+            empty(I_CHAT, "No messages yet", first, x + w / 2, y + h / 2, w - 80);
             return;
         }
         up.target = Math.clamp(up.target, 0, Math.max(0, total - h));
@@ -222,7 +222,7 @@ final class LobbyChat {
             }
             boolean block = next != null && next.mine() == m.mine() && next.at() - m.at() < TOGETHER && next.id() != firstNew && !LobbyOutbox.waiting(m.id())
                     && day.equals(Instant.ofEpochMilli(next.at()).atZone(zone).toLocalDate());
-            List<String> lines = m.invite() ? List.of() : wrap(m.text(), maxW - 26);
+            List<String> lines = m.invite() ? List.of() : wrap(Style.L_FIELD, m.text(), maxW - 26);
             float bw = INVITE_W;
             if (!m.invite()) { bw = 0; for (String s : lines) bw = Math.max(bw, DeckType.width(Style.L_FIELD, s)); bw += 26; }
             Row r = new Row(null, m.mine(), lines, m.text(), bw, m.invite() ? INVITE_H : lines.size() * LINE + 2 * PAD, TIME.format(at), !block, m.invite(), m.id(), total);
@@ -246,12 +246,12 @@ final class LobbyChat {
     }
 
     /** DeckType.wrap breaks at spaces only: one very long word is cut into pieces. */
-    private static List<String> wrap(String s, float maxW) {
+    static List<String> wrap(Style st, String s, float maxW) {
         List<String> out = new ArrayList<>();
-        for (String l : DeckType.wrap(Style.L_FIELD, s, maxW)) {
-            while (l.length() > 1 && DeckType.width(Style.L_FIELD, l) > maxW) {
+        for (String l : DeckType.wrap(st, s, maxW)) {
+            while (l.length() > 1 && DeckType.width(st, l) > maxW) {
                 int n = l.length() - 1;
-                while (n > 1 && DeckType.width(Style.L_FIELD, l.substring(0, n)) > maxW) n--;
+                while (n > 1 && DeckType.width(st, l.substring(0, n)) > maxW) n--;
                 if (n > 1 && Character.isHighSurrogate(l.charAt(n - 1))) n--;
                 out.add(l.substring(0, n));
                 l = l.substring(n);

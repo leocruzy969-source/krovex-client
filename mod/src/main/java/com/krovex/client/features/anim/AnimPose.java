@@ -20,6 +20,16 @@ public class AnimPose {
         for (int i = 0; i < 6; i++) { at[i].set(o.at[i]); turn[i].set(o.turn[i]); length[i] = o.length[i]; }
     }
 
+    /** Left and right swapped. */
+    public final void mirror() {
+        for (int i = 0; i < 6; i++) { at[i].x = -at[i].x; Quaternionf q = turn[i]; q.set(q.x, -q.y, -q.z, q.w); }
+        for (int i = RIGHT_ARM; i <= RIGHT_LEG; i += 2) {
+            Vector3f a = at[i]; at[i] = at[i + 1]; at[i + 1] = a;
+            Quaternionf t = turn[i]; turn[i] = turn[i + 1]; turn[i + 1] = t;
+            float l = length[i]; length[i] = length[i + 1]; length[i + 1] = l;
+        }
+    }
+
     /** All parts from here toward {@code o} by {@code w} (0 = stay, 1 = there). */
     public final void toward(AnimPose o, float w) { for (int i = 0; i < 6; i++) toward(i, o, w); }
 

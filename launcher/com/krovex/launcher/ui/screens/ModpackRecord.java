@@ -57,11 +57,16 @@ final class ModpackRecord {
             collect(folder, keys);
             if (folder != null) collect(folder.resolve(".krovex-disabled"), keys);
         }
+        save(installation.gameDirectory(), packName == null || packName.isBlank() ? installation.name() : packName, keys);
+    }
+
+    /** Notes down the pack's name and the keys of its files. */
+    static void save(Path gameDirectory, String packName, Set<String> keys) throws IOException {
         List<String> lines = new ArrayList<>();
         String name = packName == null ? "" : packName.replaceAll("[\\r\\n]+", " ").strip();
-        lines.add("name=" + (name.isEmpty() ? installation.name() : name));
+        lines.add("name=" + (name.isEmpty() ? "Modpack" : name));
         lines.addAll(keys);
-        Files.write(installation.gameDirectory().resolve(FILE), lines, StandardCharsets.UTF_8);
+        Files.write(gameDirectory.resolve(FILE), lines, StandardCharsets.UTF_8);
     }
 
     private static void collect(Path folder, Set<String> keys) {
@@ -88,7 +93,7 @@ final class ModpackRecord {
             "\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
 
     /** A file name without its version: "sodium-fabric-0.8.14+mc1.21.11.jar" and "...-0.8.15..." give the same. */
-    private static String stem(String key) {
+    static String stem(String key) {
         int slash = key.indexOf('/');
         String name = key.substring(slash + 1).replaceFirst("\\.(jar|zip)$", "").replaceFirst("[-_ +]v?\\d.*$", "");
         return key.substring(0, slash + 1) + (name.isEmpty() ? key.substring(slash + 1) : name);
@@ -201,6 +206,7 @@ final class ModpackRecord {
     /** "Unlink modpack": the files stay, the instance just stops treating them as a pack. */
     static boolean unlink(Path gameDirectory) {
         try {
+            ModrinthPacks.unlink(gameDirectory);                                  // no pack, no pack updates
             return Files.deleteIfExists(gameDirectory.resolve(FILE));
         } catch (IOException error) {
             return false;

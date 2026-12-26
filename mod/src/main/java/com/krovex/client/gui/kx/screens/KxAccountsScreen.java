@@ -267,7 +267,7 @@ public final class KxAccountsScreen extends Screen {
             };
         } else {                                                       // nobody is signed in just because this window opened
             v.krovexLine = "Not in use";
-            v.krovexDetail = "Connects by itself when you wear a cosmetic or turn on Friends.";
+            v.krovexDetail = "Connects by itself when you wear a cosmetic, use Player Animations or turn on Friends.";
             v.krovexDot = 0xFF9CA3AF;
         }
         v.joinDiscord = act(() -> Util.getOperatingSystem().open(URI.create(KxCrashScreen.DISCORD)));

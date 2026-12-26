@@ -1,0 +1,238 @@
+{
+ "fps": 30,
+ "in": 60,
+ "out": 36,
+ "fade": 0.35,
+ "line": {
+  "y": 0.9,
+  "w": 0.12
+ },
+ "word": false,
+ "layers": [
+  {
+   "file": "base.jpg",
+   "role": "base"
+  },
+  {
+   "file": "ember1.jpg",
+   "role": "light",
+   "tint": "#9052FF",
+   "strength": 1.4,
+   "rect": [
+    0.27083,
+    0.25926,
+    0.3125,
+    0.55556
+   ],
+   "breathe": [
+    0.72,
+    3.6,
+    0.0
+   ],
+   "rest": 0.71429
+  },
+  {
+   "file": "ember2.jpg",
+   "role": "light",
+   "tint": "#9052FF",
+   "strength": 1.4,
+   "rect": [
+    0.16667,
+    0.14815,
+    0.5625,
+    0.77778
+   ],
+   "breathe": [
+    0.72,
+    3.6,
+    -0.17
+   ],
+   "rest": 0.71429
+  },
+  {
+   "file": "ember3.jpg",
+   "role": "light",
+   "tint": "#9052FF",
+   "strength": 1.4,
+   "rect": [
+    0.10417,
+    0.07407,
+    0.64583,
+    0.92593
+   ],
+   "breathe": [
+    0.72,
+    3.6,
+    -0.34
+   ],
+   "rest": 0.71429
+  },
+  {
+   "file": "moon.jpg",
+   "role": "light",
+   "tint": "#AEBBFF",
+   "strength": 1.0,
+   "rect": [
+    0.125,
+    0.03704,
+    0.875,
+    0.96296
+   ],
+   "breathe": [
+    0.34,
+    7.9,
+    0.5
+   ]
+  },
+  {
+   "file": "stones1.jpg",
+   "role": "light",
+   "tint": "#B9BEE6",
+   "strength": 1.0,
+   "rect": [
+    0.0,
+    0.0,
+    0.875,
+    1.0
+   ],
+   "move": [
+    0.0008,
+    0.003,
+    5.3,
+    0.0
+   ]
+  },
+  {
+   "file": "stones2.jpg",
+   "role": "light",
+   "tint": "#B9BEE6",
+   "strength": 1.0,
+   "rect": [
+    0.02083,
+    0.0,
+    0.83333,
+    1.0
+   ],
+   "move": [
+    -0.001,
+    0.0027,
+    6.7,
+    0.5
+   ]
+  },
+  {
+   "file": "prog.jpg",
+   "role": "prog",
+   "order": "order.png",
+   "tint": "#8F3CFF",
+   "strength": 1.0,
+   "breathe": [
+    0.1,
+    4.3,
+    0.1
+   ]
+  },
+  {
+   "file": "hot.jpg",
+   "role": "prog",
+   "order": "order_hot.png",
+   "tint": "#999EFF",
+   "strength": 1.0,
+   "breathe": [
+    0.22,
+    3.6,
+    0.0
+   ]
+  }
+ ],
+ "dots": [
+  {
+   "n": 22,
+   "rect": [
+    0.33,
+    0.24,
+    0.22,
+    0.36
+   ],
+   "size": [
+    0.0036,
+    0.0078
+   ],
+   "rise": [
+    0.022,
+    0.055
+   ],
+   "drift": 0.004,
+   "tint": "#8F78D8",
+   "alpha": 0.85,
+   "twinkle": 0
+  },
+  {
+   "n": 14,
+   "rect": [
+    0.45,
+    0.3,
+    0.2,
+    0.42
+   ],
+   "size": [
+    0.003,
+    0.0066
+   ],
+   "rise": [
+    0.026,
+    0.06
+   ],
+   "drift": 0.004,
+   "tint": "#8F78D8",
+   "alpha": 0.8,
+   "twinkle": 0
+  },
+  {
+   "n": 30,
+   "rect": [
+    0.26,
+    0.2,
+    0.42,
+    0.6
+   ],
+   "size": [
+    0.0016,
+    0.0034
+   ],
+   "rise": [
+    0.035,
+    0.09
+   ],
+   "drift": 0.008,
+   "tint": "#C79BFF",
+   "alpha": 0.95,
+   "twinkle": 1.9
+  },
+  {
+   "n": 30,
+   "rect": [
+    0.04,
+    0.05,
+    0.92,
+    0.85
+   ],
+   "size": [
+    0.0011,
+    0.0022
+   ],
+   "rise": [
+    0.006,
+    0.02
+   ],
+   "drift": 0.014,
+   "tint": "#8FA0E8",
+   "alpha": 0.5,
+   "twinkle": 4.7
+  }
+ ],
+ "drift": [
+  0.0,
+  0.0
+ ]
+}

@@ -356,7 +356,7 @@ final class ModUpdates {
         return out;
     }
 
-    private static Map<?, ?> primaryFile(Map<?, ?> version) {
+    static Map<?, ?> primaryFile(Map<?, ?> version) {
         List<Map<?, ?>> files = objects(version.get("files"));
         for (Map<?, ?> file : files) {
             if (Boolean.TRUE.equals(file.get("primary"))) return file;
@@ -364,16 +364,16 @@ final class ModUpdates {
         return files.isEmpty() ? Map.of() : files.get(0);
     }
 
-    private static Map<?, ?> hashes(Map<?, ?> file) {
+    static Map<?, ?> hashes(Map<?, ?> file) {
         return file.get("hashes") instanceof Map<?, ?> map ? map : Map.of();
     }
 
-    private static String text(Map<?, ?> map, String key) {
+    static String text(Map<?, ?> map, String key) {
         Object value = map.get(key);
         return value == null ? "" : value.toString();
     }
 
-    private static List<Map<?, ?>> objects(Object value) {
+    static List<Map<?, ?>> objects(Object value) {
         List<Map<?, ?>> out = new ArrayList<>();
         if (value instanceof List<?> list) {
             for (Object item : list) {
@@ -606,7 +606,7 @@ final class ModUpdates {
     }
 
     /** Ids a jar declares (Fabric, Quilt, Forge, NeoForge), plus what it "provides"; with {@code nested} also its bundled jars. */
-    private static Set<String> modIds(Path jar, boolean nested) {
+    static Set<String> modIds(Path jar, boolean nested) {
         Set<String> ids = new java.util.HashSet<>();
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             var entries = archive.entries();
@@ -670,6 +670,7 @@ final class ModUpdates {
 
     private static final String UNDO_FOLDER = ".krovex-update-undo";
     private static final String UNDO_LIST = "undo.txt";
+    private static final String UNDO_STATE = ".krovex-state";
     private static final Pattern UNDO_NAME = Pattern.compile("[^\\\\/:*?\"<>|\\t\\r\\n]{1,200}");
 
     /** What "Undo last update" would put back: when the run was and how many files it changed. */
@@ -695,7 +696,42 @@ final class ModUpdates {
 
         private String relative(Path folder) {
             Path absolute = folder.toAbsolutePath().normalize();
+            if (absolute.equals(gameDirectory)) return ".";                       // a file in the game folder itself
             return absolute.startsWith(gameDirectory) ? gameDirectory.relativize(absolute).toString().replace('\\', '/') : null;
+        }
+
+        /** Where {@link #keep} and {@link #take} put a file of {@code folder}. */
+        Path backup(Path folder, String name) {
+            return directory.resolve(relative(folder)).normalize().resolve(name);
+        }
+
+        /** Moves the old file away (a modpack update has many files, copying each would take long). Throws when it is in use. */
+        synchronized void take(Path old) throws IOException {
+            Path target = backup(old.getParent(), old.getFileName().toString());
+            Files.createDirectories(target.getParent());
+            Files.move(old, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        /** A file of the game folder that goes back as it was once the whole run is undone (what the launcher noted down). */
+        synchronized void state(String name, String text) throws IOException {
+            Path folder = directory.resolve(UNDO_STATE);
+            Files.createDirectories(folder);
+            Files.writeString(folder.resolve(name), text, StandardCharsets.UTF_8);
+        }
+
+        /** The new file that takes the place of one already noted as removed. */
+        synchronized void replaced(Path folder, String oldName, String newName, String project) {
+            lines.remove(relative(folder) + "\t" + oldName + "\t\t");
+            record(folder, oldName, newName, project);
+        }
+
+        /** Forgets what was noted so far (the kept files stay), the list is written again by the caller. */
+        synchronized void restart() { lines.clear(); }
+
+        /** The run failed and everything is back in place: nothing to undo. */
+        synchronized void abandon() {
+            lines.clear();
+            finish();
         }
 
         /** Copies the old file away. False = no copy, the file is then left out of the undo list (the update goes on). */
@@ -712,7 +748,7 @@ final class ModUpdates {
             }
         }
 
-        /** {@code oldName} empty = a file this run added (a mod a new version needed). */
+        /** {@code oldName} empty = a file this run added (a mod a new version needed), {@code newName} empty = one it removed. */
         synchronized void record(Path folder, String oldName, String newName, String project) {
             String relative = relative(folder);
             if (relative == null || relative.isEmpty()) return;
@@ -787,10 +823,11 @@ final class ModUpdates {
                 restored++;
             } else {
                 left.add(line);
-                problems.add((part.length > 2 ? part[2] : line) + ": " + problem);
+                problems.add((part.length > 2 ? part[2].isEmpty() ? part[1] : part[2] : line) + ": " + problem);
             }
         }
         if (left.isEmpty()) {
+            putStateBack(game, info.directory().resolve(UNDO_STATE));
             deleteTree(info.directory());
             try { Files.deleteIfExists(game.resolve(UNDO_FOLDER)); } catch (IOException ignored) { /* not empty */ }
         } else {
@@ -799,14 +836,29 @@ final class ModUpdates {
         return new UndoResult(restored, problems);
     }
 
+    private static void putStateBack(Path game, Path state) {
+        for (String name : List.of(ModpackRecord.FILE, ModrinthPacks.FILE, ModrinthPacks.UNDONE)) {
+            try {
+                if (Files.isRegularFile(state.resolve(name))) {
+                    Files.copy(state.resolve(name), game.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException ignored) {
+                // the files themselves are back; only the pack's version number is then wrong
+            }
+        }
+    }
+
     /** Null = done, otherwise the reason this one file was left alone. */
     private static String undoOne(Path game, Path run, String relative, String oldName, String newName, String project) {
-        if (!UNDO_NAME.matcher(newName).matches() || (!oldName.isEmpty() && !UNDO_NAME.matcher(oldName).matches())) return "unreadable entry";
+        if (newName.isEmpty() ? oldName.isEmpty() : !UNDO_NAME.matcher(newName).matches()) return "unreadable entry";
+        if (!oldName.isEmpty() && !UNDO_NAME.matcher(oldName).matches()) return "unreadable entry";
         Path folder = game.resolve(relative).normalize();
         Path kept = run.resolve(relative).normalize();
-        if (relative.isBlank() || !folder.startsWith(game) || folder.equals(game) || !kept.startsWith(run)) return "unreadable entry";
-        Path current = Files.isRegularFile(folder.resolve(newName)) ? folder.resolve(newName)
-                : Files.isRegularFile(folder.resolve(newName + ".disabled")) ? folder.resolve(newName + ".disabled") : null;
+        if (relative.isBlank() || !folder.startsWith(game) || (folder.equals(game) && !relative.equals(".")) || !kept.startsWith(run)) return "unreadable entry";
+        // a removed file may be there again (Minecraft writes missing settings files anew): the kept one takes its place
+        String here = !newName.isEmpty() ? newName : oldName.endsWith(".disabled") ? oldName.substring(0, oldName.length() - ".disabled".length()) : oldName;
+        Path current = Files.isRegularFile(folder.resolve(here)) ? folder.resolve(here)
+                : Files.isRegularFile(folder.resolve(here + ".disabled")) ? folder.resolve(here + ".disabled") : null;
         try {
             if (oldName.isEmpty()) {                                           // a mod the run added
                 if (current != null && !isKrovexClient(current) && !trash(current)) return "could not be moved to the Recycle Bin";
@@ -865,7 +917,8 @@ final class ModUpdates {
     }
 
     /** Drops the launcher's side files of a file that is gone. */
-    private static void forget(Path folder, String name) {
+    static void forget(Path folder, String name) {
+        if (name.isEmpty()) return;
         try {
             Files.deleteIfExists(folder.resolve(".krovex-projects").resolve(name + ".txt"));
             Files.deleteIfExists(folder.resolve(".krovex-icons").resolve(name + ".png"));
@@ -874,7 +927,7 @@ final class ModUpdates {
         }
     }
 
-    private static void deleteTree(Path root) {
+    static void deleteTree(Path root) {
         if (!Files.exists(root)) return;
         try (var walk = Files.walk(root)) {
             for (Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);

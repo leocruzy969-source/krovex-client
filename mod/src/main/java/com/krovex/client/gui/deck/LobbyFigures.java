@@ -77,7 +77,8 @@ final class LobbyFigures {
 
     /** The moment of each emote that says most, {seconds, how far the figure is turned}, in the order of {@link Outfits#EMOTE_KEYS}. */
     private static final float[][] MOMENT = {{1.13f, 14}, {.62f, 24}, {.9f, 14}, {1.3f, 20}, {1.34f, 14}, {1.5f, 24}, {1.2f, 38}, {.6f, 14}, {.42f, 10}, {1.6f, 34}, {1.4f, 20}, {.6f, 14}, {.7f, 24}, {1.21f, 10},
-            {2.4f, 66}, {1f, 24}, {1.4f, 40}, {1.1f, 20}, {1.4f, 10}, {1f, -58}, {1.1f, -58}, {.86f, -58}};
+            {2.4f, 66}, {1f, 24}, {1.4f, 40}, {1.1f, 20}, {1.4f, 10}, {1f, -58}, {1.1f, -58}, {.86f, -58},
+            {1f, 20}, {2.25f, 16}, {1.5f, 24}, {1f, 14}};
 
     /** Somebody in the middle of an emote, on a square picture. */
     static Px emotePicture(int[] skin, boolean slim, int emote, int size) {
@@ -278,7 +279,7 @@ final class LobbyFigures {
         double fx = (x - b.x0) / (b.x1 - b.x0) * b.w, fy = (y - b.y0) / (b.y1 - b.y0) * b.h, fz = (z - b.z0) / (b.z1 - b.z0) * b.d;
         double u, v;
         if (b.cape) {                                                       // hangs the other way round: its front is behind you
-            u = axis == 2 ? dz < 0 ? 1 + b.w - fx : 12 + fx : axis == 0 ? .5 : 1 + b.w - fx;
+            u = axis == 2 ? dz < 0 ? 1 + b.w - fx : 12 + fx : axis == 0 ? dx > 0 ? 11.5 : .5 : (dy > 0 ? 1 : 11) + b.w - fx;
             v = axis == 1 ? .5 : 1 + fy;
         } else if (axis == 1) {
             u = b.u + b.d + (dy > 0 ? 0 : b.w) + fx;

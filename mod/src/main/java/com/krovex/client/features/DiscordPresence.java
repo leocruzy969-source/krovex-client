@@ -70,6 +70,7 @@ public final class DiscordPresence {
         else {
             var server = client.getCurrentServerEntry();
             if (server != null && server.isRealm()) details = "Playing on Realms";
+            else if (server != null && FriendWorld.is(server.address)) details = "Playing in a friend's world";
             else if (server != null && Features.flag(ID, "server", false) && server.address != null && !server.address.isBlank())
                 details = StreamerMode.hidesAddresses() ? "Playing Multiplayer" : "Playing on " + server.address;
             else details = "Playing Multiplayer";

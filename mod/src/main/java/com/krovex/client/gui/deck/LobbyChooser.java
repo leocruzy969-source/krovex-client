@@ -13,6 +13,7 @@ import com.krovex.client.lobby.LobbyPlaces;
 import com.krovex.client.lobby.LobbyPlaces.Place;
 import com.krovex.client.lobby.LobbyScene;
 import com.krovex.client.lobby.LobbyStage;
+import com.krovex.client.lobby.live.LobbyLive;
 import com.krovex.client.lobby.place.SpawnStore;
 import com.krovex.client.sky.SkyPreset;
 import com.krovex.client.sky.SkyPresetStore;
@@ -225,9 +226,16 @@ final class LobbyChooser {
         KxPrefs.get().save();
     }
 
+    /** Why the picture does not change now; {@code p} null = a sky. */
+    private static void shared(Place p) {
+        if (LobbyLive.visiting()) LobbyKit.toast("Saved for your own Lobby. You see it when you are home again.");
+        else if (p != null && LobbyPlaces.server(p.key()) && LobbyLive.hosting())
+            LobbyKit.toast("Server spawns stay on this PC. Everybody sees " + LobbyScene.LABELS[0] + " while your Lobby is open.");
+    }
+
     private static void pick(Place p, View s) {
         if (p.ready()) {
-            if (!p.key().equals(LobbyStage.get().scene())) LobbyStage.get().scene(p.key());
+            if (!p.key().equals(LobbyStage.get().scene())) { LobbyStage.get().scene(p.key()); shared(p); }
             return;
         }
         LobbyGames.Server server = listed(p);
@@ -281,7 +289,7 @@ final class LobbyChooser {
             SkyPreset p = s.skies.get(i);
             float ry = y + i / 3 * (ch + GAP);
             if (id(p).equals(s.sky)) pickedEnd = ry + ch;
-            if (SCROLL.sees(ry, ch)) LobbyPlaceCard.picture("lb:sky:" + id(p), name(p), x + i % 3 * (cw + GAP), ry, cw, ch, id(p).equals(s.sky), () -> SkyPresetStore.pick(id(p)), (px, py, pw, ph, r) -> sky(p, px, py, pw, ph, r));
+            if (SCROLL.sees(ry, ch)) LobbyPlaceCard.picture("lb:sky:" + id(p), name(p), x + i % 3 * (cw + GAP), ry, cw, ch, id(p).equals(s.sky), () -> { SkyPresetStore.pick(id(p)); shared(null); }, (px, py, pw, ph, r) -> sky(p, px, py, pw, ph, r));
         }
         y += (s.skies.size() + 2) / 3 * (ch + GAP) + 4;
         LobbyKit.button("lb:sky:all", "Sky settings", null, x, y, w, 36, Look.GLASS, () -> shell.screen(KxMenuScreen.open(shell.title(), "Sky")));

@@ -38,7 +38,10 @@ public final class SkyPresetStore {
                 SkyPreset.blackHole(), SkyPreset.lanterns(), SkyPreset.tempest(), SkyPreset.ribbonSky(),
                 SkyPreset.overcast(), SkyPreset.squall(), SkyPreset.majestic(), SkyPreset.brooding(),
                 SkyPreset.moonlitNight(), SkyPreset.bloodMoon(), SkyPreset.pastelDawn(), SkyPreset.clearDay(),
-                SkyPreset.cottonCandy(), SkyPreset.emberStorm(), SkyPreset.comet(), SkyPreset.polarNight());
+                SkyPreset.cottonCandy(), SkyPreset.emberStorm(), SkyPreset.comet(), SkyPreset.polarNight(),
+                SkyPreset.ringedGiant(), SkyPreset.orbitalRing(), SkyPreset.totalEclipse(), SkyPreset.shatteredMoon(),
+                SkyPreset.hyperspace(), SkyPreset.fireworks(), SkyPreset.starrySwirls(), SkyPreset.kaleidoscope(),
+                SkyPreset.forceField(), SkyPreset.jellyfishDrift(), SkyPreset.opalClouds(), SkyPreset.starAtlas());
     }
 
     public void initializeIfNeeded() {
@@ -52,7 +55,12 @@ public final class SkyPresetStore {
         }
         // add any built-in preset a saved config does not have yet (e.g. ones added in a newer version)
         for (SkyPreset builtin : builtins()) {
-            if (findById(builtin.id()).isEmpty()) { presets.add(builtin); changed = true; }
+            var saved = findById(builtin.id());
+            if (saved.isEmpty()) { presets.add(builtin); changed = true; }
+            else if (saved.get().isVanilla() && !builtin.isVanilla()) {      // an older Krovex did not know this sky and saved it as vanilla
+                presets.set(presets.indexOf(saved.get()), builtin);
+                changed = true;
+            }
         }
         // the storm used to ship dull grey colours; move those saved copies to the new palette
         var storm = findById("thunderclouds");

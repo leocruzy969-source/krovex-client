@@ -127,6 +127,9 @@ public final class SceneRenderer {
         catch (RuntimeException e) { packs = ""; }
     }
 
+    /** The packs of the last {@link #refreshPacks}. */
+    static String packs() { return packs; }
+
     private static ForkJoinPool pool(boolean quick) {
         ForkJoinPool p = quick ? fast : calm;
         if (p == null) {
@@ -159,6 +162,13 @@ public final class SceneRenderer {
         }
         if (key.equals(job) || key.equals(failed) || next != null && key.equals(next.key)) return;
         start(spec, key, fw, fh, cycle ? .70f : SceneLight.dayTime(spec.time()), false);
+    }
+
+    /** True when the finished picture of the current scene can be shown (the rough one that comes first does not count), or none will come. */
+    static boolean ready() {
+        SceneSpec spec = SceneSpec.current();
+        if (SceneSpec.photoStyle() && !ScenePhoto.missing(spec)) return ScenePhoto.picture(spec) != null;
+        return failed != null || shown != null && !shown.rough || next != null && !next.rough;
     }
 
     /** The part of a picture's key that says which scene it shows (after it come the screen size and the packs). */

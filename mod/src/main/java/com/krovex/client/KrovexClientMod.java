@@ -58,8 +58,7 @@ public final class KrovexClientMod implements ClientModInitializer {
     private static SpotifyAuthFlow spotifyAuthFlow;
     private static SpotifyNowPlayingClient spotifyNowPlayingClient;
     private static volatile SpotifyAuthFlow.SpotifySession spotifySession;
-    private static String loadedLyricsPath;
-    private static LrcLyrics loadedLyrics;
+    private static com.krovex.client.music.OwnLyrics ownLyrics;
 
     /**
      * The Krovex menu keybind -- default Right Shift, synced with Minecraft's own
@@ -94,6 +93,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         // the decision is written at once, so a brand-new instance closed mid-setup still shows the setup next time
         // (only Start playing / Skip setup set setupDone)
         if (ui.freshFile) { ui.setupDone = hadConfig; ui.save(); }
+        com.krovex.client.gui.kx.screens.intro.FilmPlayer.prepare();     // the loading screen's film: reads ahead while the other mods start
         com.krovex.client.gui.kx.DefaultSetup.schedule(hadConfig);   // brand-new instance: the shipped default setup (PvP)
         themeStore = new ThemeStore(KrovexConfigPaths.configDir());
         themeStore.setDefaultTheme(com.krovex.theme.ThemePresets::nightfall);   // shipped default theme of the client (the launcher keeps its own)
@@ -109,6 +109,8 @@ public final class KrovexClientMod implements ClientModInitializer {
         moduleStateStore.initializeIfNeeded();
 
         musicPreferences = MusicPreferences.load(KrovexConfigPaths.musicPreferencesFile());
+        ownLyrics = new com.krovex.client.music.OwnLyrics(KrovexConfigPaths.configDir().resolve("lyrics-own"));
+        moveOldLyrics();
         escapeMenuSettings = EscapeMenuSettings.load(KrovexConfigPaths.escapeMenuSettingsFile());
         popupPreference = PopupPreference.load(KrovexConfigPaths.popupPreferenceFile());
         stylePreference = com.krovex.client.config.StylePreference.load(KrovexConfigPaths.stylePreferenceFile());
@@ -143,6 +145,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.HandAnims.register(krovexCategory);
         com.krovex.client.features.MapViewer.register(krovexCategory);
         com.krovex.client.features.Emotes.register(krovexCategory);
+        com.krovex.client.features.PartyDance.register(krovexCategory);
         com.krovex.client.stats.CombatTracker.register();
         com.krovex.client.stats.ServersPlayed.register();
         com.krovex.client.gui.kx.KxKeys.register(krovexCategory);
@@ -152,6 +155,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.hud.HudLayouts.register(krovexCategory);
         com.krovex.client.features.DurabilityTooltip.register();
         com.krovex.client.features.FriendChat.register();
+        com.krovex.client.features.HostWorld.register();
         com.krovex.client.features.ServerNotes.register();
         com.krovex.client.lobby.place.SpawnCatcher.register();
         com.krovex.client.gui.kx.screens.KxSwap.registerAll();
@@ -180,6 +184,11 @@ public final class KrovexClientMod implements ClientModInitializer {
                                         })))));
         com.krovex.client.hud.PlayerPingTracker.register();
         com.krovex.client.features.CombatHud.register();
+        com.krovex.client.features.CleanExplosions.register();
+        com.krovex.client.features.LootBeams.register();
+        com.krovex.client.features.Sheathed.register();
+        com.krovex.client.features.WeaponSkins.register();
+        com.krovex.client.features.TotemEffects.register();
         com.krovex.client.features.AttackIndicator.register();
         com.krovex.client.features.TierTagger.register();
         com.krovex.client.features.InventoryTools.register();
@@ -187,6 +196,7 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.TntTimer.register();
         com.krovex.client.features.CobwebOutline.register();
         com.krovex.client.features.ClearGlass.register();
+        com.krovex.client.features.grass.BetterGrass.register();
         com.krovex.client.features.StreamerMode.register();
     }
 
@@ -226,8 +236,10 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.CapeSync.tick(client);
         com.krovex.client.features.EnderChestPreview.tick(client);
         com.krovex.client.features.Emotes.tick(client);
+        com.krovex.client.features.PartyDance.tick(client);
         com.krovex.client.features.Trails.tick(client);
         com.krovex.client.features.FriendChat.tickLauncherJoin(client);
+        com.krovex.client.features.HostWorld.tick(client);
         com.krovex.client.features.Friends.tick(client);
         com.krovex.client.features.Borderless.tick(client);
         com.krovex.client.features.CursorGuard.tick(client);
@@ -237,10 +249,20 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.ToggleSprint.tick(client);
         com.krovex.client.features.HitColour.tick(client);
         com.krovex.client.features.GlintColour.tick(client);
+        com.krovex.client.features.MaceColours.tick(client);
+        com.krovex.client.features.SkinTotem.tick(client);
         com.krovex.client.features.ProjectileTrails.tick(client);
         com.krovex.client.features.KillEffects.tick(client);
+        com.krovex.client.features.CleanExplosions.tick(client);
         com.krovex.client.features.ScreenshotTools.tick(client);
         com.krovex.client.features.Stage.tick(client);
+        com.krovex.client.features.LootBeams.tick(client);
+        com.krovex.client.features.Sheathed.tick(client);
+        com.krovex.client.features.WeaponSkins.tick(client);
+        com.krovex.client.features.TotemEffects.tick(client);
+        com.krovex.client.lobby.LobbyStage.tick();
+        com.krovex.client.lobby.live.LobbyLive.tick(client);
+        com.krovex.client.features.DynamicLights.tick(client);
         com.krovex.client.features.AttackIndicator.tick(client);
         com.krovex.client.features.TierTagger.tick(client);
         com.krovex.client.features.InventoryTools.tick(client);
@@ -248,6 +270,9 @@ public final class KrovexClientMod implements ClientModInitializer {
         com.krovex.client.features.TntTimer.tick(client);
         com.krovex.client.features.CobwebOutline.tick(client);
         com.krovex.client.features.ClearGlass.tick(client);
+        com.krovex.client.gui.kx.menu.SkinPreview.tick();
+        com.krovex.client.features.skin3d.SkinDraw.tick(client);
+        com.krovex.client.features.grass.BetterGrass.tick(client);
         com.krovex.client.features.StreamerMode.tick(client);
 
         if (musicPreferences.enabled()) com.krovex.client.music.LocalMediaSession.get().ensureRunning();
@@ -374,35 +399,88 @@ public final class KrovexClientMod implements ClientModInitializer {
     public static SpotifyNowPlayingClient spotifyNowPlayingClient() { return spotifyNowPlayingClient; }
 
     /**
-     * The lyrics imported for the current track, lazily (re)loaded whenever the
-     * {@link MusicPreferences#lyricsFilePath()} changes -- lets both HUD Lyrics and
-     * Sky Lyrics (which poll every frame) share one parsed copy instead of each
-     * re-reading the file off disk.
+     * The lyrics of the song playing now: the file imported for exactly this song, else what the automatic lookup
+     * finds. HUD lyrics, Sky lyrics, the Home card and the pause cards all ask here, every frame.
      */
     public static java.util.Optional<LrcLyrics> currentLyrics() {
-        String path = musicPreferences == null ? null : musicPreferences.lyricsFilePath();
-        if (path == null || path.isBlank()) {
-            loadedLyricsPath = null;
-            loadedLyrics = null;
-            // no imported file: look the playing song up by itself (can be switched off in the Music panel)
-            if (musicPreferences != null && musicPreferences.autoLyrics() && spotifyNowPlayingClient != null) {
-                var track = spotifyNowPlayingClient.currentTrack();
-                if (track.isPresent()) {
-                    return com.krovex.client.music.LyricsFetcher.lookup(track.get(),
-                            KrovexConfigPaths.configDir().resolve("lyrics-cache"));
-                }
-            }
-            return java.util.Optional.empty();
+        var track = playingSong();
+        if (track == null) return java.util.Optional.empty();
+        var own = ownLyrics.songFor(track, com.krovex.client.music.MusicApp.webPlaying());
+        if (own != null) {
+            var file = ownLyrics.lyrics(own);
+            if (file == null) return java.util.Optional.empty();           // being read, a moment
+            if (file.lyrics() != null) return java.util.Optional.of(file.lyrics());
         }
-        if (!path.equals(loadedLyricsPath)) {
+        // no file for this song (or a broken one): look it up by itself (can be switched off on the Music page)
+        if (!musicPreferences.autoLyrics()) return java.util.Optional.empty();
+        return com.krovex.client.music.LyricsFetcher.lookup(track, KrovexConfigPaths.configDir().resolve("lyrics-cache"));
+    }
+
+    /** The song playing (or paused) in the chosen app, null without one. */
+    public static com.krovex.client.music.SpotifyTrack playingSong() {
+        if (musicPreferences == null || ownLyrics == null || spotifyNowPlayingClient == null) return null;
+        return spotifyNowPlayingClient.currentTrack().filter(com.krovex.client.music.SpotifyTrack::hasTrack).orElse(null);
+    }
+
+    /** The lyrics file the player gave the song playing now, null without one. */
+    public static com.krovex.client.music.OwnLyrics.Song ownLyricsSong() {
+        var track = playingSong();
+        return track == null ? null : ownLyrics.songFor(track, com.krovex.client.music.MusicApp.webPlaying());
+    }
+
+    /** False when the file of that song cannot be read, so the automatic lookup is used. */
+    public static boolean ownLyricsWork(com.krovex.client.music.OwnLyrics.Song song) {
+        var file = ownLyrics.lyrics(song);
+        return file == null || file.lyrics() != null;
+    }
+
+    public static void removeOwnLyrics(com.krovex.client.music.OwnLyrics.Song song) { ownLyrics.remove(song); }
+
+    /**
+     * Gives a picked .lrc file to {@code song} (what played when the player pressed Import), else to what plays now, else to the
+     * song the file names. {@code say} gets the result on the game thread. Not for the game thread itself: it reads the file.
+     */
+    public static void importLyrics(java.nio.file.Path file, com.krovex.client.music.SpotifyTrack song, boolean web, java.util.function.BiConsumer<Boolean, String> say) {
+        com.krovex.client.music.OwnLyrics.Picked read = null;
+        String problem = "That file has no timed lyrics";
+        try {
+            read = com.krovex.client.music.OwnLyrics.read(file);
+        } catch (java.io.IOException | RuntimeException e) {
+            problem = "That file could not be opened";
+        }
+        var picked = read;
+        String wrong = problem;
+        net.minecraft.client.MinecraftClient.getInstance().execute(() -> {
+            if (picked == null) { say.accept(false, wrong); return; }
+            String title = song != null ? ownLyrics.add(picked, song, web) : ownLyrics.add(picked, playingSong(), com.krovex.client.music.MusicApp.webPlaying());
+            if (title == null) say.accept(false, "Play the song first, then import its lyrics");
+            else say.accept(true, "Lyrics added to " + (title.length() > 40 ? title.substring(0, 39).strip() + "\u2026" : title));
+        });
+    }
+
+    /** Up to 0.1.342 one imported file was used for every song: it moves over to its own song once, without a word. */
+    private static void moveOldLyrics() {
+        String path = musicPreferences.lyricsFilePath();
+        if (path == null || !ownLyrics.saves()) return;                      // not saved in this run: next start
+        Thread t = new Thread(() -> {                                        // the file can be on a drive that is gone or asleep
+            com.krovex.client.music.OwnLyrics.Picked read = null;
             try {
-                loadedLyrics = LrcLyrics.loadFromFile(java.nio.file.Path.of(path));
-                loadedLyricsPath = path;
-            } catch (Exception e) {
-                loadedLyrics = null;
-                loadedLyricsPath = path; // don't retry a broken/missing file every frame
+                if (!path.isBlank()) read = com.krovex.client.music.OwnLyrics.read(java.nio.file.Path.of(path));
+            } catch (java.nio.file.NoSuchFileException | java.nio.file.InvalidPathException e) {
+                // gone: so is the link
+            } catch (java.io.IOException | RuntimeException e) {
+                return;                                                      // locked right now: next start
             }
-        }
-        return java.util.Optional.ofNullable(loadedLyrics);
+            var picked = read;
+            var client = net.minecraft.client.MinecraftClient.getInstance();
+            if (client == null) return;
+            client.execute(() -> {
+                if (picked != null) ownLyrics.addOld(picked);
+                musicPreferences.setLyricsFilePath(null);
+                musicPreferences.save(KrovexConfigPaths.musicPreferencesFile());
+            });
+        }, "krovex-old-lyrics");
+        t.setDaemon(true);
+        t.start();
     }
 }

@@ -198,6 +198,7 @@ public final class KrovexHudOverlay {
             case "potion-timers" -> HudWidgets.potions(context, client, layout, editor);
             case "armor-status" -> HudWidgets.armor(context, client, layout, editor);
             case "item-counter" -> HudWidgets.items(context, client, layout, editor);
+            case "inventory-hud" -> InventoryHud.draw(context, client, layout, editor);
             case "toggle-sprint" -> HudWidgets.sprint(context, layout, editor);
             case "clock" -> HudWidgets.clock(context, layout);
             case "party-hud" -> HudWidgets.party(context, client, layout, editor);

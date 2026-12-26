@@ -23,13 +23,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *   check (the game's access token goes only to Mojang, the cape server gets a random one-time id and asks Mojang who
  *   joined with it). Offline accounts use /auth/offline: the Java offline UUID of the name plus a random secret kept in
  *   [user.home]/.krovex/offline-key.txt (first use claims the name, see {@link #account()});
- * - sends what you wear (cape, wings, hat, pet, trail) when it changes, and removes it when sharing is switched off;
+ * - sends what you wear (cape, wings, hat, pet, trail) and your Player Animations styles when they change, and removes them
+ *   when sharing is switched off;
  * - asks what the players around you wear, in batches of up to 100 ids, each answer kept for 5 minutes. This needs no
  *   sign-in and works whether or not you wear something yourself (switch "online" on the capes module);
  * - wearing nothing, it asks once per account and game start, on the first multiplayer world, whether the server still has
  *   something for you (taken off in the launcher or on the title screen). Only then does it sign in, to remove that;
  * - emotes: {@link #sendEmote} tells the server, {@link #emoteOf} says what a nearby Krovex player is doing (asked at
- *   most every 4 s, only while a player the server knows is within 48 blocks).
+ *   most every 4 s, only while a player the server knows is within 48 blocks; every 2 s for a minute after a dance near you began).
  * All requests run off the game thread; failures are quiet and retried later.
  */
 public final class CapeSync {
@@ -37,13 +38,16 @@ public final class CapeSync {
 
     /** The cape server; the system property is only for tests (point it at a dead address to see "Not connected"). */
     static final String BASE = System.getProperty("krovex.capeServer", "https://krovex-capes.krovex-capes.workers.dev");
-    private static final long KEEP_NS = 5 * 60_000_000_000L, RETRY_NS = 10 * 60_000_000_000L;
+    private static final long KEEP_NS = 5 * 60_000_000_000L, NEAR_NS = 60_000_000_000L, RIDE_NS = 20_000_000_000L, AGAIN_NS = 10 * 60_000_000_000L, RETRY_NS = 10 * 60_000_000_000L;
     private static final long SIGN_RETRY_NS = 60_000_000_000L;
     private static final long EMOTE_POLL_NS = 4_000_000_000L, DUO_POLL_NS = 1_000_000_000L, EMOTE_KEEP_NS = 8_000_000_000L, EMOTE_SERVER_NS = 6_000_000_000L;
+    /** Dances go on: the server keeps one for 30 s, so your own is sent again in time, and others' are asked for more often. */
+    private static final long DANCE_POLL_NS = 2_000_000_000L, DANCE_AGAIN_NS = 25_000_000_000L, DANCE_KEEP_NS = 32_000_000_000L, EMOTE_GAP_NS = 1_100_000_000L;
     private static final double EMOTE_RANGE_SQ = 48.0 * 48.0;
 
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
-    // uuid -> {cape (Integer), fetchedAt (Long), wings (Integer), hat (Integer), pet (Integer), trail (Integer), sky of the wings (Integer)}
+    // uuid -> {cape (Integer), fetchedAt (Long), wings (Integer), hat (Integer), pet (Integer), trail (Integer), sky of the wings (Integer),
+    //          Player Animations styles (int[] of PlayerAnims.parse, or null), Weapon Skins (WeaponSkins.Theirs, or null)}
     private static final Map<UUID, Object[]> CACHE = new ConcurrentHashMap<>();
     private static final Map<UUID, Emote> EMOTES = new ConcurrentHashMap<>();
     /** Players the cape server knows (= they use Krovex and share something): the Krovex Badge, and whose emotes are asked for. */
@@ -54,6 +58,8 @@ public final class CapeSync {
     /** When a lookup / sending your outfit last failed: each waits by itself, so a failed sign-in does not stop you seeing others. */
     private static volatile long failedAt, sendFailedAt;
     private static volatile String sent = "";               // what the server has for you ("" = unknown, else see outfit())
+    /** When the server last took your outfit. */
+    private static volatile long sentAt;
     private static long lastLookup;
     private static String lastWant = "";
     private static long wantSince;
@@ -152,7 +158,7 @@ public final class CapeSync {
             case NOT_CONNECTED -> "Not connected to Krovex: " + reason + ". Other players don't see your cosmetics and Friends can't load. "
                     + "Trying again in a minute.";
             case LOCAL_ONLY -> accountNote();
-            case SHARING_OFF -> "Turn sharing on to show your cosmetics to other Krovex players.";
+            case SHARING_OFF -> "Turn sharing on to show your cosmetics and animations to other Krovex players and to see theirs.";
         };
     }
 
@@ -169,9 +175,10 @@ public final class CapeSync {
 
     // ------------------------------------------------------------------------------------------------ outfits
 
-    /** True when you wear anything Krovex (cape, wings, hat, pet or trail). */
+    /** True when there is anything of yours to show: a cape, wings, hat, pet, trail, Player Animations styles or Weapon Skins. */
     static boolean wearsAnything() {
-        return Features.on("capes") || Outfits.myWings() > 0 || Outfits.myHat() > 0 || Outfits.myPet() > 0 || Outfits.myTrail() > 0;
+        return Features.on("capes") || Outfits.myWings() > 0 || Outfits.myHat() > 0 || Outfits.myPet() > 0 || Outfits.myTrail() > 0
+                || !PlayerAnims.wire().isEmpty() || !WeaponSkins.wire().isEmpty();
     }
 
     /** "Show mine and see others" is on (flag "online" on the capes module). Off = nobody's ids are looked up and nothing is sent. */
@@ -201,13 +208,27 @@ public final class CapeSync {
     /** Trail another player wears (index into Outfits.TRAIL_KEYS, 0 = none). */
     public static int trailOf(UUID id) { return cached(id, 5, 0); }
 
+    /** The Player Animations styles another player shares ({@link PlayerAnims#parse}), or null. Cheap: safe every tick. */
+    static int[] animsOf(UUID id) {
+        if (!sharing()) return null;
+        Object[] e = CACHE.get(id);
+        return e == null ? null : (int[]) e[7];
+    }
+
+    /** The Weapon Skins another player shares, or null. Cheap: safe every frame. */
+    static WeaponSkins.Theirs skinsOf(UUID id) {
+        if (!sharing()) return null;
+        Object[] e = CACHE.get(id);
+        return e == null ? null : (WeaponSkins.Theirs) e[8];
+    }
+
     /** True when the cape server knows this player (they use Krovex). Cheap: a set lookup, safe every frame. */
     public static boolean isKrovexUser(UUID id) { return id != null && sharing() && USERS.contains(id); }
 
     /** Remembers one answer of /outfits: {@code v} = what this player wears, anything but a map = not known there. */
     private static void keep(UUID id, Object v, long now) {
         if (!(v instanceof Map<?, ?> o)) {
-            CACHE.put(id, new Object[] {-1, now, 0, 0, 0, 0, SkyCloth.DEFAULT});
+            CACHE.put(id, new Object[] {-1, now, 0, 0, 0, 0, SkyCloth.DEFAULT, null, null});
             USERS.remove(id);
             return;
         }
@@ -215,7 +236,7 @@ public final class CapeSync {
         CACHE.put(id, new Object[] {o.get("cape") instanceof String c ? Capes.styleOf(c) : -1, now,
                 Outfits.indexOf(Outfits.WING_KEYS, o.get("wings")), Outfits.indexOf(Outfits.HAT_KEYS, o.get("hat")),
                 Outfits.indexOf(Outfits.PET_KEYS, o.get("pet")), Outfits.indexOf(Outfits.TRAIL_KEYS, o.get("trail")),
-                sky < 0 ? SkyCloth.DEFAULT : sky});
+                sky < 0 ? SkyCloth.DEFAULT : sky, PlayerAnims.parse(o.get("anim")), WeaponSkins.parse(o.get("skins"))});
         USERS.add(id);
     }
 
@@ -251,7 +272,7 @@ public final class CapeSync {
         return new int[] {(Integer) e[0], (Integer) e[2], (Integer) e[3], (Integer) e[4], (Integer) e[5], (Integer) e[6]};
     }
 
-    private static final String[] SLOTS = {"cape", "wings", "hat", "pet", "trail"};
+    private static final String[] SLOTS = {"cape", "wings", "hat", "pet", "trail", "anim", "skins"};
 
     /** What you wear, as the server stores it ("-" = nothing, "off" = sharing is switched off: the server forgets your emote too). */
     private static String outfit() {
@@ -261,7 +282,8 @@ public final class CapeSync {
         String w = Outfits.myWings() == Outfits.WING_SKY ? "sky-" + Capes.skyKind() : Outfits.WING_KEYS[Outfits.myWings()], h = Outfits.HAT_KEYS[Outfits.myHat()];
         int pet = Outfits.myPet(), trail = Outfits.myTrail();
         return cape + "|" + (w == null ? "" : w) + "|" + (h == null ? "" : h)
-                + "|" + (pet > 0 ? Outfits.PET_KEYS[pet] : "") + "|" + (trail > 0 ? Outfits.TRAIL_KEYS[trail] : "");
+                + "|" + (pet > 0 ? Outfits.PET_KEYS[pet] : "") + "|" + (trail > 0 ? Outfits.TRAIL_KEYS[trail] : "") + "|" + PlayerAnims.wire()
+                + "|" + WeaponSkins.wire();
     }
 
     private static String outfitJson(String want) {
@@ -283,11 +305,23 @@ public final class CapeSync {
      * startNanos = when it started (System.nanoTime clock, estimated from the server's age for other players).
      * seenNanos = when THIS game first learned about it (for other players up to ~4 s after the start: play the
      * animation from seenNanos if it should be shown in full, from startNanos if it should be in sync).
+     * untilNanos = forgotten then, if nothing new is heard about it.
      */
-    public record Emote(String key, int index, long startNanos, long seenNanos) {}
+    public record Emote(String key, int index, long startNanos, long seenNanos, long untilNanos) {}
 
     private static volatile long lastEmoteSent, lastEmotePoll, lastDuoPoll, emoteFailedAt;
     private static volatile boolean emoteBusy;
+    // what goes out about your own emote: always in order and only the newest (a "none" may never overtake the start)
+    private static final Object EMOTE_OUT = new Object();
+    private static String emoteNext;
+    private static int emoteNo;
+    private static volatile boolean emoteOut;
+    /** The dance the server has for you (null = not known there), whether it may still have one, and when to try again after a failure. */
+    private static volatile String danceThere;
+    private static boolean danceSent;
+    private static volatile long danceRetryAt;
+    private static int danceFails;
+    private static UUID emoteMe;
 
     /**
      * Starts an emote for you (key from Outfits.EMOTE_KEYS) or stops it (null, "" or "none"). Call on the game thread.
@@ -301,38 +335,103 @@ public final class CapeSync {
         int index = stop ? -1 : Outfits.emoteIndex(key);
         if (!stop && index < 0) return false;
         long now = System.nanoTime();
-        boolean had = me != null && EMOTES.containsKey(me);
+        boolean dance = !stop && EmotePoses.dance(index);
+        if (me == null && stop) me = emoteMe;                            // left the world in the middle of a dance
+        boolean had = danceSent || me != null && EMOTES.containsKey(me);
         if (me != null) {
             if (stop) EMOTES.remove(me);
-            else EMOTES.put(me, new Emote(key, index, now, now));
+            else EMOTES.put(emoteMe = me, new Emote(key, index, now, now, now + (dance ? Long.MAX_VALUE / 4 : EMOTE_KEEP_NS)));
         }
+        danceThere = null;
+        danceRetryAt = 0;
+        danceFails = 0;
+        if (stop) danceSent = false;
         if (!sharing() || localOnly()) return true;
         if (stop && !had) return true;                                   // nothing to stop on the server
-        if (!stop && now - lastEmoteSent < 1_100_000_000L) return true;  // the server takes one a second
+        if (!stop && now - lastEmoteSent < EMOTE_GAP_NS) {               // the server takes one a second
+            if (danceSent) post("none");                                 // but the dance before must not go on there
+            danceSent = false;
+            return true;                                                 // a dance is sent a moment later: keepDance
+        }
         if (!stop) lastEmoteSent = now;
-        String json = "{\"emote\":\"" + (stop ? "none" : key) + "\"}";
-        Thread.ofVirtual().start(() -> {
-            try { call("POST", "/emote", json); } catch (Exception ignored) { }
-        });
+        danceSent = dance;
+        post(stop ? "none" : key);
         return true;
+    }
+
+    /** Every tick while you dance: tells the server when it does not know yet, and again before it would forget it. */
+    static void keepDance(String key) {
+        if (!sharing()) { danceThere = null; return; }                    // switched on again: told at once
+        long now = System.nanoTime(), since = now - lastEmoteSent;
+        if (since < EMOTE_GAP_NS || emoteOut || key.equals(danceThere) && since < DANCE_AGAIN_NS) return;
+        if (danceRetryAt != 0 && now < danceRetryAt || localOnly()) return;
+        lastEmoteSent = now;
+        danceSent = true;
+        post(key);
+    }
+
+    /** A dance that was started in the Lobby (nobody ends it there) must not go on when you come into a world. */
+    static void endLobbyDance() { if (danceSent) sendEmote(null); }
+
+    /** Somebody who dances walked away: over here at once; the next answer of the server says whether they really go on. */
+    static void dropDance(UUID id) { EMOTES.remove(id); }
+
+    /** The server tells its time with every answer: takes it as the clock all dancers follow. */
+    private static void clock(HttpResponse<String> r, long sentMs, long sentNanos) {
+        long at = r.headers().firstValueAsLong("x-krovex-now").orElse(0);
+        if (at > 0) EmoteDuo.sync(at / 1e3, sentMs / 1e3, (System.nanoTime() - sentNanos) / 1e9);
+    }
+
+    private static void post(String key) {
+        synchronized (EMOTE_OUT) {
+            emoteNext = key;
+            emoteNo++;
+            if (emoteOut) return;
+            emoteOut = true;
+        }
+        Thread.ofVirtual().start(() -> {
+            while (true) {
+                String k;
+                int no;
+                synchronized (EMOTE_OUT) {
+                    k = emoteNext;
+                    no = emoteNo;
+                    emoteNext = null;
+                    if (k == null) { emoteOut = false; return; }
+                }
+                int code = 0;
+                try {
+                    HttpResponse<String> r = call("POST", "/emote", "{\"emote\":\"" + k + "\"}");
+                    if (r != null) code = r.statusCode();
+                } catch (Exception | LinkageError ignored) { }
+                synchronized (EMOTE_OUT) {
+                    if (no != emoteNo || !EmotePoses.dance(Outfits.emoteIndex(k))) continue;
+                    danceThere = code == 200 ? k : null;
+                    danceRetryAt = code == 200 ? 0 : System.nanoTime() + (code == 429 ? EMOTE_GAP_NS : code == 400 ? 60_000_000_000L
+                            : ++danceFails == 1 ? 3_000_000_000L : 15_000_000_000L);        // soon the first time: before others lose it
+                    if (code == 200) danceFails = 0;
+                }
+            }
+        });
     }
 
     /** The emote this player is doing right now (yourself included), or null. Cheap: safe to call every frame. */
     public static Emote emoteOf(UUID id) {
         if (id == null) return null;
         Emote e = EMOTES.get(id);
-        if (e == null) return null;
-        if (System.nanoTime() - e.seenNanos() > EMOTE_KEEP_NS) { EMOTES.remove(id, e); return null; }
+        if (e == null || !sharing() && !id.equals(emoteMe)) return null;
+        if (System.nanoTime() - e.untilNanos() > 0) { EMOTES.remove(id, e); return null; }
         return e;
     }
 
     /**
-     * Asks which nearby Krovex players are doing an emote (game thread, called from tick): everybody in range every 4 s, and
+     * Asks which nearby Krovex players are doing an emote (game thread, called from tick): everybody in range every 4 s
+     * (2 s for a minute after a dance began, so that starting and stopping shows soon), and
      * while your hand is up for a high five, handshake or fist bump only those in front of you, once a second.
      */
     private static void pollEmotes(MinecraftClient mc, long now) {
         if (emoteBusy) return;
-        boolean all = now - lastEmotePoll >= EMOTE_POLL_NS;
+        boolean all = now - lastEmotePoll >= (Emotes.danceNews(now) ? DANCE_POLL_NS : EMOTE_POLL_NS);
         if (!all && now - lastDuoPoll < DUO_POLL_NS || !sharing()) return;
         if (emoteFailedAt != 0 && now - emoteFailedAt < 60_000_000_000L) return;
         List<UUID> ask = Emotes.awaited(mc);
@@ -350,33 +449,43 @@ public final class CapeSync {
         emoteBusy = true;
         Thread.ofVirtual().start(() -> {
             try {
+                long sentMs = System.currentTimeMillis(), sentNanos = System.nanoTime();
                 HttpResponse<String> r = HTTP.send(request("/emotes").POST(HttpRequest.BodyPublishers.ofString(uuidsJson(ask))).build(),
                         HttpResponse.BodyHandlers.ofString());
                 if (r.statusCode() != 200) { emoteFailedAt = System.nanoTime(); return; }
                 emoteFailedAt = 0;
-                Map<String, Object> got = Json.parseObject(r.body());
-                long t = System.nanoTime();
-                for (UUID id : ask) {
-                    Emote old = EMOTES.get(id);
-                    Object v = got.get(id.toString().replace("-", ""));
-                    int index = v instanceof Map<?, ?> o ? Outfits.emoteIndex(o.get("emote")) : -1;
-                    if (index < 0) {
-                        // stopped (or never started): forget it unless the server would have dropped it by age anyway
-                        if (old != null && t - old.startNanos() < EMOTE_SERVER_NS) EMOTES.remove(id, old);
-                        continue;
-                    }
-                    Object age = ((Map<?, ?>) v).get("age_ms");
-                    long ageMs = age instanceof Number n ? Math.clamp(n.longValue(), 0L, 60_000L) : 0L;
-                    long start = t - ageMs * 1_000_000L;
-                    String key = Outfits.EMOTE_KEYS[index];
-                    // the same emote seen again (start within 1.5 s of what we have) keeps its first times
-                    if (old != null && old.key().equals(key) && Math.abs(old.startNanos() - start) < 1_500_000_000L) continue;
-                    EMOTES.put(id, new Emote(key, index, start, t));
-                }
+                clock(r, sentMs, sentNanos);
+                heard(ask, Json.parseObject(r.body()), System.nanoTime());
             } catch (Exception e) {
                 emoteFailedAt = System.nanoTime();
             } finally { emoteBusy = false; }
         });
+    }
+
+    /** One answer of /emotes about the players in {@code ask}, at {@code t}. */
+    static void heard(List<UUID> ask, Map<String, Object> got, long t) {
+        for (UUID id : ask) {
+            Emote old = EMOTES.get(id);
+            Object v = got.get(id.toString().replace("-", ""));
+            int index = v instanceof Map<?, ?> o ? Outfits.emoteIndex(o.get("emote")) : -1;
+            if (index < 0) {
+                // stopped (or never started): forget it unless the server would have dropped it by age anyway (a dance is over when it is gone there)
+                if (old != null && (EmotePoses.dance(old.index()) || t - old.startNanos() < EMOTE_SERVER_NS)) EMOTES.remove(id, old);
+                continue;
+            }
+            Object age = ((Map<?, ?>) v).get("age_ms");
+            long ageMs = age instanceof Number n ? Math.clamp(n.longValue(), 0L, 60_000L) : 0L;
+            long start = t - ageMs * 1_000_000L;
+            String key = Outfits.EMOTE_KEYS[index];
+            if (EmotePoses.dance(index)) {                        // sent again every 25 s: the same dance goes on
+                boolean goesOn = old != null && old.index() == index;
+                EMOTES.put(id, new Emote(key, index, goesOn ? old.startNanos() : start, goesOn ? old.seenNanos() : t, Math.max(start + DANCE_KEEP_NS, t + 5_000_000_000L)));
+                continue;
+            }
+            // the same emote seen again (start within 1.5 s of what we have) keeps its first times
+            if (old != null && old.key().equals(key) && Math.abs(old.startNanos() - start) < 1_500_000_000L) continue;
+            EMOTES.put(id, new Emote(key, index, start, t, t + EMOTE_KEEP_NS));
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ sign-in
@@ -394,15 +503,20 @@ public final class CapeSync {
 
     /** The game switched to another account: forget everything that belonged to the old one; the next use signs in again. */
     public static void accountChanged() {
+        forget();
+        Friends.accountChanged();
+    }
+
+    private static void forget() {
         token = null;
         account = Account.UNKNOWN;
         sent = "";
-        sharedOnce = woreOnce = false;
+        sharedOnce = woreOnce = danceSent = false;
+        danceThere = null;
         accountNo++;
         signFailedAt = 0;
         failedAt = 0;
         sendFailedAt = 0;
-        Friends.accountChanged();
     }
 
     /** The UUID Java gives an offline player of this name (MD5 name-based, version 3). */
@@ -418,9 +532,28 @@ public final class CapeSync {
                 || (name != null && me.equals(offlineUuid(name)));
     }
 
+    /** After {@link #deleteMe}: nobody signs in until Friends or sharing is switched on again ({@code GONE} = not even then, it is still running). */
+    private static final int OPEN = 0, WAIT = 1, GONE = 2;
+    private static volatile int shut;
+
     private static synchronized String signIn() {
         if (token != null) return token;
-        if (localOnly()) return null;
+        if (localOnly() || shut == GONE) return null;
+        if (shut == WAIT) {
+            if (!sharing() && !Friends.on()) return null;
+            shut = OPEN;
+        }
+        String mine = myId();
+        long gone = DeletedData.at(mine);
+        if (gone > 0) {
+            if ((long) Features.value("capes", DeletedData.SEEN, 0) != gone) {      // deleted in another instance: it is off here too
+                shut = WAIT;
+                because("you deleted your Krovex data");
+                MinecraftClient.getInstance().execute(() -> Privacy.deletedElsewhere(gone));
+                return null;
+            }
+            DeletedData.clear(mine);                    // it was off here, and you switched something on again
+        }
         long now = System.nanoTime();
         if (signFailedAt != 0 && now - signFailedAt < SIGN_RETRY_NS) return null;
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -596,6 +729,60 @@ public final class CapeSync {
         }
     }
 
+    /** The id the Krovex server knows this account under, 32 hex ("" = none). */
+    static String myId() {
+        var session = MinecraftClient.getInstance().getSession();
+        UUID id = session == null ? null : ownId(session, offline(session));
+        return id == null ? "" : id.toString().replace("-", "");
+    }
+
+    /**
+     * Deletes everything the server has about this account; "" = done, else a plain sentence. Blocking. From the question on nothing else signs in
+     * (another answer that comes back "not signed in" would make the account anew), and the caller ends it with {@link #deleteOver}.
+     */
+    static String deleteMe() {
+        if (localOnly()) return "The Krovex server has nothing about this account.";
+        int who = accountNo;
+        String mine = myId();
+        boolean done = false;
+        deleting = true;
+        try {
+            for (int i = 0; i < 100 && busy; i++) Thread.sleep(50);           // an outfit that is on its way would come back after it
+            for (int i = 0; i < 2; i++) {
+                String t = token();
+                if (t == null) {
+                    return localOnly() ? "The Krovex server has nothing about this account."
+                            : account == Account.UNREACHABLE ? accountNote() : "Could not sign in to the Krovex server. Try again in a moment.";
+                }
+                shut = GONE;
+                DeletedData.mark(mine);                 // before it is gone: other instances and the launcher must not sign in again
+                int code = HTTP.send(authed("DELETE", "/me", null, t), HttpResponse.BodyHandlers.ofString()).statusCode();
+                if (code == 401 && i == 0) { shut = OPEN; token = null; DeletedData.clear(mine); continue; }     // it ran out: once more with a new one
+                if (code == 404) return "The Krovex server can't do this yet. Nothing was deleted.";
+                if (code != 200) return "The Krovex server did not answer. Try again in a moment.";
+                if (who != accountNo) return "You switched to another account meanwhile. The data of the account before is deleted.";
+                done = true;
+                return "";
+            }
+            return "Could not sign in to the Krovex server. Try again in a moment.";
+        } catch (InterruptedException | java.io.IOException e) {
+            return "The Krovex server could not be reached. Try again in a moment.";
+        } finally {
+            if (!done) { shut = OPEN; DeletedData.clear(mine); }
+        }
+    }
+
+    private static volatile boolean deleting;
+
+    /** Game thread, after {@link #deleteMe} (and after Friends and sharing are off when it worked). */
+    static void deleteOver(boolean deleted) {
+        deleting = false;
+        if (!deleted) return;
+        forget();
+        EMOTES.clear();
+        shut = WAIT;
+    }
+
     /** An authorised request (signs in when needed, once more after a 401). Blocking; null = not signed in. */
     static HttpResponse<String> call(String method, String path, String json) throws Exception {
         String t = token();
@@ -664,11 +851,14 @@ public final class CapeSync {
         // wait until the outfit has stood still for a moment (dragging the custom cape colour changes it every frame)
         if (!want.equals(lastWant)) { lastWant = want; wantSince = now; }
         if (inWorld) pollEmotes(mc, now);
-        if (busy) return;
+        if (busy || deleting) return;
         boolean settled = now - wantSince > 1_200_000_000L;
         boolean mayRetry = sendFailedAt == 0 || now - sendFailedAt >= RETRY_NS;
         int who = accountNo;
-        if (settled && mayRetry && !want.equals(sent) && !localOnly()
+        // a second game of the same account (or a server that did not know animations or skins yet) can take your styles off: send them again now and then
+        boolean again = inWorld && want.equals(sent) && now - sentAt > AGAIN_NS && !mc.isInSingleplayer()
+                && (!PlayerAnims.wire().isEmpty() || !WeaponSkins.wire().isEmpty());
+        if (settled && mayRetry && (!want.equals(sent) || again) && !localOnly()
                 && maySend(want, inWorld, token != null, sent, own(), sharedOnce, woreOnce, account == Account.UNREACHABLE)) {
             busy = true;
             Thread.ofVirtual().start(() -> {
@@ -679,7 +869,7 @@ public final class CapeSync {
                                 HttpResponse.BodyHandlers.ofString()).statusCode();
                         if (who != accountNo) return;                 // switched account meanwhile: the new one sends its own
                         if (code == 401) token = null;
-                        else if (code == 200) sent = want;
+                        else if (code == 200) { sentAt = System.nanoTime(); sent = want; }
                         else sendFailedAt = System.nanoTime();
                     } else if (localOnly()) sent = want;
                     else sendFailedAt = System.nanoTime();
@@ -697,15 +887,22 @@ public final class CapeSync {
                 && !mc.isInSingleplayer();
         boolean offline = left && offline(mc.getSession());
         UUID me = left ? ownId(mc.getSession(), offline) : null;
-        List<UUID> ask = new ArrayList<>();
+        int max = me == null ? 100 : 99;                       // the server takes 100 ids
+        List<UUID> ask = new ArrayList<>(), ride = new ArrayList<>();
         for (var p : mc.world.getPlayers()) {
             if (p instanceof PreviewActor) continue;
             if (p == mc.player) continue;
             if (p.getUuid().version() != 4 && p.getUuid().version() != 3) continue;        // a server's own figure, not a player
             Object[] e = CACHE.get(p.getUuid());
-            if (e == null || now - (Long) e[1] > KEEP_NS) ask.add(p.getUuid());
-            if (ask.size() >= (me == null ? 100 : 99)) break;      // the server takes 100 ids
+            // players close by are asked about every minute, so a new cape or animation shows soon; when one of them is due, the
+            // others close by ride along in the same question: about one a minute, however many they are
+            boolean near = p.squaredDistanceTo(mc.player) < EMOTE_RANGE_SQ;
+            long age = e == null ? Long.MAX_VALUE : now - (Long) e[1];
+            if (age > (near ? NEAR_NS : KEEP_NS)) ask.add(p.getUuid());
+            else if (near && age > RIDE_NS) ride.add(p.getUuid());
+            if (ask.size() >= max) break;
         }
+        if (!ask.isEmpty()) for (UUID id : ride) { if (ask.size() >= max) break; ask.add(id); }
         if (ask.isEmpty() && me == null) return;
         busy = true;
         Thread.ofVirtual().start(() -> {

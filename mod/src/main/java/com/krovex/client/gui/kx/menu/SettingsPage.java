@@ -3,9 +3,16 @@ package com.krovex.client.gui.kx.menu;
 import com.krovex.client.KrovexClientMod;
 import com.krovex.client.KrovexConfigPaths;
 import com.krovex.client.config.PopupPreference;
+import com.krovex.client.features.CapeSync;
+import com.krovex.client.features.Features;
+import com.krovex.client.features.Friends;
+import com.krovex.client.features.Privacy;
+import com.krovex.client.gui.deck.LobbyTogether;
 import com.krovex.client.gui.kx.Kx;
 import com.krovex.client.gui.kx.KxBind;
 import com.krovex.client.gui.kx.KxPrefs;
+import com.krovex.client.gui.kx.screens.intro.FilmPreviewScreen;
+import com.krovex.client.gui.kx.screens.intro.IntroStyle;
 import com.krovex.client.gui.kx.screens.title.SceneTitle;
 import com.krovex.client.gui.kx.screens.title.TitleStyle;
 import com.krovex.client.gui.kx.KxProfiles;
@@ -44,6 +51,8 @@ final class SettingsPage implements Page {
     static final String GENERAL = "General";
     static final String MENU = "Menu";
     static final String PAUSE = "Pause";
+    static final String PRIVACY = "Privacy";
+    static final String NOTIFICATIONS = "Notifications";
     static final String ACCESSIBILITY = "Accessibility";
     static final String SHARE = "Share";
 
@@ -51,10 +60,16 @@ final class SettingsPage implements Page {
         new Cat(GENERAL, "General", "Menu key, popup, game screens and updates", SettingsUi.IC_GENERAL),
         new Cat(MENU, "Menu", "How the Krovex menu looks", SettingsUi.IC_MENU),
         new Cat(PAUSE, "Pause", "What you see when you pause the game", SettingsUi.IC_PAUSE),
+        new Cat(PRIVACY, "Privacy", "What other players see of you and who can write to you", SettingsUi.IC_PRIVACY),
+        new Cat(NOTIFICATIONS, "Notifications", "Cards and chat lines about your friends", SettingsUi.IC_BELL),
         new Cat(ACCESSIBILITY, "Accessibility", "Size, contrast and motion", SettingsUi.IC_ACCESS)
     );
     private static final String NOT_AVAILABLE = "Not available right now";
+    private static final String FRIENDS_FIRST = "Turn on Krovex friends first";
+    private static final String MESSAGE_REQUESTS = "Players who added you can send " + Friends.MESSAGE_REQUESTS + " messages before you accept them";
     private static final String SEARCH_ID = "set2-search";
+    /** The row that stands for the list of blocked players ({@link #allRows}). */
+    private static final String BLOCKED = "blocked";
 
     static String share;
     static String shareName = "";
@@ -70,6 +85,11 @@ final class SettingsPage implements Page {
     private String query = "";
     private List<Row> rows;
     private KxMenuScreen rowsFor;
+    /** {@link #rows} with one row per blocked player, and the list and the rows it was made from. */
+    private List<Row> shownRows;
+    private List<Privacy.Blocked> blocked = List.of(), shownBlocked;
+    /** When "Delete my Krovex data" was sent, 0 = no answer is awaited. */
+    private static long deletingAt;
     private String shownCat;
     private long catAt = System.nanoTime();
     /** Open dropdown: the row it belongs to, its box this frame, and its option list from the last frame. */
@@ -77,6 +97,9 @@ final class SettingsPage implements Page {
     private boolean dropSeen;
     private final float[] dropBox = new float[4];
     private float[] dropList;
+    /** Width of the rows this frame, and how much taller a {@link #stacked} row is. */
+    private float rowW;
+    private static final float STACK_H = SettingsUi.CONTROL_H + 6.0F;
 
     // ---------------------------------------------------------------- row model
 
@@ -103,7 +126,11 @@ final class SettingsPage implements Page {
     private record Toggle(BooleanSupplier get, Consumer<Boolean> set) implements Control {
     }
 
-    private record Choice(String[] options, IntSupplier get, IntConsumer set) implements Control {
+    /** {@code side} = a small button left of the list, or null. */
+    private record Choice(String[] options, IntSupplier get, IntConsumer set, Btn side) implements Control {
+        Choice(String[] options, IntSupplier get, IntConsumer set) {
+            this(options, get, set, null);
+        }
     }
 
     /** {@code drag} runs while dragging; {@code release} once when the drag ends (save there). */
@@ -149,8 +176,13 @@ final class SettingsPage implements Page {
             pref(p -> p.customMenu, (p, v) -> p.customMenu = v), null));
         l.add(new Row(GENERAL, null, "chat", "Custom chat", "Use the Krovex chat instead of Minecraft's own", "chat messages vanilla",
             pref(p -> p.customChat, (p, v) -> p.customChat = v), null));
-        l.add(new Row(GENERAL, null, "intro", "Play launch intro", "Show the Krovex logo animation when the game starts", "intro logo startup splash animation",
+        l.add(new Row(GENERAL, null, "intro", "Play launch intro", "Show the Krovex loading screen when the game starts", "intro logo startup splash animation",
             pref(p -> p.playIntro, (p, v) -> p.playIntro = v), null));
+        l.add(new Row(GENERAL, null, "intro-style", "Loading screen", "Plays while the game starts",
+            "loading screen intro startup start splash animation film video logo blocks mace gate classic old watch preview " + String.join(" ", IntroStyle.LABELS),
+            new Choice(IntroStyle.LABELS, IntroStyle::choice, IntroStyle::setChoice,
+                new Btn(() -> "Watch", SettingsUi.Style.NORMAL, () -> watchIntro(menu))),
+            () -> !KxPrefs.get().customMenu ? "Turn on Krovex screens first" : !KxPrefs.get().playIntro ? "Turn on Play launch intro first" : null));
         l.add(new Row(GENERAL, null, "sounds", "Click sounds", "Soft sound on clicks and switches", "sound audio click ui",
             pref(p -> p.clickSounds, (p, v) -> p.clickSounds = v), null));
         l.add(new Row(GENERAL, null, "auto-update", "Auto-update", "Gets new versions by itself. They install when you close the game", "update version download",
@@ -213,6 +245,48 @@ final class SettingsPage implements Page {
         l.add(new Row(PAUSE, "Parts of the New and Dock pause screens", "pause-player", "Player card", "Your head and name. Click it for your stats", "player skin head stats",
             pref(p -> p.pausePlayer, (p, v) -> p.pausePlayer = v), newPauseOnly));
 
+        // Privacy
+        Supplier<String> friendsOnly = () -> Friends.on() ? null : FRIENDS_FIRST;
+        l.add(new Row(PRIVACY, null, "friends-on", "Krovex friends", "Add players by name, see when they are online, chat and play together", "friends social party chat online turn off",
+            new Toggle(Friends::on, v -> {
+                setFlag("friends", v);
+                if (v) {
+                    Friends.refresh();
+                }
+            }), () -> KrovexClientMod.moduleStateStore() == null ? NOT_AVAILABLE : null));
+        l.add(new Row(PRIVACY, null, "appear-offline", "Appear offline", "Friends see you as offline. Chat and parties keep working", "invisible hidden hide status online privacy friends",
+            choice(Privacy.Choice.APPEAR_OFFLINE), SettingsPage::serverReason));
+        l.add(new Row(PRIVACY, null, "show-server", "Show my server to friends", "Friends who added you back see which server you play on", "server address where playing privacy friends",
+            flag("friendsServer", true), friendsOnly));
+        l.add(new Row(PRIVACY, null, "lobby-walk-in", LobbyTogether.WALK_IN, "Friends come into your open Lobby without an invite", "lobby together visit walk in invite open friends privacy",
+            new Toggle(com.krovex.client.lobby.live.LobbyLive::walkIn, LobbyTogether::walkIn), friendsOnly));
+        l.add(new Row(PRIVACY, null, "share-cosmetics", "Share my cosmetics and see others'", "Krovex players see your cape, wings, hat, pet and animations, and you see theirs", "cosmetics cape wings hat pet emote animations online share privacy",
+            flag("online", true), () -> KrovexClientMod.moduleStateStore() == null ? NOT_AVAILABLE : null));
+        l.add(new Row(PRIVACY, "Who can ask you", "take-requests", "Take friend requests", "Off: players you have not added can't send you a request", "friend request add stranger privacy",
+            choice(Privacy.Choice.FRIEND_REQUESTS), SettingsPage::serverReason));
+        l.add(new Row(PRIVACY, "Who can ask you", "take-messages", "Take message requests", MESSAGE_REQUESTS, "message request chat stranger dm privacy",
+            choice(Privacy.Choice.MESSAGE_REQUESTS), SettingsPage::serverReason));
+        l.add(new Row(PRIVACY, "Blocked players", BLOCKED, "Blocked players", "Nobody is blocked. To block somebody, open their profile on the Friends page", "block blocked unblock list ban privacy",
+            buttons(), () -> {
+                String no = serverReason();
+                return no != null ? no : Privacy.blockedKnown() ? null : "Loading...";
+            }));
+        l.add(new Row(PRIVACY, "Your data", "delete-data", "Delete my Krovex data", "Removes what the Krovex server keeps about this account", "delete remove erase data account privacy gdpr forget",
+            buttons(new Btn(() -> "Delete", SettingsUi.Style.DANGER, SettingsPage::askDelete)),
+            () -> deleting() ? "Deleting..." : CapeSync.localOnly() ? "This account is not on the Krovex server" : null));
+
+        // Notifications
+        l.add(new Row(NOTIFICATIONS, null, "note-friends", "Friend comes online or writes", "A card in the corner when a friend comes online or sends you a message", "notification toast card friend online message",
+            flag("friendsNotify", true), friendsOnly));
+        l.add(new Row(NOTIFICATIONS, null, "note-chat", "Friend messages in chat", "Messages and invites from friends also show as a chat line. Only you see it", "notification chat line message friend",
+            flag("friendsChat", true), friendsOnly));
+        l.add(new Row(NOTIFICATIONS, "Requests", "note-asks", "Friend requests", "A card when somebody wants to be your friend, or accepts your request", "notification toast card friend request accepted",
+            flag("friendsAskNotify", true), friendsOnly));
+        l.add(new Row(NOTIFICATIONS, "Requests", "note-messages", "Message requests", "A card when somebody writes to you with their friend request", "notification toast card message request",
+            flag("friendsRequestNotify", true), friendsOnly));
+        l.add(new Row(NOTIFICATIONS, "Requests", "note-take-messages", "Take message requests", MESSAGE_REQUESTS, "message request chat stranger dm turn off",
+            choice(Privacy.Choice.MESSAGE_REQUESTS), SettingsPage::serverReason));
+
         // Accessibility
         l.add(new Row(ACCESSIBILITY, null, "menu-size", "Menu size", "Scales the menu and every Krovex screen. Applies when you let go", "scale size zoom ui gui bigger smaller",
             new Slide(80, 130, 5, "%", this::pendingScale, v -> this.pending = v, this::commitScale), null));
@@ -247,6 +321,95 @@ final class SettingsPage implements Page {
             set.accept(p, v);
             p.save();
         });
+    }
+
+    /** A switch of the "capes" module state (friends and cosmetics live there). */
+    private static Toggle flag(String key, boolean normal) {
+        return new Toggle(() -> Features.flag("capes", key, normal), v -> setFlag(key, v));
+    }
+
+    private static void setFlag(String key, boolean on) {
+        ModuleStateStore mods = KrovexClientMod.moduleStateStore();
+        if (mods != null) {
+            mods.stateFor("capes").setFlag(key, on);
+            mods.save();
+        }
+    }
+
+    /** A switch the Krovex server keeps, so it counts in every instance. */
+    private static Toggle choice(Privacy.Choice c) {
+        return new Toggle(() -> Privacy.get(c), v -> Privacy.set(c, v));
+    }
+
+    /** Why the choices the server keeps can't be changed now, null = they can. */
+    private static String serverReason() {
+        if (!Friends.on()) {
+            return FRIENDS_FIRST;
+        } else if (Privacy.known()) {
+            return null;
+        } else if (CapeSync.localOnly()) {
+            return "This account is not on the Krovex server";
+        } else {
+            return CapeSync.connection() == CapeSync.Conn.NOT_CONNECTED ? "Not connected to the Krovex server right now" : "Waiting for the Krovex server...";
+        }
+    }
+
+    private static boolean deleting() {
+        return deletingAt != 0L && System.nanoTime() - deletingAt < 60_000_000_000L;
+    }
+
+    private static void askDelete() {
+        Kx.confirmDanger("Delete your Krovex data?",
+            "The Krovex server forgets this account: your name, friends, messages, cosmetics, blocked players, privacy choices and when you were last online. "
+                + "Friends and sharing cosmetics are turned off here. Your friends are not told. Who you let into a world you hosted stays saved until you host again. This can't be undone.",
+            "Yes, delete", () -> {
+                deletingAt = System.nanoTime();
+                Privacy.deleteMyData(problem -> {
+                    deletingAt = 0L;
+                    if (problem == null || problem.isEmpty()) {
+                        Kx.toast("Your Krovex data is deleted");
+                    } else {
+                        Kx.toastFailed(problem);
+                    }
+                });
+            });
+    }
+
+    /** The rows of every category, with the blocked players in place of their row. {@code ask} = the list is on screen. */
+    private List<Row> allRows(boolean ask) {
+        if (ask && Friends.on()) {
+            if (!Privacy.known()) {
+                Friends.pageOpen();             // the choices come with the friends list
+            }
+
+            this.blocked = Privacy.blocked();
+        } else if (!Friends.on()) {
+            this.blocked = List.of();
+        }
+
+        if (this.shownRows != null && this.blocked.equals(this.shownBlocked)) {
+            return this.shownRows;
+        }
+
+        List<Row> out = new ArrayList<>();
+        for (Row r : this.rows) {
+            if (!r.id().equals(BLOCKED) || this.blocked.isEmpty()) {
+                out.add(r);
+                continue;
+            }
+
+            for (Privacy.Blocked b : this.blocked) {
+                out.add(new Row(r.cat(), r.section(), BLOCKED + "-" + b.uuid(), b.name(), "Can't add you or write to you. They are not told", r.keywords(),
+                    buttons(new Btn(() -> "Unblock", SettingsUi.Style.NORMAL, () -> {
+                        Privacy.unblock(b.uuid());
+                        Kx.toast(b.name() + " is no longer blocked", b.uuid());
+                    })), SettingsPage::serverReason));
+            }
+        }
+
+        this.shownBlocked = List.copyOf(this.blocked);
+        this.shownRows = out;
+        return out;
     }
 
     private static Buttons buttons(Btn... list) {
@@ -368,6 +531,7 @@ final class SettingsPage implements Page {
         if (this.rows == null || this.rowsFor != menu) {
             this.rows = this.buildRows(menu);
             this.rowsFor = menu;
+            this.shownRows = null;
         }
 
         boolean deck = menu.deckShell();
@@ -487,6 +651,7 @@ final class SettingsPage implements Page {
     private void drawContent(float x, float y, float w, float h, float t, String cat, boolean deck) {
         String q = this.query.trim().toLowerCase(Locale.ROOT);
         boolean searching = !q.isEmpty();
+        this.rowW = w;
         List<Item> items = searching ? this.searchItems(q) : this.categoryItems(cat);
         float since = Math.min(t, (System.nanoTime() - this.catAt) / 1.0E9F);
         Kx.enter(since, 0.3F, 6.0F, 1.0F, x + w / 2.0F, y + h / 2.0F);
@@ -556,15 +721,15 @@ final class SettingsPage implements Page {
         Kx.textC("Try another word, like “sound” or “pause”", cx, cy + 24.0F, Kx.sz(13.0F), 500, SettingsUi.descText(), Kx.Font.BODY);
     }
 
-    private static float rowHeight(Row r) {
+    private float rowHeight(Row r) {
         if (r.control() instanceof Note) {
             return Kx.sz(12.0F) + 18.0F;
         }
 
-        return Math.max(54.0F, Kx.sz(14.0F) + Kx.sz(12.0F) + 30.0F);
+        return Math.max(54.0F, Kx.sz(14.0F) + Kx.sz(12.0F) + 30.0F) + (this.stacked(r) ? STACK_H : 0.0F);
     }
 
-    private static Item row(Row r) {
+    private Item row(Row r) {
         return new Item(r, null, rowHeight(r) + 6.0F);
     }
 
@@ -576,7 +741,7 @@ final class SettingsPage implements Page {
         List<Item> out = new ArrayList<>();
         String section = null;
 
-        for (Row r : this.rows) {
+        for (Row r : this.allRows(cat.equals(PRIVACY) || cat.equals(NOTIFICATIONS))) {
             if (r.cat().equals(cat)) {
                 if (r.section() != null && !r.section().equals(section)) {
                     out.add(header(r.section(), out.isEmpty()));
@@ -593,11 +758,12 @@ final class SettingsPage implements Page {
     private List<Item> searchItems(String q) {
         String[] words = q.split("\\s+");
         List<Item> out = new ArrayList<>();
+        List<Row> rows = this.allRows(this.rows.stream().anyMatch(r -> r.id().equals(BLOCKED) && r.searchable() && matches(r, words)));
 
         for (Cat c : CATS) {
             boolean any = false;
 
-            for (Row r : this.rows) {
+            for (Row r : rows) {
                 if (r.cat().equals(c.id()) && r.searchable() && matches(r, words)) {
                     if (!any) {
                         out.add(header(c.title(), out.isEmpty()));
@@ -627,8 +793,8 @@ final class SettingsPage implements Page {
     private static float controlWidth(Control c, float rowW) {
         if (c instanceof Toggle) {
             return SettingsUi.SWITCH_W;
-        } else if (c instanceof Choice) {
-            return Math.clamp(rowW * 0.24F, 120.0F, 170.0F);
+        } else if (c instanceof Choice ch) {
+            return choiceWidth(rowW) + (ch.side() == null ? 0.0F : SettingsUi.buttonW(ch.side().label().get()) + 8.0F);
         } else if (c instanceof Slide) {
             return Math.clamp(rowW * 0.3F, 150.0F, 250.0F);
         } else if (c instanceof Buttons b) {
@@ -642,6 +808,22 @@ final class SettingsPage implements Page {
         } else {
             return 0.0F;
         }
+    }
+
+    /** Width of the closed list itself. */
+    private static float choiceWidth(float rowW) {
+        return Math.clamp(rowW * 0.24F, 120.0F, 170.0F);
+    }
+
+    /** A list with a button beside it goes below its words in a row too narrow for both. */
+    private boolean stacked(Row r) {
+        if (!(r.control() instanceof Choice c) || c.side() == null) {
+            return false;
+        }
+
+        String reason = r.reason();
+        float text = Math.max(Kx.textW(r.label(), Kx.sz(14.0F), 700), Kx.textW(reason == null ? r.desc() : reason, Kx.sz(12.0F), 500));
+        return text + 2.0F + 16.0F + controlWidth(c, this.rowW) > this.rowW - 32.0F;
     }
 
     private void drawRow(Row r, float x, float y, float w, float h, boolean deck) {
@@ -664,15 +846,20 @@ final class SettingsPage implements Page {
             SettingsUi.row(x, y, w, h, Kx.fade(id + "-row#h", over, 0.12F));
             float pad = 16.0F;
             float cw = controlWidth(r.control(), w);
-            float textW = Math.max(40.0F, w - 2.0F * pad - cw - 16.0F);
+            boolean stacked = this.stacked(r);
+            float textW = stacked ? w - 2.0F * pad : Math.max(40.0F, w - 2.0F * pad - cw - 16.0F);
             float ts = Kx.sz(14.0F);
             float ds = Kx.sz(12.0F);
-            float ty = y + (h - (ts + 5.0F + ds)) / 2.0F;
+            float ty = y + (h - (stacked ? STACK_H : 0.0F) - (ts + 5.0F + ds)) / 2.0F;
             Kx.textBox(Kx.fit(r.label(), textW, ts, 700), x + pad, ty, ts, 700, -1);
             Kx.textBox(Kx.fit(on ? r.desc() : reason, textW, ds, 500), x + pad, ty + ts + 5.0F, ds, 500, SettingsUi.descText());
             float right = x + w - pad;
             float ch = SettingsUi.CONTROL_H;
-            float cy = y + (h - ch) / 2.0F;
+            float cy = stacked ? y + h - ch - 12.0F : y + (h - ch) / 2.0F;
+            if (stacked) {
+                right = x + pad + cw;
+            }
+
             switch (r.control()) {
                 case Toggle tg -> {
                     boolean v = tg.get().getAsBoolean();
@@ -686,8 +873,17 @@ final class SettingsPage implements Page {
                     String[] opts = c.options();
                     int cur = Math.clamp(c.get().getAsInt(), 0, opts.length - 1);
                     boolean open = on && this.openDrop == r;
-                    float bx = right - cw;
-                    if (SettingsUi.dropBox(id + "-dd", opts[cur], bx, cy, cw, ch, open, on, deck)) {
+                    float dw = choiceWidth(w);
+                    float bx = right - dw;
+                    if (c.side() != null) {
+                        String side = c.side().label().get();
+                        if (SettingsUi.button(id + "-side", side, c.side().style(), right - cw, cy, SettingsUi.buttonW(side), ch, on, deck)) {
+                            this.closeDrop();
+                            c.side().run().run();
+                        }
+                    }
+
+                    if (SettingsUi.dropBox(id + "-dd", opts[cur], bx, cy, dw, ch, open, on, deck)) {
                         if (open) {
                             this.closeDrop();
                         } else {
@@ -702,7 +898,7 @@ final class SettingsPage implements Page {
                         this.dropSeen = true;
                         this.dropBox[0] = bx;
                         this.dropBox[1] = cy;
-                        this.dropBox[2] = cw;
+                        this.dropBox[2] = dw;
                         this.dropBox[3] = ch;
                     }
                 }
@@ -796,6 +992,21 @@ final class SettingsPage implements Page {
 
         float fly = ly;
         Kx.overlay(() -> SettingsUi.dropList(opts, cur, lx, fly, lw, lh, itemH, pad));
+    }
+
+    /** Settings > General > Loading screen > Watch: plays the chosen one, then comes back here. */
+    private static void watchIntro(KxMenuScreen menu) {
+        String key = IntroStyle.KEYS[IntroStyle.choice()];
+        if (IntroStyle.CLASSIC.equals(key)) {      // drawn over the loading game itself, there is no film to play here
+            Kx.toast("Classic only plays when the game starts");
+            return;
+        }
+
+        MinecraftClient.getInstance().send(() -> {      // not in the middle of drawing this page
+            if (!FilmPreviewScreen.open(menu, key)) {
+                Kx.toastFailed("This loading screen could not be opened");
+            }
+        });
     }
 
     /** Settings > Menu > Edit scene: the Scene title with its editor open. */

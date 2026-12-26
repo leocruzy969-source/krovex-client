@@ -359,11 +359,12 @@ final class ThingModels {
 
     /** {@code left} = rockets in the crate, the last one may be on its way up (a part of 1). */
     void fireworks(float left) {
+        // the rim is a little higher than the lid: level with it they would flicker
         box(-.45f, 0, -.30f, .45f, .46f, .30f, BARREL, BLACK);
-        box(-.49f, .38f, -.34f, .49f, .46f, -.26f, DARK);
-        box(-.49f, .38f, .26f, .49f, .46f, .34f, DARK);
-        box(-.49f, .38f, -.26f, -.41f, .46f, .26f, DARK);
-        box(.41f, .38f, -.26f, .49f, .46f, .26f, DARK);
+        box(-.49f, .38f, -.34f, .49f, .48f, -.26f, DARK);
+        box(-.49f, .38f, .26f, .49f, .48f, .34f, DARK);
+        box(-.49f, .38f, -.26f, -.41f, .48f, .26f, DARK);
+        box(.41f, .38f, -.26f, .49f, .48f, .26f, DARK);
         for (int i = 0; i < 5; i++) {
             float here = Math.clamp(left - i, 0f, 1f);
             if (here <= 0) continue;

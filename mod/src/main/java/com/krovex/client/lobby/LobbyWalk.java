@@ -13,7 +13,8 @@ final class LobbyWalk {
     /** Slowing down before the end of a way, blocks per second squared. */
     private static final float BRAKE = 15;
     private static final float GRAVITY = 27, JUMP = 7.9f, TURN = 13, DEG = (float) (Math.PI / 180);
-    private static final float SIT_TIME = .42f, ROOM = .52f;
+    private static final float ROOM = .52f;
+    static final float SIT_TIME = .42f;
 
     /** Feet; {@code floor} = the ground under them. */
     float x, y, z, yaw, floor;
@@ -48,6 +49,8 @@ final class LobbyWalk {
     /** Others that stand around: x, z pairs. */
     final float[] others = new float[32];
     int othersCount;
+    /** They walk by themselves (a shared Lobby): you make room only while you walk, nobody pushes you around. */
+    boolean live;
 
     void ground(LobbyGround g) {
         ground = g;
@@ -350,6 +353,7 @@ final class LobbyWalk {
 
     /** Nobody walks through a friend: you go around them. */
     private void friends(float h) {
+        if (live && !flying && way == null && wishX == 0 && wishZ == 0 && speed() < .1f) return;
         for (int i = 0; i < othersCount; i++) {
             float dx = x - others[i * 2], dz = z - others[i * 2 + 1], d = (float) Math.hypot(dx, dz);
             if (d >= ROOM || d < 1e-4f) continue;

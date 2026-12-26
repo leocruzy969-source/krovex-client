@@ -2,7 +2,8 @@
 
 // The Lobby title screen: blocks and people. Eye.w = seconds. The last vertex colour byte tells the surface:
 // 0 = glows by itself, 1 = water, 2 = plant (this corner stands still), 3 = plant (this corner sways),
-// 4..124 = normal (the way it faces), 127 = a flame, 128..255 = lit already (how solid a person is who comes or goes).
+// 4..124 = normal (the way it faces; six of them, see sideOf, are only drawn from that side, so that the two sides of a flat
+// leaf do not flicker), 127 = a flame, 128..255 = lit already (how solid a person is who comes or goes).
 //
 // KrovexLobbyFires is only filled while some fire is not as bright as in the baked light. Every matrix holds four fires: its
 // columns are their x, y, z and strength. A corner then gets its share of each by place, distance and the way it faces.
@@ -46,6 +47,17 @@ out vec3 place;
 out vec4 clip;
 out float lamp;
 
+// The straight ways of quads that are only drawn from the side they face (LobbyGeometry.facing gives these numbers).
+vec4 sideOf(float kind) {
+    if (kind == 65.0) return vec4(0.0, 1.0, 0.0, 1.0);
+    if (kind == 4.0) return vec4(0.0, -1.0, 0.0, 1.0);
+    if (kind == 120.0) return vec4(1.0, 0.0, 0.0, 1.0);
+    if (kind == 10.0) return vec4(-1.0, 0.0, 0.0, 1.0);
+    if (kind == 80.0) return vec4(0.0, 0.0, 1.0, 1.0);
+    if (kind == 70.0) return vec4(0.0, 0.0, -1.0, 1.0);
+    return vec4(0.0);
+}
+
 vec4 normalOf(float kind) {
     if (kind < 1.5 && kind > 0.5) return vec4(0.0, 1.0, 0.0, 1.0);
     if (kind < 3.5 || kind > 124.5) return vec4(0.0);
@@ -74,13 +86,20 @@ void main() {
         p.z += 0.024 * sin(t * 1.1 + p.z * 0.8 - p.x * 0.4 + 1.7) + 0.012 * sin(t * 3.1 + p.x * 2.1);
     }
     clip = ViewProj * vec4(p, 1.0);
+    vec4 n = sideOf(kind);
+    if (n.w > 0.5) {
+        vec3 from = Eye.xyz;
+        if (Extra.x > 0.5) from.y = 2.0 * Water.x - from.y;
+        if (dot(n.xyz, from - p) < 0.0) clip = vec4(2.0, 2.0, 2.0, 1.0);
+    } else {
+        n = normalOf(kind);
+    }
     gl_Position = clip;
     texCoord = UV0;
     light = Color;
     place = p;
     lamp = 1.0;
     if (Groups.x > 0.5 && kind < 127.5) {
-        vec4 n = normalOf(kind);
         vec4 sum = shares(FireA, LevelA, n);
         if (Groups.x > 1.5) sum += shares(FireB, LevelB, n);
         if (Groups.x > 2.5) sum += shares(FireC, LevelC, n);

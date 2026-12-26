@@ -74,6 +74,13 @@ final class LobbyOutbox {
         return null;
     }
 
+    /** How many are on their way to this player. */
+    static int underway(String to) {
+        int n = 0;
+        for (Out o : OUT) if (!o.failed && o.to.equals(to)) n++;
+        return n;
+    }
+
     /** The conversation with what is still on its way at its end. */
     static List<Message> with(String friend, List<Message> talk) {
         if (OUT.isEmpty()) return talk;

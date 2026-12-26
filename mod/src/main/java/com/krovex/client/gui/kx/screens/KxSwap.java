@@ -27,7 +27,7 @@ public final class KxSwap {
      * the chat (Custom chat) keep their own settings, and start-up (setup, crash report, "Updated") still shows.
      */
     public static boolean menusOn() {
-        return KxPrefs.get().customMenu && !com.krovex.client.gui.kx.screens.title.TitleStyle.vanilla();
+        return KxPrefs.get().customMenu && !com.krovex.client.gui.kx.screens.title.TitleStyle.vanillaMenus();
     }
 
     /** Swaps that follow their own setting, not the title style: start-up and the pause menu. */
@@ -51,6 +51,9 @@ public final class KxSwap {
         if (screen != null && screen.getClass() == net.minecraft.client.gui.screen.ChatScreen.class && KxPrefs.get().customChat) {
             try { return KxChatScreen.of((net.minecraft.client.gui.screen.ChatScreen) screen); } catch (RuntimeException e) { return screen; }
         }
+        // a shared Lobby is the title for as long as it lasts, also where the game's own one is picked
+        if (screen != null && screen.getClass() == net.minecraft.client.gui.screen.TitleScreen.class && !KxPrefs.get().customMenu
+                && com.krovex.client.lobby.live.LobbyLive.shows()) return new KxTitleScreen();
         if (screen == null || screen instanceof Custom || !KxPrefs.get().customMenu) return screen;
         boolean menus = menusOn();
         for (Rule r : RULES) {

@@ -17,7 +17,10 @@ public final class SkyPreset {
         SNOWFALL, SAKURA, OCEAN, INFERNO, MATRIX, GOLDEN_HOUR, VORTEX,
         PRISM, RAINFALL, COSMIC_RIFT, METEORS, BLACK_HOLE, LANTERNS, TEMPEST, RIBBON_SKY, OVERCAST, SQUALL, MAJESTIC, BROODING, IMAGE,
         // appended after IMAGE so no existing ordinal moves (kinds are persisted by name anyway)
-        MOONLIT_NIGHT, BLOOD_MOON, PASTEL_DAWN, CLEAR_DAY, COTTON_CANDY, EMBER_STORM, COMET, POLAR_NIGHT }
+        MOONLIT_NIGHT, BLOOD_MOON, PASTEL_DAWN, CLEAR_DAY, COTTON_CANDY, EMBER_STORM, COMET, POLAR_NIGHT,
+        // painted only (PaintedSky): they have no older version made of shapes
+        RINGED_GIANT, ORBITAL_RING, TOTAL_ECLIPSE, SHATTERED_MOON, HYPERSPACE, FIREWORKS, STARRY_SWIRLS, KALEIDOSCOPE, FORCE_FIELD,
+        JELLYFISH_DRIFT, OPAL_CLOUDS, STAR_ATLAS }
 
     private final String id;
     private String name;
@@ -211,6 +214,34 @@ public final class SkyPreset {
     public static SkyPreset polarNight() {
         return make("polar-night", "Polar Night", SkyPreset.Kind.POLAR_NIGHT, 0xFF3DF2CF, 0xFF7A5CFF, 0.5F);
     }
+
+    // Painted skies only (PaintedSky). Each shader counts on the speed given here to know how long a real second is.
+
+    /** A huge banded planet with its rings. Primary: clouds and rings. Secondary: space around it. */
+    public static SkyPreset ringedGiant() { return make("ringed-giant", "Ringed Giant", Kind.RINGED_GIANT, 0xFFFFD6A0, 0xFF7C68E8, .4f); }
+    /** A world on the inside of a hoop over your head. Primary: its air and water. Secondary: city lights on the night side. */
+    public static SkyPreset orbitalRing() { return make("orbital-ring", "Orbital Ring", Kind.ORBITAL_RING, 0xFF8FD6FF, 0xFFFFC078, .4f); }
+    /** The black moon in front of the sun. Primary: corona. Secondary: the sunset all around the horizon. */
+    public static SkyPreset totalEclipse() { return make("total-eclipse", "Total Eclipse", Kind.TOTAL_ECLIPSE, 0xFFF4F7FF, 0xFFFF9456, .4f); }
+    /** A moon broken open. Primary: its rock. Secondary: the glow of its core. */
+    public static SkyPreset shatteredMoon() { return make("shattered-moon", "Shattered Moon", Kind.SHATTERED_MOON, 0xFFE6EDFF, 0xFFFF8A3C, .4f); }
+    /** Stars drawn out into lines. Primary: their heads. Secondary: their tails. */
+    public static SkyPreset hyperspace() { return make("hyperspace", "Hyperspace", Kind.HYPERSPACE, 0xFFA8D4FF, 0xFF7A5CFF, .8f); }
+    /** Primary: gold. Secondary: red. The other colours are the show's own. */
+    public static SkyPreset fireworks() { return make("fireworks", "Fireworks", Kind.FIREWORKS, 0xFFFFC45E, 0xFFFF4F7E, 1f); }
+    /** An oil painting of a windy starry night. Primary: stars and moon. Secondary: the blue of the strokes. */
+    public static SkyPreset starrySwirls() { return make("starry-swirls", "Starry Swirls", Kind.STARRY_SWIRLS, 0xFFFFD75E, 0xFF2F62C4, .5f); }
+    /** Coloured glass between mirrors. Primary and secondary: the two leading colours of the glass. */
+    public static SkyPreset kaleidoscope() { return make("kaleidoscope", "Kaleidoscope", Kind.KALEIDOSCOPE, 0xFFFF5FA8, 0xFF35D6E8, .5f); }
+    /** A dome of hexagon plates under fire. Primary: the dome. Secondary: the shots and the gas outside. */
+    public static SkyPreset forceField() { return make("force-field", "Force Field", Kind.FORCE_FIELD, 0xFF4FE3FF, 0xFF8A5CFF, .7f); }
+    /** Primary and secondary: the two colours the jellyfish are mixed from. */
+    public static SkyPreset jellyfishDrift() { return make("jellyfish-drift", "Jellyfish Drift", Kind.JELLYFISH_DRIFT, 0xFF7CF3FF, 0xFFFF7BD5, .5f); }
+    /** Mother-of-pearl clouds at dusk. Primary: their light. Secondary: the aqua of the sky. */
+    public static SkyPreset opalClouds() { return make("opal-clouds", "Opal Clouds", Kind.OPAL_CLOUDS, 0xFFFFEAF4, 0xFF6FC4DC, .4f); }
+    /** A star map with the real constellations. Primary: gold. Secondary: blue ink. */
+    public static SkyPreset starAtlas() { return make("star-atlas", "Star Atlas", Kind.STAR_ATLAS, 0xFFFFD58A, 0xFF4C7FD0, .5f); }
+
     public static SkyPreset ribbonSky() { return make("ribbon-sky", "Ribbon Sky", Kind.RIBBON_SKY, 0xFFF4EAFF, 0xFF8E4CB4, .6f); }
 
     /** Pale silver-white and light grey overcast (primary = bright cloud, secondary = grey underside). */

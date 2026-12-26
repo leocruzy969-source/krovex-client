@@ -29,14 +29,22 @@ final class LivePreview {
     public interface Painter { void draw(ModuleState s, float x, float y, float w, float h); }
     private static final java.util.Map<String, Painter> PAINTERS = java.util.Map.ofEntries(
             java.util.Map.entry("attack-indicator", com.krovex.client.features.AttackIndicator::preview),
+            java.util.Map.entry("mace-colours", com.krovex.client.features.MaceColours::preview),
+            java.util.Map.entry("weapon-skins", com.krovex.client.features.WeaponSkins::preview),
+            java.util.Map.entry("shield-skins", com.krovex.client.features.ShieldSkins::preview),
+            java.util.Map.entry("transparent-shield", com.krovex.client.features.ClearShield::preview),
+            java.util.Map.entry("skin-totem", com.krovex.client.features.SkinTotem::preview),
             java.util.Map.entry("tier-tagger", com.krovex.client.features.TierTagger::preview),
             java.util.Map.entry("inventory-tools", com.krovex.client.features.InventoryTools::preview),
             java.util.Map.entry("heart-hunger", com.krovex.client.features.HeartColours::preview),
             java.util.Map.entry("tnt-timer", com.krovex.client.features.TntTimer::preview),
             java.util.Map.entry("cobweb-outline", com.krovex.client.features.CobwebOutline::preview),
             java.util.Map.entry("clear-glass", com.krovex.client.features.ClearGlass::preview),
+            java.util.Map.entry("better-grass", com.krovex.client.features.GrassMenu::preview),
             java.util.Map.entry("streamer-mode", com.krovex.client.features.StreamerMode::preview),
             java.util.Map.entry("player-animations", AnimPreview::draw),
+            java.util.Map.entry("3d-skin", SkinPreview::draw),
+            java.util.Map.entry("sheathed", SheathedPreview::draw),
             java.util.Map.entry("screen-animations", com.krovex.client.features.ScreenAnims::preview),
             java.util.Map.entry("stretched-res", com.krovex.client.features.StretchedRes::preview));
 
@@ -46,15 +54,15 @@ final class LivePreview {
     static boolean none(String id) { return NONE.contains(id); }
 
     /** Modules that get the "See it in game" button. */
-    private static final java.util.Set<String> LIVE = java.util.Set.of("saturation", "custom-hotbar", "block-outline",
-            "player-outline", "hitboxes", "own-nametag", "hit-colour", "glint-colour", "small-held-items", "hand-animations",
-            "time-changer", "clear-view", "kill-effects", "projectile-trails", "hit-particles", "item-physics", "block-overlay");
+    private static final java.util.Set<String> LIVE = java.util.Set.of("saturation", "custom-hotbar", "skin-totem", "block-outline",
+            "player-outline", "hitboxes", "own-nametag", "hit-colour", "glint-colour", "mace-colours", "weapon-skins", "shield-skins", "transparent-shield", "small-held-items", "hand-animations",
+            "time-changer", "clear-view", "kill-effects", "totem-effects", "clean-explosions", "projectile-trails", "hit-particles", "item-physics", "block-overlay", "3d-skin", "better-grass", "dynamic-lights", "loot-beams", "sheathed");
 
     /** Whether the settings show a preview box for this module. */
     static boolean has(String id) {
         if (NONE.contains(id)) return false;
         if (ModuleSpecs.HUD.contains(id) || id.equals(com.krovex.client.features.Crosshair.ID)
-                || id.equals(com.krovex.client.features.Crosshair.INDICATOR)) return true;
+                || id.equals(com.krovex.client.features.Crosshair.INDICATOR) || SkinPreview.anywhere(id)) return true;
         boolean scene = PAINTERS.containsKey(id) || Stage.IDS.contains(id) || HudScenes.IDS.contains(id) || id.equals("custom-hotbar");
         return scene && MinecraftClient.getInstance().world != null;       // scenes are made of the real game
     }
@@ -63,7 +71,7 @@ final class LivePreview {
 
     static boolean draw(String id, ModuleState s, float cx, float cy, float maxW, float maxH) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null || mc.player == null || NONE.contains(id)) return false;
+        if ((mc.world == null || mc.player == null) && !SkinPreview.anywhere(id) || NONE.contains(id)) return false;
         Painter own = PAINTERS.get(id);
         if (own == null) Stage.request(id);
         boolean bar = id.equals("saturation") && s.value("style", 0) != 1;
@@ -90,7 +98,7 @@ final class LivePreview {
             Kx.unclip();
         }
         Kx.outline(x, y, w, h, 14, 1, 0x40FFFFFF);
-        button(id, x, y, w, h, id.equals("custom-hotbar"));     // the hotbar preview is at the bottom
+        button(id, x, y, w, h, id.equals("custom-hotbar"));     // this one reaches the bottom
         return true;
     }
 
@@ -105,7 +113,13 @@ final class LivePreview {
             case "shield-size" -> part(x, y, w, h, sw, sh, left ? .66f : .34f, .68f, .68f);                            // the off hand
             case "totem-size", "low-fire", "hand-animations" -> GameView.fill(x, y, w, h, 1f);
             case "time-changer" -> GameView.fill(x, y, w, h, 1f);
+            case "dynamic-lights" -> {
+                GameView.fill(x, y, w, h, 1f);
+                note(Stage.torchLit() ? "Torch in your hand" : "Empty hand", x, y);
+            }
+            case "loot-beams" -> GameView.fill(x, y, w, h, 1.3f);
             case "kill-effects" -> GameView.fill(x, y, w, h, 1.45f);
+            case "clean-explosions", "totem-effects" -> GameView.fill(x, y, w, h, 1.2f);
             case "projectile-trails" -> GameView.fill(x, y, w, h, 1.7f);
             case "own-nametag" -> GameView.fill(x, y, w, h, 1.5f);
             case "hit-colour", "hit-particles", "hitboxes" -> GameView.fill(x, y, w, h, 1.6f);
@@ -163,6 +177,7 @@ final class LivePreview {
     /** Small, in the bottom right corner (top right when the thing shown is at the bottom), so it covers nothing. */
     private static void button(String id, float x, float y, float w, float h, boolean top) {
         if (!LIVE.contains(id) || MinecraftClient.getInstance().world == null || h < 110) return;
+        if (!com.krovex.client.features.OtherMods.note(id).isEmpty()) return;       // another mod does it: nothing of ours to see
         String label = "See it in game";
         float bw = Kx.textW(label, 10, 700) + 18, bh = 22, bx = x + w - bw - 6, by = top ? y + 6 : y + h - bh - 6;
         boolean over = Kx.hover("lp-live-" + id, bx, by, bw, bh);

@@ -61,7 +61,7 @@ public final class HudStage {
             float k = HudPreview.stageScale(w, l.scale());
             k = Math.min(k, Math.min(w / real[0], h / real[1]));
             int ew = Math.round(real[0] * k), eh = Math.round(real[1] * k);
-            int[] at = l.resolvePixelPosition(sw, sh, ew, eh);
+            int[] at = l.resolvePixelPosition(sw, sh, ew, eh, HudPreview.stageUnit(w));
             at = new int[] {Math.clamp(at[0], 0, Math.max(0, sw - ew)), Math.clamp(at[1], 0, Math.max(0, sh - eh))};
             if (id.equals("keystrokes")) keys = new int[] {at[0], at[1], ew, eh};
             if (id.equals("cps-counter") && keys != null) {                       // the real HUD docks it beside the keystrokes

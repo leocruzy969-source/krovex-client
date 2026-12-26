@@ -60,7 +60,7 @@ interface LobbyCloset {
         Look sky(String v) { return new Look(cape, colour, wings, hat, pet, trail, v); }
     }
 
-    /** Pixels with a name that changes when they do. A skin is 64 x 64, a cape 64 x 32. */
+    /** Pixels with a name that changes when they do. A skin is 64 x 64, a cape 64 x 32 (or that LobbyFigures.fine times as fine). */
     record Cloth(String key, int[] argb) {}
     record Me(Cloth skin, boolean slim) {}
     /** The figure that shows what you wear: you in the lobby, or a drawn one in another window. Render thread only. */
@@ -203,7 +203,8 @@ interface LobbyCloset {
             Cloth c = capes.get(key);
             if (c != null || reads <= 0) return c == null && theme ? themeBefore : c;      // RGB wave: the last colour stays until the new one is read
             reads--;
-            int[] px = pixels(Capes.texture(style == Capes.CUSTOM && !own ? Capes.CUSTOM_FLAG | colour : style), 32);
+            Identifier id = Capes.texture(style == Capes.CUSTOM && !own ? Capes.CUSTOM_FLAG | colour : style);
+            int[] px = style == Capes.CAT ? whole(id) : pixels(id, 32);
             if (px == null) return null;
             if (capes.size() > 96) capes.clear();                // a colour being dragged makes many
             capes.put(key, c = new Cloth("cape:" + key, px));
@@ -287,6 +288,12 @@ interface LobbyCloset {
             } catch (IOException e) {
                 return null;
             }
+        }
+
+        /** Every pixel of a finer cape (LobbyFigures.fine tells how fine it is). */
+        private static int[] whole(Identifier id) {
+            return id != null && MinecraftClient.getInstance().getTextureManager().getTexture(id) instanceof NativeImageBackedTexture t && t.getImage() != null
+                    ? t.getImage().copyPixelsArgb() : null;
         }
 
         private static int[] copy(NativeImage img, int h) {
